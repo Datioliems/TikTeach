@@ -1,0 +1,6 @@
+{
+  "name": "TikTeach",
+  "description": "Nền tảng kết nối gia sư và quản lý trọn vẹn vòng đời lớp học minh bạch.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,355 @@
+@import "tailwindcss";
+
+:root {
+  /* Primary Brand & Ink (Botanical Pine Ink) */
+  --bg-primary: #FFFFFF;
+  --text-primary: #0F241D;
+  --text-secondary: #51605A;
+  --text-on-dark-muted: #BAC4C0;
+  --accent-primary: #1B5E4A;
+  --accent-primary-soft: #3A7D68;
+
+  /* Secondary & Tertiary Surfaces (Phân cấp bề mặt đá khoáng & giấy mịn) */
+  --bg-surface-secondary: #F6F8F7;
+  --bg-surface-tertiary: #ECEFED;
+  --bg-surface-cool: #E8F2EE;
+  --bg-surface-cool-deep: #C1DBD1;
+  --bg-surface-warm: #FDF0EA;
+  --bg-dark-panel: #0E1F19;
+
+  /* Complementary Secondary & Tertiary Accents (Đồng nung bổ trợ × Xanh học thuật) */
+  --accent-secondary: #C84B28;
+  --accent-secondary-bright: #E0633C;
+  --accent-secondary-hover: #A33A1C;
+  --accent-secondary-soft: #FDF0EA;
+  --accent-secondary-border: #F0C4B4;
+  --accent-tertiary: #235699;
+  --accent-tertiary-bg: #EBF2FB;
+
+  /* Borders & Semantic States */
+  --border-hairline: #D8DFDC;
+  --border-hover: #AEB9B4;
+  --danger: #C22E2E;
+  --danger-bg: #FDECEC;
+  --warning-fg: #9A3412;
+  --warning-bg: var(--bg-surface-warm);
+
+  /* Backward-compatible semantic aliases */
+  --ink: var(--text-primary);
+  --white: var(--bg-primary);
+  --canvas: var(--bg-surface-secondary);
+  --sky: var(--bg-surface-cool);
+  --sky-deep: var(--bg-surface-cool-deep);
+  --slate-accent: var(--accent-primary);
+  --slate-soft: var(--accent-primary-soft);
+  --amber: var(--accent-secondary);
+  --amber-bright: var(--accent-secondary-bright);
+  --amber-soft: var(--accent-secondary-soft);
+  --amber-border: var(--accent-secondary-border);
+  --midnight: var(--bg-dark-panel);
+  --muted: var(--text-secondary);
+  --muted-dark: var(--text-on-dark-muted);
+  --line: var(--border-hairline);
+  --panel-soft: var(--bg-surface-tertiary);
+  --success: var(--accent-tertiary);
+  --success-bg: var(--accent-tertiary-bg);
+
+  /* Radii, Shadows, Motion & Typography */
+  --radius-card: 12px;
+  --radius-control: 8px;
+  --radius-badge: 6px;
+  --shadow-surface: 0 1px 2px rgba(15, 36, 29, 0.04);
+  --shadow-hover: 0 10px 24px rgba(15, 36, 29, 0.08);
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --font-display: "Playfair Display", Georgia, "Times New Roman", serif;
+  --font-sans: "Be Vietnam Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    font-weight: 400;
+    color: var(--ink);
+    background-color: var(--white);
+    font-size: 16px;
+    line-height: 1.58;
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-kerning: normal;
+    font-feature-settings: "kern" 1, "liga" 1;
+  }
+
+  html.tt-has-smoother {
+    scroll-behavior: auto !important;
+  }
+
+  .tt-split-line-mask {
+    overflow: hidden;
+    padding-bottom: 0.08em;
+    margin-bottom: -0.08em;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    color: var(--ink);
+    background-color: var(--white);
+    overflow-x: hidden;
+  }
+
+  h1 {
+    font-family: var(--font-display);
+    font-weight: 700;
+    letter-spacing: -0.022em;
+    line-height: 1.14;
+    text-wrap: balance;
+  }
+
+  h2 {
+    font-family: var(--font-display);
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    line-height: 1.24;
+    text-wrap: balance;
+  }
+
+  h3 {
+    font-family: var(--font-sans);
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    line-height: 1.32;
+  }
+
+  p {
+    line-height: 1.62;
+  }
+
+  label,
+  legend,
+  dt,
+  th {
+    font-family: var(--font-sans);
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    line-height: 1.4;
+  }
+
+  figcaption,
+  small {
+    font-family: var(--font-display);
+    font-style: italic;
+    font-weight: 400;
+    letter-spacing: 0.008em;
+    line-height: 1.55;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    transition-property: color, background-color, border-color, box-shadow, opacity, transform;
+    transition-duration: 180ms;
+    transition-timing-function: var(--ease-spring);
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--amber);
+    outline-offset: 2px;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.tt-kicker {
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--font-sans);
+  font-weight: 600;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  letter-spacing: 0.04em;
+}
+
+.tt-caption {
+  font-family: var(--font-display);
+  font-style: italic;
+  font-weight: 400;
+  font-size: 0.9rem;
+  line-height: 1.58;
+  letter-spacing: 0.008em;
+}
+
+.tt-caption strong,
+.tt-caption b {
+  font-family: var(--font-sans);
+  font-style: normal;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.tt-label-subtle {
+  font-family: var(--font-sans);
+  font-weight: 500;
+  font-size: 0.8125rem;
+  letter-spacing: 0.015em;
+  color: var(--muted);
+}
+
+.tt-step-num {
+  font-family: var(--font-display);
+  font-style: italic;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.tt-hero-wordmark {
+  font-family: var(--font-display);
+  font-size: clamp(56px, 11.2vw, 144px);
+  line-height: 0.88;
+  font-weight: 800;
+  letter-spacing: -0.032em;
+}
+
+.tt-hero-statement {
+  font-family: var(--font-display);
+  font-size: clamp(36px, 5.6vw, 74px);
+  line-height: 1.07;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+.tt-hero-statement .italic {
+  font-weight: 400;
+}
+
+.tt-section-heading {
+  font-family: var(--font-display);
+  font-size: clamp(28px, 3.4vw, 42px);
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.tt-surface-card {
+  border-radius: var(--radius-card);
+  border: 1px solid var(--border-hairline);
+  background-color: var(--bg-primary);
+  box-shadow: var(--shadow-surface);
+  transition-property: border-color, box-shadow, transform;
+  transition-duration: 200ms;
+  transition-timing-function: var(--ease-spring);
+}
+
+.tt-surface-card:hover {
+  border-color: var(--border-hover);
+  box-shadow: var(--shadow-hover);
+}
+
+.tt-surface-secondary {
+  border-radius: var(--radius-card);
+  border: 1px solid var(--border-hairline);
+  background-color: var(--bg-surface-secondary);
+}
+
+.tt-surface-tertiary {
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-hairline);
+  background-color: var(--bg-surface-tertiary);
+}
+
+.tt-surface-accent-warm {
+  border-radius: var(--radius-card);
+  border: 1px solid var(--accent-secondary-border);
+  background-color: var(--bg-surface-warm);
+}
+
+.tt-surface-accent-cool {
+  border-radius: var(--radius-card);
+  border: 1px solid var(--bg-surface-cool-deep);
+  background-color: var(--bg-surface-cool);
+}
+
+.tt-editorial-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(15, 36, 29, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 36, 29, 0.04) 1px, transparent 1px);
+  background-size: 44px 44px;
+}
+
+.tt-surface-elevated {
+  border-radius: var(--radius-card);
+  border: 1px solid var(--border-hairline);
+  background-color: var(--bg-primary);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.85) inset,
+    0 16px 36px rgba(15, 36, 29, 0.08);
+}
+
+.tt-press:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+@keyframes ttPopoverIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.tt-popover-in {
+  animation: ttPopoverIn 180ms var(--ease-spring) both;
+}
+
+.tt-card-list-item {
+  content-visibility: auto;
+  contain-intrinsic-size: 220px;
+}
+
+@keyframes ttShimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.tt-editorial-skeleton {
+  background: linear-gradient(90deg, #ecefed 25%, #f6f8f7 50%, #ecefed 75%);
+  background-size: 200% 100%;
+  animation: ttShimmer 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
