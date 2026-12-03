@@ -27,8 +27,8 @@ function getContextualMascotTip(path: string, role: string): {
   }
   if (path.startsWith('/phu-huynh/bai-dang/')) {
     return {
-      title: 'Chọn tối đa 3 gia sư',
-      body: 'So sánh điểm phù hợp và dùng nút Lên/Xuống để xếp thứ tự ưu tiên trước khi gửi lựa chọn.',
+      title: 'Chọn 1 gia sư phù hợp',
+      body: 'So sánh điểm xếp hạng (70% mức phù hợp + 30% uy tín) rồi chọn 1 gia sư. Gia sư xác nhận nhận lớp và thanh toán phí trước khi mở thông tin liên hệ.',
       actionLabel: 'Xem lịch dạy thử',
       actionTo: '/phu-huynh/lop/cls-5/day-thu',
     };

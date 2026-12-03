@@ -23,13 +23,48 @@ import {
   normalizeVietnameseName,
   parseBase64DataUrl,
 } from './server/ocr';
-import { createPaymentIntentRecord, PaymentMethod } from './server/payments';
+import {
+  createPaymentIntentRecord,
+  PaymentIntent,
+  PaymentMethod,
+  verifyWebhookSignature,
+} from './server/payments';
+import {
+  activeOfferForClass,
+  categorizeReason,
+  cfg,
+  checkTutorCompleteness,
+  computeMatch,
+  computePlacementFee,
+  hoursFromNowIso,
+  newId,
+  nextCode,
+  ratingToReputationDelta,
+  rerankApplications,
+  scanPostContent,
+  validatePostFields,
+} from './server/workflow';
+import type { ParsedImageData } from './server/ocr';
 import {
   AccountRestriction,
   AppNotification,
+  ClassApplication,
   ClassMessage,
+  ClassOffer,
   ClassPosting,
+  OfficialSchedule,
+  OfficialScheduleSlot,
+  PostModerationEvent,
+  RefundMode,
+  ReviewRecord,
+  SettlementOutcome,
+  SideConfirmation,
   SystemConfig,
+  TransactionRecord,
+  TrialLog,
+  TrialSchedule,
+  TutorDocument,
+  TutorProfile,
   UserRole,
 } from './src/types/tikteach';
 import { daysBetween, detectContactViolation } from './src/utils/format';
@@ -38,6 +73,27 @@ const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
 
 const db = new TikTeachServerDb();
+
+/**
+ * Công cụ demo (chuyển vai trò không cần mật khẩu, xóa dữ liệu) rất nguy hiểm khi có link công khai.
+ * - ENABLE_DEMO_TOOLS=false: tắt hẳn.
+ * - Mặc định: bật khi chạy dev, nhưng TỪ CHỐI request đi qua proxy/tunnel (Cloudflare, Render, ...),
+ *   tức là chỉ người ngồi ở máy chạy server mới dùng được.
+ * - ENABLE_DEMO_TOOLS=public: cho cả request qua proxy (chỉ dùng khi biết rõ rủi ro).
+ */
+const DEMO_TOOLS_BLOCKED =
+  'Chế độ chuyển vai trò nhanh và đặt lại dữ liệu chỉ dùng được trên máy chạy server. Vui lòng đăng nhập bằng tài khoản.';
+function demoToolsAllowed(req: Request): boolean {
+  const mode = (process.env.ENABLE_DEMO_TOOLS || '').toLowerCase();
+  if (mode === 'false' || mode === '0') return false;
+  if (mode === 'public') return true;
+  if (IS_PROD && mode !== 'true') return false;
+  const proxied = ['cf-connecting-ip', 'cf-ray', 'x-forwarded-for', 'x-forwarded-host', 'forwarded', 'x-real-ip'].some(
+    (h) => req.headers[h] !== undefined
+  );
+  const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress || '');
+  return local && !proxied;
+}
 
 interface AuthedRequest extends Request {
   sessionClaims?: SessionClaims | null;
@@ -84,7 +140,13 @@ function requireAuth(allowedRoles?: Exclude<UserRole, 'guest'>[]) {
     if (!account) {
       return res.status(401).json({ ok: false, error: 'Phiên đăng nhập không hợp lệ.' });
     }
-    if (account.restriction === 'Tạm hạn chế' || account.restriction === 'Chặn') {
+    if (account.restriction === 'Chặn' && req.method !== 'GET') {
+      return res.status(403).json({
+        ok: false,
+        error: account.restrictionReason || 'Tài khoản đã bị chặn do vi phạm quy định.',
+      });
+    }
+    if (account.restriction === 'Tạm hạn chế') {
       // Allow read-only or appeal actions; block core protected submissions
       if (req.path.includes('/apply') || req.path.includes('/payments/create-intent')) {
         return res.status(403).json({
@@ -104,6 +166,253 @@ function getTutorForAccount(accountId?: string) {
   return db.state.tutors.find((t) => t.userId === accountId);
 }
 
+/* ============================================================================
+ * HELPERS NGHIỆP VỤ DÙNG CHUNG (thông báo theo người, nhật ký, uy tín, hạn chót)
+ * ========================================================================== */
+let broadcastRef: (payload: unknown, filterClassId?: string) => void = () => undefined;
+
+const ROLE_LABEL: Record<Exclude<UserRole, 'guest'>, string> = {
+  parent: 'Phụ huynh',
+  tutor: 'Gia sư',
+  admin: 'Quản trị viên',
+};
+
+function actorOf(req: AuthedRequest) {
+  const acc = db.state.accounts.find((a) => a.id === req.sessionClaims?.sub);
+  const role = (req.sessionClaims?.role || 'guest') as UserRole;
+  return {
+    id: acc?.id || '',
+    name: acc?.fullName || 'Hệ thống',
+    role,
+    roleLabel: role === 'guest' ? 'Khách' : ROLE_LABEL[role],
+  };
+}
+
+/** HĐ31: mọi thao tác quan trọng đều ghi nhật ký */
+function audit(actor: string, actorRole: string, action: string, target: string, detail: string) {
+  db.state.auditLogs = [
+    { id: newId('aud'), actor, actorRole, action, target, detail, createdAt: new Date().toISOString() },
+    ...db.state.auditLogs,
+  ];
+}
+
+function tutorAccountId(tutorId?: string) {
+  return db.state.tutors.find((t) => t.id === tutorId)?.userId;
+}
+
+type NotifyPayload = Omit<
+  AppNotification,
+  'id' | 'targetRole' | 'read' | 'createdAt' | 'channelsDelivered' | 'targetAccountId'
+>;
+
+/** Gửi thông báo tới đúng một tài khoản (trước đây gửi cho cả vai trò) */
+function notifyAccount(accountId: string | undefined, partial: NotifyPayload) {
+  if (!accountId) return;
+  const acc = db.state.accounts.find((a) => a.id === accountId);
+  if (!acc) return;
+  pushNotification(acc.role, { ...partial, targetAccountId: acc.id }, broadcastRef);
+}
+
+function notifyAdmins(partial: NotifyPayload) {
+  pushNotification('admin', partial, broadcastRef);
+}
+
+const clampScore = (n: number) => Math.max(0, Math.min(100, Math.round(n * 10) / 10));
+
+/** HĐ30 (2.2.4): cộng/trừ điểm uy tín và điểm tích lũy qua sổ cái */
+function applyReputation(accountId: string | undefined, delta: number, points: number, reason: string, classId?: string) {
+  const acc = db.state.accounts.find((a) => a.id === accountId);
+  if (!acc || (!delta && !points)) return;
+  acc.reputationScore = clampScore(acc.reputationScore + delta);
+  acc.rewardPoints = Math.max(0, (acc.rewardPoints || 0) + points);
+  const tutor = getTutorForAccount(acc.id);
+  if (tutor) tutor.reputationScore = acc.reputationScore;
+  db.state.reputationEvents = [
+    { id: newId('rep'), accountId: acc.id, delta, points, reason, classId, createdAt: new Date().toISOString() },
+    ...(db.state.reputationEvents || []),
+  ];
+}
+
+/** Người gọi là phụ huynh chủ lớp hay gia sư được giao lớp? */
+function partyOf(req: AuthedRequest, cls: ClassPosting): 'parent' | 'tutor' | null {
+  const claims = req.sessionClaims;
+  if (!claims) return null;
+  if (claims.role === 'parent' && cls.parentId === claims.sub) return 'parent';
+  if (claims.role === 'tutor') {
+    const tutor = getTutorForAccount(claims.sub);
+    if (tutor && cls.assignedTutorId === tutor.id) return 'tutor';
+  }
+  return null;
+}
+
+function otherPartyAccountId(cls: ClassPosting, side: 'parent' | 'tutor') {
+  return side === 'parent' ? tutorAccountId(cls.assignedTutorId) : cls.parentId;
+}
+
+/** HĐ31: đổi trạng thái lớp luôn kèm nhật ký */
+function setClassStatus(cls: ClassPosting, next: ClassPosting['status'], reason: string) {
+  if (cls.status === next) return;
+  audit('Hệ thống', 'Hệ thống', 'Chuyển trạng thái lớp', cls.code, `${cls.status} → ${next}. ${reason}`);
+  cls.status = next;
+}
+
+function currentTrialSchedule(classId: string) {
+  return db.state.trialSchedules.find((s) => s.classId === classId && !s.superseded);
+}
+
+const isConfirmedSide = (status?: string) => status === 'Đã xác nhận' || status === 'Đã tự xác nhận';
+
+/** HĐ8 → HĐ5 (2.2.3): gia sư từ chối / quá hạn → phụ huynh chọn ứng viên khác */
+function reopenSelection(cls: ClassPosting, reason: string) {
+  cls.assignedTutorId = undefined;
+  cls.activeOfferId = undefined;
+  cls.paymentDeadline = undefined;
+  cls.selectedTutorIds = [];
+  const hasCandidates = db.state.applications.some((a) => a.classId === cls.id && a.status === 'Đã nộp');
+  setClassStatus(cls, hasCandidates ? 'Đã ứng tuyển' : 'Đang tuyển', reason);
+  notifyAccount(cls.parentId, {
+    title: `Lớp ${cls.code}: cần chọn lại gia sư`,
+    actor: 'Hệ thống',
+    actionRequired: `${reason}. Vui lòng chọn ứng viên khác trong danh sách.`,
+    linkTo: `/phu-huynh/bai-dang/${cls.id}`,
+  });
+}
+
+/** Quét hạn chót: lời mời, hạn thanh toán, tự xác nhận lịch dạy thử, hạn minh chứng */
+function sweepDeadlines(): boolean {
+  const now = Date.now();
+  let changed = false;
+
+  for (const offer of db.state.offers || []) {
+    const cls = db.state.classes.find((c) => c.id === offer.classId);
+    const app = db.state.applications.find((a) => a.id === offer.applicationId);
+    if (!cls) continue;
+    if (offer.status === 'Chờ gia sư phản hồi' && Date.parse(offer.respondDeadline) <= now) {
+      offer.status = 'Hết hạn phản hồi';
+      if (app) app.status = 'Hết hạn phản hồi';
+      reopenSelection(cls, 'Gia sư không phản hồi yêu cầu nhận lớp đúng hạn');
+      changed = true;
+    } else if (offer.status === 'Chờ thanh toán' && offer.paymentDeadline && Date.parse(offer.paymentDeadline) <= now) {
+      offer.status = 'Quá hạn thanh toán';
+      if (app) app.status = 'Hết hạn phản hồi';
+      for (const intent of db.paymentIntents.values()) {
+        if (intent.offerId === offer.id && intent.status === 'pending') intent.status = 'expired';
+      }
+      notifyAccount(offer.tutorId ? tutorAccountId(offer.tutorId) : undefined, {
+        title: `Lớp ${cls.code}: đã quá hạn thanh toán phí nhận lớp`,
+        actor: 'Hệ thống',
+        actionRequired: 'Lời mời nhận lớp đã hết hiệu lực',
+        linkTo: '/gia-su/lop-cua-toi',
+      });
+      reopenSelection(cls, 'Gia sư chưa thanh toán phí nhận lớp đúng hạn');
+      changed = true;
+    }
+  }
+
+  for (const sch of db.state.trialSchedules) {
+    if (sch.superseded || !sch.autoConfirmAt || Date.parse(sch.autoConfirmAt) > now) continue;
+    let touched = false;
+    if (sch.parentStatus === 'Chờ phản hồi') {
+      sch.parentStatus = 'Đã tự xác nhận';
+      touched = true;
+    }
+    if (sch.tutorStatus === 'Chờ phản hồi') {
+      sch.tutorStatus = 'Đã tự xác nhận';
+      touched = true;
+    }
+    if (touched) {
+      audit('Hệ thống', 'Hệ thống', 'Tự xác nhận lịch dạy thử', sch.classId, 'Quá hạn phản hồi trước buổi học 24 giờ.');
+      changed = true;
+    }
+  }
+
+  for (const d of db.state.disputes) {
+    if (d.status !== 'Cần bổ sung thông tin' || !d.evidenceDeadline || Date.parse(d.evidenceDeadline) > now) continue;
+    d.status = 'Đang mở';
+    d.timeline = [
+      ...(d.timeline || []),
+      { at: new Date().toISOString(), actor: 'Hệ thống', label: 'Hết hạn bổ sung minh chứng, chuyển QTV xử lý với dữ liệu hiện có' },
+    ];
+    changed = true;
+  }
+  return changed;
+}
+
+/** Nhận dữ liệu tệp base64 (ảnh hoặc PDF) */
+function parseUploadDataUrl(
+  dataUrl: unknown,
+  maxBytes: number,
+  allowPdf: boolean
+): { ok: true; mimeType: string; data: Buffer } | { ok: false; error: string } {
+  if (typeof dataUrl !== 'string') return { ok: false, error: 'Tệp tải lên không hợp lệ.' };
+  const m = dataUrl.match(/^data:([a-z]+\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/i);
+  if (!m) return { ok: false, error: 'Tệp tải lên không hợp lệ.' };
+  let mimeType = m[1].toLowerCase();
+  if (mimeType === 'image/jpg') mimeType = 'image/jpeg';
+  const allowed = ['image/jpeg', 'image/png', 'image/webp', ...(allowPdf ? ['application/pdf'] : [])];
+  if (!allowed.includes(mimeType)) {
+    return { ok: false, error: `Chỉ hỗ trợ ${allowPdf ? 'JPG, PNG, WebP hoặc PDF' : 'JPG, PNG hoặc WebP'}.` };
+  }
+  const data = Buffer.from(m[2].replace(/\s+/g, ''), 'base64');
+  if (!data.length) return { ok: false, error: 'Tệp rỗng hoặc bị lỗi.' };
+  if (data.length > maxBytes) return { ok: false, error: `Tệp vượt quá ${Math.round(maxBytes / 1048576)} MB.` };
+  return { ok: true, mimeType, data };
+}
+
+/** Ảnh CCCD: nhận base64 mới hoặc URL /api/files/... đã lưu trước đó của chính gia sư */
+async function resolveCccdImage(
+  input: unknown,
+  tutorId: string,
+  maxBytes: number
+): Promise<{ ok: true; parsed: ParsedImageData; fileUrl?: string; dataUrl?: string } | { ok: false; error: string }> {
+  if (typeof input === 'string' && input.startsWith('/api/files/')) {
+    const meta = db.getFile(input.slice('/api/files/'.length))?.meta;
+    if (!meta || meta.tutorId !== tutorId || meta.purpose !== 'cccd') {
+      return { ok: false, error: 'Ảnh căn cước đã lưu không hợp lệ.' };
+    }
+    const file = await db.readFile(meta.id);
+    if (!file) return { ok: false, error: 'Không đọc được ảnh căn cước đã lưu, vui lòng tải lại ảnh.' };
+    const buf = file.data;
+    return {
+      ok: true,
+      fileUrl: input,
+      parsed: {
+        mimeType: meta.mimeType as ParsedImageData['mimeType'],
+        base64Data: buf.toString('base64'),
+        byteLength: buf.length,
+      },
+    };
+  }
+  const parsed = parseBase64DataUrl(String(input || ''), maxBytes);
+  if (!parsed.ok) return parsed;
+  return { ok: true, parsed: parsed.data, dataUrl: String(input) };
+}
+
+function storeCccdImage(accountId: string, tutorId: string, side: 'front' | 'back', img: ParsedImageData): string {
+  const meta = db.saveFile({
+    ownerAccountId: accountId,
+    purpose: 'cccd',
+    fileName: `cccd-${side}`,
+    mimeType: img.mimeType,
+    data: Buffer.from(img.base64Data, 'base64'),
+    tutorId,
+  });
+  return `/api/files/${meta.id}`;
+}
+
+function pushTutorHistory(
+  tutor: TutorProfile,
+  step: NonNullable<TutorProfile['verificationHistory']>[number]['step'],
+  actor: string,
+  result: string,
+  note?: string
+) {
+  tutor.verificationHistory = [
+    ...(tutor.verificationHistory || []),
+    { submissionNo: tutor.submissionNo || 0, at: new Date().toISOString(), actor, step, result, note },
+  ];
+}
+
 function buildViewerState(claims?: SessionClaims | null) {
   const role: UserRole = claims?.role || 'guest';
   const tutor = claims?.sub ? getTutorForAccount(claims.sub) : undefined;
@@ -119,7 +428,9 @@ function pushNotification(
   partial: Omit<AppNotification, 'id' | 'targetRole' | 'read' | 'createdAt' | 'channelsDelivered'>,
   broadcastFn: (payload: unknown) => void
 ) {
-  const targetAccounts = db.state.accounts.filter((a) => a.role === targetRole);
+  const targetAccounts = partial.targetAccountId
+    ? db.state.accounts.filter((a) => a.id === partial.targetAccountId)
+    : db.state.accounts.filter((a) => a.role === targetRole);
   const channels: ('in-app' | 'email' | 'sms')[] = ['in-app'];
   if (targetAccounts.some((a) => a.notifyEmail)) channels.push('email');
   if (targetAccounts.some((a) => a.notifySms)) channels.push('sms');
@@ -133,11 +444,13 @@ function pushNotification(
     ...partial,
   };
   db.state.notifications = [noti, ...db.state.notifications];
-  broadcastFn({ type: 'notification:new', notification: noti });
+  // Thông báo riêng: chỉ báo client tải lại state đã lọc (không phát nội dung cho mọi kết nối)
+  broadcastFn(noti.targetAccountId ? { type: 'state:updated' } : { type: 'notification:new', notification: noti });
   return noti;
 }
 
 async function startServer() {
+  await db.init();
   const app = express();
   const server = http.createServer(app);
 
@@ -157,6 +470,8 @@ async function startServer() {
       client.ws.send(raw);
     }
   };
+
+  broadcastRef = broadcastWs;
 
   wss.on('connection', (ws) => {
     const clientEntry = {
@@ -210,9 +525,30 @@ async function startServer() {
     next();
   });
 
-  app.use(express.json({ limit: '15mb' }));
+  app.use(
+    express.json({
+      limit: '15mb',
+      verify: (req, _res, buf) => {
+        // Giữ nguyên thân request để kiểm chữ ký HMAC của webhook thanh toán
+        if ((req as Request).url?.startsWith('/api/payments/webhook')) {
+          (req as Request & { rawBody?: string }).rawBody = buf.toString('utf8');
+        }
+      },
+    })
+  );
   app.use(attachSession);
   app.use('/api', csrfGuard);
+  app.use('/api', (_req, _res, next) => {
+    if (sweepDeadlines()) db.persistState();
+    next();
+  });
+  setInterval(() => {
+    if (sweepDeadlines()) {
+      db.persistState();
+      db.persistSecrets();
+      broadcastWs({ type: 'state:updated' });
+    }
+  }, 60_000).unref();
 
   /* ==========================================================================
    * HEALTH & BOOTSTRAP
@@ -630,6 +966,10 @@ async function startServer() {
       clearSessionCookie(req, res);
       return res.json({ ok: true, token: null, state: buildViewerState(null) });
     }
+    // Đăng nhập không cần mật khẩu: chỉ cho phép trên máy chạy server
+    if (!demoToolsAllowed(req)) {
+      return res.status(403).json({ ok: false, error: DEMO_TOOLS_BLOCKED });
+    }
     const defaultAccountId =
       role === 'parent'
         ? 'acc-parent-1'
@@ -652,6 +992,10 @@ async function startServer() {
   });
 
   app.post('/api/demo/reset', (req, res) => {
+    // Xóa toàn bộ dữ liệu: chỉ cho phép trên máy chạy server
+    if (!demoToolsAllowed(req)) {
+      return res.status(403).json({ ok: false, error: DEMO_TOOLS_BLOCKED });
+    }
     db.resetAll();
     clearSessionCookie(req, res);
     broadcastWs({ type: 'state:updated' });
@@ -687,81 +1031,91 @@ async function startServer() {
   /* ==========================================================================
    * PARENT CLASS WORKFLOWS
    * ======================================================================== */
+  /* --------------------------------------------------------------------------
+   * 2.2.1 HĐ7: tạo bài — kiểm tra dữ liệu, quét từ khóa, lưu "Chờ duyệt"
+   * ------------------------------------------------------------------------ */
   app.post('/api/classes', requireAuth(['parent']), (req: AuthedRequest, res) => {
     const parentAcc = db.state.accounts.find((a) => a.id === req.sessionClaims!.sub);
     if (!parentAcc) return res.status(404).json({ ok: false, error: 'Không tìm thấy tài khoản phụ huynh.' });
 
-    const {
-      subject,
-      grade,
-      district,
-      mode,
-      scheduleText,
-      sessionsPerWeek,
-      feePerSession,
-      requirements,
-      studentNote,
-    } = req.body || {};
-
-    if (!subject || !grade || !district || !scheduleText || !requirements) {
-      return res.status(400).json({ ok: false, error: 'Thiếu thông tin bắt buộc của lớp học.' });
+    const body = req.body || {};
+    const missing = validatePostFields(body);
+    if (missing.length) {
+      return res.status(400).json({ ok: false, error: `Thiếu hoặc sai thông tin: ${missing.join(', ')}.` });
     }
-    const leakMsg = detectContactViolation(String(requirements)) || detectContactViolation(String(studentNote || ''));
+    const { subject, grade, district, mode, scheduleText, sessionsPerWeek, feePerSession, requirements, studentNote } =
+      body;
+    const leakMsg =
+      detectContactViolation(String(requirements)) ||
+      detectContactViolation(String(studentNote || '')) ||
+      detectContactViolation(String(scheduleText));
     if (leakMsg) {
       return res.status(400).json({ ok: false, error: leakMsg });
     }
 
     const nowIso = new Date().toISOString();
-    const nextNum = db.state.classes.length + 1;
+    const autoCheck = scanPostContent(
+      [String(requirements), String(studentNote || ''), String(scheduleText)],
+      cfg(db.state.config, 'moderationKeywords'),
+      1
+    );
+    const snapshot = {
+      scheduleText: String(scheduleText),
+      requirements: String(requirements),
+      studentNote: String(studentNote || ''),
+      feePerSession: Number(feePerSession),
+    };
+    const approvalDeadline = hoursFromNowIso(24);
     const newCls: ClassPosting = {
-      id: `cls-${Date.now()}`,
-      code: `TT-2026-${String(nextNum).padStart(2, '0')}`,
+      id: newId('cls'),
+      code: nextCode('TT-2026-', db.state.classes.map((c) => c.code)),
       parentId: parentAcc.id,
       parentName: parentAcc.fullName,
       subject: String(subject),
       grade: String(grade),
       district: String(district),
       mode: mode === 'Trực tuyến' ? 'Trực tuyến' : 'Trực tiếp',
-      scheduleText: String(scheduleText),
-      sessionsPerWeek: Number(sessionsPerWeek) || 2,
-      feePerSession: Math.max(100000, Number(feePerSession) || 200000),
-      requirements: String(requirements),
-      studentNote: String(studentNote || ''),
+      scheduleText: snapshot.scheduleText,
+      sessionsPerWeek: Number(sessionsPerWeek),
+      feePerSession: Number(feePerSession),
+      requirements: snapshot.requirements,
+      studentNote: snapshot.studentNote,
       status: 'Đang tuyển',
       moderationStatus: 'Chờ duyệt',
       createdAt: nowIso,
-      approvalDeadline: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
-      applicationDeadline: new Date(Date.now() + 72 * 3600 * 1000).toISOString(),
+      approvalDeadline,
+      // Cửa sổ ứng tuyển chỉ mở khi QTV duyệt (HĐ12); giá trị này là dự kiến
+      applicationDeadline: new Date(
+        Date.parse(approvalDeadline) + cfg(db.state.config, 'applicationWindowHours') * 3600 * 1000
+      ).toISOString(),
       selectedTutorIds: [],
       protectedParentPhoneRef: parentAcc.phone,
       parentConfirmation: { submitted: false },
       tutorConfirmation: { submitted: false },
+      revision: 1,
+      autoCheck,
+      maxApplicants: cfg(db.state.config, 'maxApplicants'),
+      moderationHistory: [{ revision: 1, at: nowIso, actor: parentAcc.fullName, action: 'Gửi bài', snapshot }],
     };
 
     db.state.classes = [newCls, ...db.state.classes];
-    pushNotification(
-      'admin',
-      {
-        title: `Bài đăng mới ${newCls.code} (${newCls.subject} ${newCls.grade}) cần duyệt`,
-        actor: parentAcc.fullName,
-        actionRequired: 'Kiểm duyệt nội dung trong 24 giờ',
-        deadlineText: 'Còn 24 giờ',
-        linkTo: '/quan-tri/bai-dang',
-      },
-      broadcastWs
+    const flagText = autoCheck.flags.map((f) => `${f.keyword} (${f.category})`).join(', ');
+    notifyAdmins({
+      title: `${autoCheck.passed ? '' : '[Cần chú ý] '}Bài đăng mới ${newCls.code} (${newCls.subject} ${newCls.grade}) cần duyệt`,
+      actor: parentAcc.fullName,
+      actionRequired: autoCheck.passed
+        ? 'Kiểm duyệt nội dung trong 24 giờ'
+        : `Hệ thống phát hiện từ khóa nghi vấn: ${flagText}`,
+      deadlineText: 'Còn 24 giờ',
+      linkTo: '/quan-tri/bai-dang',
+    });
+    audit(
+      parentAcc.fullName,
+      'Phụ huynh',
+      'Đăng bài tìm gia sư',
+      `${newCls.code} (${newCls.subject} ${newCls.grade})`,
+      autoCheck.passed ? 'Quét tự động đạt, vào hàng chờ duyệt 24 giờ.' : `Quét tự động gắn cờ: ${flagText}.`
     );
-    db.state.auditLogs = [
-      {
-        id: `aud-${Date.now()}`,
-        actor: parentAcc.fullName,
-        actorRole: 'Phụ huynh',
-        action: 'Đăng bài tìm gia sư',
-        target: `${newCls.code} (${newCls.subject} ${newCls.grade})`,
-        detail: 'Chuyển vào hàng chờ kiểm duyệt 24 giờ.',
-        createdAt: nowIso,
-      },
-      ...db.state.auditLogs,
-    ];
     db.persistState();
     broadcastWs({ type: 'state:updated' });
 
@@ -772,31 +1126,78 @@ async function startServer() {
     });
   });
 
+  /* 2.2.1 HĐ11 → HĐ7: phụ huynh sửa theo yêu cầu và gửi lại (quét lại từ đầu) */
   app.patch('/api/classes/:id/resubmit', requireAuth(['parent']), (req: AuthedRequest, res) => {
     const cls = db.state.classes.find((c) => c.id === req.params.id);
     if (!cls) return res.status(404).json({ ok: false, error: 'Không tìm thấy bài đăng.' });
     if (cls.parentId !== req.sessionClaims!.sub) {
       return res.status(403).json({ ok: false, error: 'Bạn không sở hữu bài đăng này.' });
     }
-    const { scheduleText, requirements } = req.body || {};
-    if (typeof scheduleText === 'string') cls.scheduleText = scheduleText;
-    if (typeof requirements === 'string') cls.requirements = requirements;
+    if (!['Yêu cầu sửa', 'Chờ duyệt'].includes(cls.moderationStatus)) {
+      return res.status(409).json({ ok: false, error: 'Chỉ sửa được bài đang chờ duyệt hoặc được yêu cầu chỉnh sửa.' });
+    }
+    const patch = req.body || {};
+    const merged: Record<string, unknown> = {
+      subject: cls.subject,
+      grade: cls.grade,
+      district: patch.district ?? cls.district,
+      scheduleText: patch.scheduleText ?? cls.scheduleText,
+      requirements: patch.requirements ?? cls.requirements,
+      studentNote: patch.studentNote ?? cls.studentNote,
+      feePerSession: patch.feePerSession ?? cls.feePerSession,
+      sessionsPerWeek: patch.sessionsPerWeek ?? cls.sessionsPerWeek,
+    };
+    const missing = validatePostFields(merged);
+    if (missing.length) {
+      return res.status(400).json({ ok: false, error: `Thiếu hoặc sai thông tin: ${missing.join(', ')}.` });
+    }
+    const leakMsg =
+      detectContactViolation(String(merged.requirements)) ||
+      detectContactViolation(String(merged.studentNote || '')) ||
+      detectContactViolation(String(merged.scheduleText));
+    if (leakMsg) return res.status(400).json({ ok: false, error: leakMsg });
+
+    cls.district = String(merged.district);
+    cls.scheduleText = String(merged.scheduleText);
+    cls.requirements = String(merged.requirements);
+    cls.studentNote = String(merged.studentNote || '');
+    cls.feePerSession = Number(merged.feePerSession);
+    cls.sessionsPerWeek = Number(merged.sessionsPerWeek);
+    if (patch.mode === 'Trực tuyến' || patch.mode === 'Trực tiếp') cls.mode = patch.mode;
+
+    const revision = (cls.revision || 1) + 1;
+    const nowIso = new Date().toISOString();
+    cls.revision = revision;
+    cls.autoCheck = scanPostContent(
+      [cls.requirements, cls.studentNote, cls.scheduleText],
+      cfg(db.state.config, 'moderationKeywords'),
+      revision
+    );
     cls.moderationStatus = 'Chờ duyệt';
     cls.moderationReason = undefined;
-    cls.approvalDeadline = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
-
-    db.state.auditLogs = [
+    cls.approvalDeadline = hoursFromNowIso(24);
+    cls.moderationHistory = [
+      ...(cls.moderationHistory || []),
       {
-        id: `aud-${Date.now()}`,
+        revision,
+        at: nowIso,
         actor: cls.parentName,
-        actorRole: 'Phụ huynh',
-        action: 'Sửa và gửi lại bài đăng',
-        target: cls.code,
-        detail: 'Gửi lại vào hàng chờ duyệt 24 giờ.',
-        createdAt: new Date().toISOString(),
+        action: 'Gửi lại',
+        snapshot: {
+          scheduleText: cls.scheduleText,
+          requirements: cls.requirements,
+          studentNote: cls.studentNote,
+          feePerSession: cls.feePerSession,
+        },
       },
-      ...db.state.auditLogs,
     ];
+    notifyAdmins({
+      title: `${cls.autoCheck.passed ? '' : '[Cần chú ý] '}Bài ${cls.code} đã được sửa và gửi lại (lần ${revision})`,
+      actor: cls.parentName,
+      actionRequired: 'Kiểm duyệt lại nội dung trong 24 giờ',
+      linkTo: '/quan-tri/bai-dang',
+    });
+    audit(cls.parentName, 'Phụ huynh', 'Sửa và gửi lại bài đăng', cls.code, `Phiên bản ${revision}, quét tự động ${cls.autoCheck.passed ? 'đạt' : 'gắn cờ'}.`);
     db.persistState();
     broadcastWs({ type: 'state:updated' });
     return res.json({ ok: true, state: buildViewerState(req.sessionClaims) });
@@ -808,116 +1209,92 @@ async function startServer() {
     if (cls.parentId !== req.sessionClaims!.sub) {
       return res.status(403).json({ ok: false, error: 'Bạn không sở hữu bài đăng này.' });
     }
-    cls.status = 'Đã hủy';
-    cls.cancelReason = String(req.body?.reason || 'Phụ huynh chủ động đóng bài.');
-    db.state.auditLogs = [
-      {
-        id: `aud-${Date.now()}`,
+    if (cls.unlockedAt) {
+      return res.status(409).json({
+        ok: false,
+        error: 'Lớp đã ghép gia sư. Vui lòng xác nhận "Không tiếp tục" sau dạy thử hoặc gửi khiếu nại để được xử lý.',
+      });
+    }
+    const reason = String(req.body?.reason || 'Phụ huynh chủ động đóng bài.');
+    const offer = activeOfferForClass(db.state, cls.id);
+    if (offer) {
+      offer.status = 'Đã hủy';
+      notifyAccount(tutorAccountId(offer.tutorId), {
+        title: `Lớp ${cls.code} đã được phụ huynh đóng`,
         actor: cls.parentName,
-        actorRole: 'Phụ huynh',
-        action: 'Đóng bài đăng',
-        target: cls.code,
-        detail: cls.cancelReason,
-        createdAt: new Date().toISOString(),
-      },
-      ...db.state.auditLogs,
-    ];
+        actionRequired: 'Lời mời nhận lớp không còn hiệu lực',
+        linkTo: '/gia-su/lop-cua-toi',
+      });
+    }
+    cls.activeOfferId = undefined;
+    cls.cancelReason = reason;
+    setClassStatus(cls, 'Đã hủy', reason);
+    audit(cls.parentName, 'Phụ huynh', 'Đóng bài đăng', cls.code, reason);
     db.persistState();
     broadcastWs({ type: 'state:updated' });
     return res.json({ ok: true, state: buildViewerState(req.sessionClaims) });
   });
 
+  /* --------------------------------------------------------------------------
+   * 2.2.3 HĐ5–HĐ7: phụ huynh chọn MỘT gia sư → hệ thống gửi yêu cầu nhận lớp
+   * ------------------------------------------------------------------------ */
   app.post('/api/classes/:id/select-tutors', requireAuth(['parent']), (req: AuthedRequest, res) => {
     const cls = db.state.classes.find((c) => c.id === req.params.id);
     if (!cls) return res.status(404).json({ ok: false, error: 'Không tìm thấy bài đăng.' });
     if (cls.parentId !== req.sessionClaims!.sub) {
       return res.status(403).json({ ok: false, error: 'Bạn không sở hữu bài đăng này.' });
     }
-    const orderedTutorIds = Array.isArray(req.body?.orderedTutorIds)
-      ? (req.body.orderedTutorIds as string[])
-      : [];
-    if (orderedTutorIds.length === 0) {
-      return res.status(400).json({ ok: false, error: 'Vui lòng chọn ít nhất 1 gia sư.' });
+    const tutorId: string | undefined =
+      typeof req.body?.tutorId === 'string'
+        ? req.body.tutorId
+        : Array.isArray(req.body?.orderedTutorIds)
+        ? req.body.orderedTutorIds[0]
+        : undefined;
+    if (!tutorId) return res.status(400).json({ ok: false, error: 'Vui lòng chọn 1 gia sư.' });
+    if (cls.moderationStatus !== 'Đã duyệt' || !['Đang tuyển', 'Đã ứng tuyển'].includes(cls.status)) {
+      return res.status(409).json({ ok: false, error: 'Lớp không ở giai đoạn chọn gia sư.' });
     }
-    if (orderedTutorIds.length > 3) {
-      return res.status(400).json({ ok: false, error: 'Chỉ chọn tối đa 3 gia sư cho mỗi lớp.' });
+    if (activeOfferForClass(db.state, cls.id)) {
+      return res.status(409).json({ ok: false, error: 'Đang chờ gia sư đã chọn phản hồi, chưa thể chọn người khác.' });
     }
-    if (cls.assignedTutorId) {
-      return res.status(409).json({ ok: false, error: 'Lớp này đã chốt gia sư và đang chờ thanh toán.' });
+    const app_ = db.state.applications.find((a) => a.classId === cls.id && a.tutorId === tutorId);
+    if (!app_ || app_.status !== 'Đã nộp') {
+      return res.status(409).json({ ok: false, error: 'Gia sư này không còn trong danh sách ứng viên khả dụng.' });
     }
-    const primaryTutorId = orderedTutorIds[0];
-    const tutorObj = db.state.tutors.find((t) => t.id === primaryTutorId);
-    if (tutorObj?.isBusyElsewhere) {
-      return res.status(409).json({
-        ok: false,
-        error: `${tutorObj.fullName} vừa nhận lớp khác và không còn khả dụng.`,
-      });
+    const tutor = db.state.tutors.find((t) => t.id === tutorId);
+    if (!tutor || tutor.isBusyElsewhere || ['Tạm hạn chế', 'Chặn'].includes(tutor.restriction)) {
+      return res.status(409).json({ ok: false, error: `${tutor?.fullName || 'Gia sư'} hiện không khả dụng.` });
     }
 
-    const payDeadline = new Date(
-      Date.now() + db.state.config.paymentDeadlineHours * 3600 * 1000
-    ).toISOString();
+    const fee = computePlacementFee(cls, app_, db.state.config);
+    const roundNo = (db.state.offers || []).filter((o) => o.classId === cls.id).length + 1;
+    const offer: ClassOffer = {
+      id: newId('offer'),
+      classId: cls.id,
+      applicationId: app_.id,
+      tutorId,
+      roundNo,
+      status: 'Chờ gia sư phản hồi',
+      sentAt: new Date().toISOString(),
+      respondDeadline: hoursFromNowIso(cfg(db.state.config, 'offerResponseHours')),
+      ...fee,
+    };
+    db.state.offers = [offer, ...(db.state.offers || [])];
+    app_.status = 'Được mời nhận lớp';
+    cls.selectedTutorIds = [tutorId];
+    cls.assignedTutorId = tutorId;
+    cls.activeOfferId = offer.id;
+    cls.paymentDeadline = undefined;
+    setClassStatus(cls, 'Được chọn', `Phụ huynh chọn ${tutor.fullName} (vòng ${roundNo})`);
 
-    cls.selectedTutorIds = orderedTutorIds;
-    cls.assignedTutorId = primaryTutorId;
-    cls.status = 'Được chọn';
-    cls.paymentDeadline = payDeadline;
-
-    pushNotification(
-      'tutor',
-      {
-        title: `Bạn được chọn ưu tiên số 1 cho lớp ${cls.code}`,
-        actor: cls.parentName,
-        actionRequired: `Thanh toán phí nhận lớp trong ${db.state.config.paymentDeadlineHours} giờ`,
-        deadlineText: `Còn ${db.state.config.paymentDeadlineHours} giờ`,
-        linkTo: `/gia-su/lop/${cls.id}/thanh-toan`,
-      },
-      broadcastWs
-    );
-    db.persistState();
-    broadcastWs({ type: 'state:updated' });
-    return res.json({ ok: true, state: buildViewerState(req.sessionClaims) });
-  });
-
-  app.post('/api/classes/:id/trial-respond', requireAuth(['parent']), (req: AuthedRequest, res) => {
-    const cls = db.state.classes.find((c) => c.id === req.params.id);
-    if (!cls) return res.status(404).json({ ok: false, error: 'Không tìm thấy lớp học.' });
-    if (cls.parentId !== req.sessionClaims!.sub) {
-      return res.status(403).json({ ok: false, error: 'Bạn không sở hữu lớp này.' });
-    }
-    const { decision, rejectReason, parentRiskAck } = req.body || {};
-    if (decision !== 'Đã xác nhận' && decision !== 'Từ chối') {
-      return res.status(400).json({ ok: false, error: 'Quyết định không hợp lệ.' });
-    }
-    const nowIso = new Date().toISOString();
-    db.state.trialSchedules = db.state.trialSchedules.map((s) =>
-      s.classId === cls.id
-        ? {
-            ...s,
-            parentStatus: decision,
-            rejectReason: decision === 'Từ chối' ? String(rejectReason || '') : undefined,
-            parentRiskAckAt: parentRiskAck ? nowIso : s.parentRiskAckAt,
-          }
-        : s
-    );
-    cls.status = decision === 'Đã xác nhận' ? 'Chờ dạy thử' : 'Đã mở thông tin';
-
-    pushNotification(
-      'tutor',
-      {
-        title:
-          decision === 'Đã xác nhận'
-            ? `Phụ huynh đã xác nhận lịch dạy thử (${cls.code})`
-            : `Phụ huynh đề nghị đổi lịch dạy thử (${cls.code})`,
-        actor: cls.parentName,
-        actionRequired:
-          decision === 'Đã xác nhận'
-            ? 'Chuẩn bị buổi dạy thử và ghi nhật ký'
-            : 'Đề xuất lịch mới',
-        linkTo: `/gia-su/lop/${cls.id}/day-thu`,
-      },
-      broadcastWs
-    );
+    notifyAccount(tutor.userId, {
+      title: `Bạn được chọn cho lớp ${cls.code}`,
+      actor: cls.parentName,
+      actionRequired: `Xác nhận hoặc từ chối nhận lớp trong ${cfg(db.state.config, 'offerResponseHours')} giờ. Phí nhận lớp dự kiến ${fee.feeAmount.toLocaleString('vi-VN')} đ (${Math.round(fee.feeRate * 100)}% học phí tháng đầu).`,
+      deadlineText: `Còn ${cfg(db.state.config, 'offerResponseHours')} giờ`,
+      linkTo: `/gia-su/lop/${cls.id}/thanh-toan`,
+    });
+    audit(cls.parentName, 'Phụ huynh', 'Chọn gia sư', cls.code, `Gửi yêu cầu nhận lớp tới ${tutor.fullName}, vòng ${roundNo}.`);
     db.persistState();
     broadcastWs({ type: 'state:updated' });
     return res.json({ ok: true, state: buildViewerState(req.sessionClaims) });
@@ -926,31 +1303,176 @@ async function startServer() {
   /* ==========================================================================
    * TUTOR WORKFLOWS (PROFILE, REAL GEMINI OCR, APPLY, REAL VIETQR PAYMENT)
    * ======================================================================== */
+  /* 2.2.2 HĐ2: hồ sơ gia sư (học vấn, chuyên môn, kinh nghiệm, học phí) */
   app.patch('/api/tutors/profile', requireAuth(['tutor']), (req: AuthedRequest, res) => {
     const tutor = getTutorForAccount(req.sessionClaims!.sub);
     if (!tutor) return res.status(404).json({ ok: false, error: 'Không tìm thấy hồ sơ gia sư.' });
     const patch = req.body || {};
-    const allowedFields = [
-      'university',
-      'major',
-      'studyYear',
-      'homeDistrict',
-      'subjects',
-      'grades',
-      'districts',
-      'availability',
-      'expectedFee',
-      'bio',
-      'credentials',
-    ] as const;
-    for (const key of allowedFields) {
+    const stringFields = ['university', 'major', 'studyYear', 'homeDistrict', 'bio', 'credentials', 'educationLevel', 'experienceText'] as const;
+    const listFields = ['subjects', 'grades', 'districts', 'availability'] as const;
+    for (const key of stringFields) {
+      if (patch[key] !== undefined) tutor[key] = String(patch[key]).slice(0, 2000);
+    }
+    for (const key of listFields) {
       if (patch[key] !== undefined) {
-        (tutor as unknown as Record<string, unknown>)[key] = patch[key];
+        if (!Array.isArray(patch[key])) return res.status(400).json({ ok: false, error: `Trường ${key} không hợp lệ.` });
+        tutor[key] = (patch[key] as unknown[]).map(String).filter(Boolean).slice(0, 30);
       }
     }
+    if (patch.expectedFee !== undefined) {
+      const fee = Number(patch.expectedFee);
+      if (!Number.isFinite(fee) || fee < 50000) return res.status(400).json({ ok: false, error: 'Học phí mong muốn tối thiểu 50.000 đ/buổi.' });
+      tutor.expectedFee = fee;
+    }
+    if (patch.fullName !== undefined && String(patch.fullName).trim() !== tutor.fullName) {
+      // Họ tên phải khớp CCCD: đã xác minh / đang chờ thẩm định thì không tự đổi được
+      if (['Đã xác minh', 'Chờ thẩm định', 'Chuyển kiểm duyệt thủ công'].includes(tutor.ocrStatus)) {
+        return res.status(409).json({
+          ok: false,
+          error: 'Họ tên đã dùng để đối chiếu CCCD nên không thể tự đổi. Vui lòng gửi yêu cầu tới Quản trị viên.',
+        });
+      }
+      const name = String(patch.fullName).trim().replace(/\s+/g, ' ');
+      if (name.length < 2 || name.length > 80) return res.status(400).json({ ok: false, error: 'Họ tên phải từ 2 đến 80 ký tự.' });
+      tutor.fullName = name;
+      const acc = db.state.accounts.find((a) => a.id === tutor.userId);
+      if (acc) acc.fullName = name;
+    }
+    if (patch.experienceYears !== undefined) {
+      const years = Number(patch.experienceYears);
+      if (!Number.isFinite(years) || years < 0 || years > 50) return res.status(400).json({ ok: false, error: 'Số năm kinh nghiệm không hợp lệ.' });
+      tutor.experienceYears = years;
+    }
+    tutor.profileMissingFields = checkTutorCompleteness(tutor);
+    audit(tutor.fullName, 'Gia sư', 'Cập nhật hồ sơ gia sư', tutor.id, `Còn thiếu: ${tutor.profileMissingFields.join(', ') || 'không'}`);
     db.persistState();
     broadcastWs({ type: 'state:updated' });
     return res.json({ ok: true, state: buildViewerState(req.sessionClaims) });
+  });
+
+  /* Ảnh đại diện gia sư: chỉ nhận ảnh, lưu đĩa, xem công khai qua /api/avatars/:id */
+  app.post('/api/tutors/avatar', requireAuth(['tutor']), (req: AuthedRequest, res) => {
+    const tutor = getTutorForAccount(req.sessionClaims!.sub);
+    if (!tutor) return res.status(404).json({ ok: false, error: 'Không tìm thấy hồ sơ gia sư.' });
+    const parsed = parseUploadDataUrl(req.body?.dataUrl, Math.min(db.state.config.maxUploadMb || 5, 2) * 1048576, false);
+    if (!parsed.ok) return res.status(400).json({ ok: false, error: parsed.error });
+    const meta = db.saveFile({
+      ownerAccountId: tutor.userId,
+      purpose: 'avatar',
+      fileName: String(req.body?.fileName || 'avatar'),
+      mimeType: parsed.mimeType,
+      data: parsed.data,
+      tutorId: tutor.id,
+    });
+    const oldId = tutor.avatarUrl?.startsWith('/api/avatars/') ? tutor.avatarUrl.slice('/api/avatars/'.length) : '';
+    if (oldId) db.deleteFile(oldId);
+    tutor.avatarUrl = `/api/avatars/${meta.id}`;
+    audit(tutor.fullName, 'Gia sư', 'Cập nhật ảnh đại diện', tutor.id, meta.fileName);
+    db.persistState();
+    broadcastWs({ type: 'state:updated' });
+    return res.json({ ok: true, avatarUrl: tutor.avatarUrl, state: buildViewerState(req.sessionClaims) });
+  });
+
+  app.get('/api/avatars/:id', async (req, res) => {
+    if (db.getFile(req.params.id)?.meta.purpose !== 'avatar') {
+      return res.status(404).json({ ok: false, error: 'Không tìm thấy ảnh.' });
+    }
+    const file = await db.readFile(req.params.id);
+    if (!file) return res.status(404).json({ ok: false, error: 'Không tìm thấy ảnh.' });
+    res.setHeader('Content-Type', file.meta.mimeType);
+    res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    return res.send(file.data);
+  });
+
+  /* 2.2.2 HĐ2: tải bằng cấp / chứng chỉ (lưu tệp trên đĩa, không nhét vào JSON) */
+  app.post('/api/tutors/documents', requireAuth(['tutor']), (req: AuthedRequest, res) => {
+    const tutor = getTutorForAccount(req.sessionClaims!.sub);
+    if (!tutor) return res.status(404).json({ ok: false, error: 'Không tìm thấy hồ sơ gia sư.' });
+    const { docType, title, fileName, dataUrl } = req.body || {};
+    const types: TutorDocument['docType'][] = ['Bằng cấp', 'Chứng chỉ', 'Thẻ sinh viên', 'Bảng điểm', 'Khác'];
+    if (!types.includes(docType)) return res.status(400).json({ ok: false, error: 'Loại giấy tờ không hợp lệ.' });
+    if (!String(title || '').trim()) return res.status(400).json({ ok: false, error: 'Vui lòng nhập tên bằng cấp/chứng chỉ.' });
+    if ((tutor.documents || []).length >= 10) return res.status(400).json({ ok: false, error: 'Tối đa 10 tệp giấy tờ.' });
+    const parsed = parseUploadDataUrl(dataUrl, (db.state.config.maxUploadMb || 5) * 1048576, true);
+    if (!parsed.ok) return res.status(400).json({ ok: false, error: parsed.error });
+    const meta = db.saveFile({
+      ownerAccountId: tutor.userId,
+      purpose: 'tutor-document',
+      fileName: String(fileName || title),
+      mimeType: parsed.mimeType,
+      data: parsed.data,
+      tutorId: tutor.id,
+    });
+    const doc: TutorDocument = {
+      id: meta.id,
+      fileName: meta.fileName,
+      mimeType: meta.mimeType,
+      sizeBytes: meta.sizeBytes,
+      uploadedAt: meta.uploadedAt,
+      docType,
+      title: String(title).trim().slice(0, 160),
+    };
+    tutor.documents = [...(tutor.documents || []), doc];
+    tutor.profileMissingFields = checkTutorCompleteness(tutor);
+    audit(tutor.fullName, 'Gia sư', 'Tải giấy tờ hồ sơ', tutor.id, `${docType}: ${doc.title}`);
+    db.persistState();
+    return res.json({ ok: true, document: doc, state: buildViewerState(req.sessionClaims) });
+  });
+
+  app.delete('/api/tutors/documents/:id', requireAuth(['tutor']), (req: AuthedRequest, res) => {
+    const tutor = getTutorForAccount(req.sessionClaims!.sub);
+    if (!tutor) return res.status(404).json({ ok: false, error: 'Không tìm thấy hồ sơ gia sư.' });
+    if (tutor.ocrStatus === 'Đã xác minh' || tutor.ocrStatus === 'Chờ thẩm định') {
+      return res.status(409).json({ ok: false, error: 'Không thể xóa giấy tờ khi hồ sơ đang chờ thẩm định hoặc đã xác minh.' });
+    }
+    tutor.documents = (tutor.documents || []).filter((d) => d.id !== req.params.id);
+    tutor.profileMissingFields = checkTutorCompleteness(tutor);
+    db.persistState();
+    return res.json({ ok: true, state: buildViewerState(req.sessionClaims) });
+  });
+
+  /* Tải tệp có kiểm tra quyền: CCCD/bằng cấp chỉ cho chủ hồ sơ + QTV; minh chứng cho các bên của lớp + QTV */
+  app.get('/api/files/:id', requireAuth(), async (req: AuthedRequest, res) => {
+    const meta = db.getFile(req.params.id)?.meta;
+    if (!meta) return res.status(404).json({ ok: false, error: 'Không tìm thấy tệp.' });
+    const claims = req.sessionClaims!;
+    let allowed = claims.role === 'admin' || meta.ownerAccountId === claims.sub;
+    if (!allowed && meta.classId) {
+      const cls = db.state.classes.find((c) => c.id === meta.classId);
+      allowed = Boolean(cls && partyOf(req, cls));
+    }
+    if (!allowed) return res.status(403).json({ ok: false, error: 'Bạn không có quyền xem tệp này.' });
+    if (claims.role === 'admin' && meta.purpose === 'cccd') {
+      audit(actorOf(req).name, 'Quản trị viên', 'Mở ảnh căn cước đối chiếu (POL30)', meta.tutorId || '', meta.fileName);
+      db.persistState();
+    }
+    const file = await db.readFile(meta.id);
+    if (!file) return res.status(404).json({ ok: false, error: 'Tệp không còn trong kho lưu trữ.' });
+    res.setHeader('Content-Type', meta.mimeType);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(meta.fileName)}`);
+    return res.send(file.data);
+  });
+
+  /* Tải minh chứng cho hồ sơ xử lý lớp học (HĐ20–HĐ21) */
+  app.post('/api/uploads/evidence', requireAuth(['parent', 'tutor']), (req: AuthedRequest, res) => {
+    const { classId, fileName, dataUrl } = req.body || {};
+    const cls = db.state.classes.find((c) => c.id === classId);
+    if (!cls) return res.status(404).json({ ok: false, error: 'Không tìm thấy lớp học.' });
+    if (!partyOf(req, cls)) return res.status(403).json({ ok: false, error: 'Bạn không thuộc lớp học này.' });
+    const parsed = parseUploadDataUrl(dataUrl, (db.state.config.maxUploadMb || 5) * 1048576, true);
+    if (!parsed.ok) return res.status(400).json({ ok: false, error: parsed.error });
+    const meta = db.saveFile({
+      ownerAccountId: req.sessionClaims!.sub,
+      purpose: 'evidence',
+      fileName: String(fileName || 'minh-chung'),
+      mimeType: parsed.mimeType,
+      data: parsed.data,
+      classId: cls.id,
+    });
+    return res.json({ ok: true, file: { id: meta.id, fileName: meta.fileName, sizeBytes: meta.sizeBytes } });
   });
 
   app.post('/api/ocr/verify', requireAuth(['tutor']), async (req: AuthedRequest, res) => {
@@ -959,28 +1481,42 @@ async function startServer() {
 
     const { frontImage, backImage, declaredDob, declaredCccd } = req.body || {};
     const maxBytes = (db.state.config.maxUploadMb || 5) * 1024 * 1024;
-    const parsedFront = parseBase64DataUrl(frontImage, maxBytes);
-    if (!parsedFront.ok) {
-      return res.status(400).json({ ok: false, error: parsedFront.error });
+    if (tutor.ocrStatus === 'Đã xác minh' || tutor.ocrStatus === 'Chờ thẩm định') {
+      return res.status(409).json({ ok: false, error: `Hồ sơ đang ở trạng thái "${tutor.ocrStatus}", không cần nộp lại.` });
+    }
+    // HĐ3–HĐ4 (2.2.2): kiểm tra hồ sơ đủ trước khi xác thực giấy tờ
+    const missingFields = checkTutorCompleteness(tutor);
+    tutor.profileMissingFields = missingFields;
+    if (missingFields.length) {
+      tutor.ocrStatus = 'Cần bổ sung';
+      tutor.ocrNote = `Hồ sơ còn thiếu: ${missingFields.join(', ')}. Vui lòng bổ sung tại trang Hồ sơ rồi nộp lại.`;
+      pushTutorHistory(tutor, 'Kiểm tra tự động', 'Hệ thống', 'Thiếu thông tin', missingFields.join(', '));
+      db.persistState();
+      return res.status(422).json({
+        ok: false,
+        code: 'PROFILE_INCOMPLETE',
+        error: tutor.ocrNote,
+        missingFields,
+        state: buildViewerState(req.sessionClaims),
+      });
+    }
+    const front = await resolveCccdImage(frontImage, tutor.id, maxBytes);
+    if (!front.ok) {
+      return res.status(400).json({ ok: false, error: front.error });
+    }
+    const back = backImage ? await resolveCccdImage(backImage, tutor.id, maxBytes) : undefined;
+    if (back && !back.ok) {
+      return res.status(400).json({ ok: false, error: back.error });
     }
 
-    let parsedBack: ReturnType<typeof parseBase64DataUrl> | undefined;
-    if (backImage) {
-      parsedBack = parseBase64DataUrl(backImage, maxBytes);
-      if (!parsedBack.ok) {
-        return res.status(400).json({ ok: false, error: parsedBack.error });
-      }
-    }
-
-    // Store real uploaded photos on tutor record for POL30 admin review
-    tutor.frontImageUrl = frontImage;
-    if (backImage) tutor.backImageUrl = backImage;
+    // Ảnh CCCD lưu ra đĩa, hồ sơ chỉ giữ đường dẫn có kiểm tra quyền (POL30)
+    tutor.frontImageUrl = front.fileUrl || storeCccdImage(tutor.userId, tutor.id, 'front', front.parsed);
+    if (back?.ok) tutor.backImageUrl = back.fileUrl || storeCccdImage(tutor.userId, tutor.id, 'back', back.parsed);
     tutor.ocrExtractedAt = new Date().toISOString();
+    tutor.submissionNo = (tutor.submissionNo || 0) + 1;
+    pushTutorHistory(tutor, 'Nộp hồ sơ', tutor.fullName, 'Đã nộp hồ sơ và ảnh CCCD');
 
-    const extraction = await extractCccdWithGemini(
-      parsedFront.data,
-      parsedBack?.ok ? parsedBack.data : undefined
-    );
+    const extraction = await extractCccdWithGemini(front.parsed, back?.ok ? back.parsed : undefined);
 
     if (!extraction.ok) {
       db.persistState();
@@ -1043,23 +1579,22 @@ async function startServer() {
           ? 'Ảnh tải lên chưa đúng định dạng thẻ Căn cước công dân. Vui lòng chụp lại rõ nét cả 4 góc thẻ.'
           : `Ảnh chưa đủ rõ nét (${r.confidenceNote || r.imageQuality}). Vui lòng chụp lại ở nơi đủ sáng hoặc gửi kiểm duyệt thủ công.`;
     } else if (nameMatched && cccdMatched && dobMatched) {
-      tutor.ocrStatus = 'Đã xác minh';
-      tutor.ocrNote = `Đối chiếu tự động bằng Vision OCR khớp thông tin. ${r.confidenceNote || ''}`.trim();
+      // HĐ4 → HĐ7: OCR khớp vẫn phải qua QTV thẩm định, chưa được ứng tuyển ngay
+      tutor.ocrStatus = 'Chờ thẩm định';
+      tutor.ocrNote = `OCR khớp thông tin CCCD. Hồ sơ đang chờ Quản trị viên thẩm định. ${r.confidenceNote || ''}`.trim();
+      notifyAdmins({
+        title: `Hồ sơ gia sư ${tutor.fullName} chờ thẩm định (OCR khớp)`,
+        actor: tutor.fullName,
+        actionRequired: 'Thẩm định hồ sơ, đối chiếu giấy tờ và phê duyệt / từ chối',
+        linkTo: '/quan-tri/ho-so',
+      });
     } else {
-      tutor.ocrStatus = 'Chuyển kiểm duyệt thủ công';
+      // HĐ4 → HĐ6: OCR không khớp → gia sư chụp/tải lại
+      tutor.ocrStatus = 'Cần bổ sung';
       tutor.ocrNote =
-        'Một số trường thông tin chưa trùng khớp hoàn toàn hoặc thiếu nét, hệ thống đã chuyển Quản trị viên đối chiếu thủ công.';
-      pushNotification(
-        'admin',
-        {
-          title: `Hồ sơ OCR của ${tutor.fullName} cần kiểm duyệt thủ công`,
-          actor: tutor.fullName,
-          actionRequired: 'Mở ảnh CCCD đối chiếu và xác nhận',
-          linkTo: '/quan-tri/ho-so',
-        },
-        broadcastWs
-      );
+        'Thông tin trên CCCD chưa khớp với hồ sơ khai báo. Vui lòng kiểm tra lại họ tên, ngày sinh, số định danh rồi chụp/tải lại CCCD, hoặc gửi kiểm duyệt thủ công.';
     }
+    pushTutorHistory(tutor, 'OCR', 'Hệ thống', tutor.ocrStatus, r.imageQuality);
 
     db.state.auditLogs = [
       {
@@ -1083,21 +1618,34 @@ async function startServer() {
     });
   });
 
-  app.post('/api/ocr/manual-submit', requireAuth(['tutor']), (req: AuthedRequest, res) => {
+  app.post('/api/ocr/manual-submit', requireAuth(['tutor']), async (req: AuthedRequest, res) => {
     const tutor = getTutorForAccount(req.sessionClaims!.sub);
     if (!tutor) return res.status(404).json({ ok: false, error: 'Không tìm thấy hồ sơ gia sư.' });
 
     const { frontImage, backImage, declaredDob, declaredCccd } = req.body || {};
     const maxBytes = (db.state.config.maxUploadMb || 5) * 1024 * 1024;
+    if (tutor.ocrStatus === 'Đã xác minh' || tutor.ocrStatus === 'Chờ thẩm định') {
+      return res.status(409).json({ ok: false, error: `Hồ sơ đang ở trạng thái "${tutor.ocrStatus}", không cần nộp lại.` });
+    }
+    const missingFields = checkTutorCompleteness(tutor);
+    tutor.profileMissingFields = missingFields;
+    if (missingFields.length) {
+      return res.status(422).json({
+        ok: false,
+        code: 'PROFILE_INCOMPLETE',
+        error: `Hồ sơ còn thiếu: ${missingFields.join(', ')}. Vui lòng bổ sung tại trang Hồ sơ rồi nộp lại.`,
+        missingFields,
+      });
+    }
     if (frontImage) {
-      const parsedFront = parseBase64DataUrl(frontImage, maxBytes);
-      if (!parsedFront.ok) return res.status(400).json({ ok: false, error: parsedFront.error });
-      tutor.frontImageUrl = frontImage;
+      const front = await resolveCccdImage(frontImage, tutor.id, maxBytes);
+      if (!front.ok) return res.status(400).json({ ok: false, error: front.error });
+      tutor.frontImageUrl = front.fileUrl || storeCccdImage(tutor.userId, tutor.id, 'front', front.parsed);
     }
     if (backImage) {
-      const parsedBack = parseBase64DataUrl(backImage, maxBytes);
-      if (!parsedBack.ok) return res.status(400).json({ ok: false, error: parsedBack.error });
-      tutor.backImageUrl = backImage;
+      const back = await resolveCccdImage(backImage, tutor.id, maxBytes);
+      if (!back.ok) return res.status(400).json({ ok: false, error: back.error });
+      tutor.backImageUrl = back.fileUrl || storeCccdImage(tutor.userId, tutor.id, 'back', back.parsed);
     }
     if (!tutor.frontImageUrl) {
       return res.status(400).json({ ok: false, error: 'Vui lòng tải lên ít nhất ảnh mặt trước căn cước.' });
@@ -1108,6 +1656,8 @@ async function startServer() {
     tutor.ocrStatus = 'Chuyển kiểm duyệt thủ công';
     tutor.ocrExtractedAt = new Date().toISOString();
     tutor.ocrNote = 'Gia sư đã gửi ảnh CCCD hai mặt vào hàng chờ Quản trị viên kiểm duyệt thủ công.';
+    tutor.submissionNo = (tutor.submissionNo || 0) + 1;
+    pushTutorHistory(tutor, 'Nộp hồ sơ', tutor.fullName, 'Gửi kiểm duyệt thủ công');
     tutor.ocrFields = [
       { field: 'Họ và tên', declared: tutor.fullName, extracted: 'Chờ đối chiếu thủ công', matched: false },
       { field: 'Ngày sinh', declared: String(declaredDob || 'Chờ đối chiếu'), extracted: 'Chờ đối chiếu thủ công', matched: false },
@@ -1141,108 +1691,160 @@ async function startServer() {
     return res.json({ ok: true, state: buildViewerState(req.sessionClaims) });
   });
 
+  /* --------------------------------------------------------------------------
+   * 2.2.3 HĐ2–HĐ4: ứng tuyển — kiểm tra điều kiện (BR03), tính matchScore, xếp hạng (BR04)
+   * ------------------------------------------------------------------------ */
   app.post('/api/tutors/apply', requireAuth(['tutor']), (req: AuthedRequest, res) => {
     const tutor = getTutorForAccount(req.sessionClaims!.sub);
     if (!tutor) return res.status(404).json({ ok: false, error: 'Không tìm thấy hồ sơ gia sư.' });
     if (tutor.restriction === 'Tạm hạn chế' || tutor.restriction === 'Chặn') {
-      return res.status(403).json({
-        ok: false,
-        error: 'Tài khoản đang bị hạn chế nên tạm thời chưa thể ứng tuyển.',
-      });
+      return res.status(403).json({ ok: false, error: 'Tài khoản đang bị hạn chế nên tạm thời chưa thể ứng tuyển.' });
     }
     if (tutor.ocrStatus !== 'Đã xác minh') {
-      return res.status(403).json({
-        ok: false,
-        error: 'Cần hoàn tất xác minh căn cước OCR trước khi ứng tuyển.',
-      });
+      return res.status(403).json({ ok: false, error: 'Hồ sơ cần được Quản trị viên xác minh trước khi ứng tuyển.' });
     }
-    const { classId, intro, availableSlots } = req.body || {};
+    const { classId, intro, availableSlots, proposedFee } = req.body || {};
     const cls = db.state.classes.find((c) => c.id === classId);
     if (!cls) return res.status(404).json({ ok: false, error: 'Không tìm thấy lớp học.' });
-    if (!['Đang tuyển', 'Đã ứng tuyển'].includes(cls.status)) {
+    if (cls.moderationStatus !== 'Đã duyệt' || !['Đang tuyển', 'Đã ứng tuyển'].includes(cls.status)) {
       return res.status(409).json({ ok: false, error: 'Lớp này đã chốt gia sư hoặc ngừng tuyển.' });
     }
-    const already = db.state.applications.some(
-      (a) => a.classId === classId && a.tutorId === tutor.id
-    );
-    if (already) {
+    const now = Date.now();
+    if ((cls.applicationOpenAt && Date.parse(cls.applicationOpenAt) > now) || Date.parse(cls.applicationDeadline) < now) {
+      return res.status(409).json({ ok: false, error: 'Lớp này đã hết thời gian nhận hồ sơ ứng tuyển.' });
+    }
+    const classApps = db.state.applications.filter((a) => a.classId === cls.id);
+    if (classApps.some((a) => a.tutorId === tutor.id)) {
       return res.status(409).json({ ok: false, error: 'Bạn đã gửi hồ sơ cho lớp này rồi.' });
     }
-
-    const nowIso = new Date().toISOString();
-    db.state.applications.push({
-      id: `app-${Date.now()}`,
-      classId,
+    const maxApplicants = cls.maxApplicants || cfg(db.state.config, 'maxApplicants');
+    if (classApps.length >= maxApplicants) {
+      return res.status(409).json({ ok: false, error: `Lớp đã đủ ${maxApplicants} ứng viên (BR03).` });
+    }
+    const introText = String(intro || '').trim();
+    if (introText.length < 20) {
+      return res.status(400).json({ ok: false, error: 'Thư giới thiệu cần tối thiểu 20 ký tự.' });
+    }
+    const fee = Number(proposedFee ?? tutor.expectedFee);
+    if (!Number.isFinite(fee) || fee < 50000) {
+      return res.status(400).json({ ok: false, error: 'Học phí đề xuất không hợp lệ (tối thiểu 50.000 đ/buổi).' });
+    }
+    const slots = Array.isArray(availableSlots) ? availableSlots.map(String).slice(0, 14) : [];
+    const match = computeMatch(tutor, cls, fee, slots);
+    const application: ClassApplication = {
+      id: newId('app'),
+      classId: cls.id,
       tutorId: tutor.id,
-      intro: String(intro || '').trim(),
-      availableSlots: Array.isArray(availableSlots) ? availableSlots : [],
-      createdAt: nowIso,
-      matchScore: 92,
-      matchCriteria: [
-        { label: 'Môn học và cấp lớp phù hợp', points: 35, detail: `Dạy ${cls.subject}` },
-        { label: 'Khu vực ưu tiên', points: 25, detail: cls.district },
-        { label: 'Mức học phí phù hợp', points: 17, detail: 'Trong khoảng dự kiến' },
-        { label: `Đã xác minh OCR · Uy tín ${tutor.reputationScore}`, points: 15, detail: `${tutor.completedClasses} lớp hoàn thành` },
-      ],
-    });
-    if (cls.status === 'Đang tuyển') cls.status = 'Đã ứng tuyển';
+      intro: introText.slice(0, 2000),
+      availableSlots: slots,
+      createdAt: new Date().toISOString(),
+      matchScore: match.score,
+      matchCriteria: match.criteria,
+      proposedFee: fee,
+      status: 'Đã nộp',
+    };
+    db.state.applications.push(application);
+    rerankApplications(db.state, cls.id);
+    if (cls.status === 'Đang tuyển') setClassStatus(cls, 'Đã ứng tuyển', 'Có ứng viên đầu tiên');
 
-    pushNotification(
-      'parent',
-      {
-        title: `Gia sư ${tutor.fullName} vừa ứng tuyển lớp ${cls.code}`,
+    notifyAccount(cls.parentId, {
+      title: `Gia sư ${tutor.fullName} ứng tuyển lớp ${cls.code} (${classApps.length + 1}/${maxApplicants})`,
+      actor: tutor.fullName,
+      actionRequired: `Điểm phù hợp ${match.score}/100, xếp hạng #${application.rankNo}. Xem hồ sơ và chọn 1 gia sư.`,
+      linkTo: `/phu-huynh/bai-dang/${cls.id}`,
+    });
+    audit(tutor.fullName, 'Gia sư', 'Ứng tuyển lớp', cls.code, `matchScore ${match.score}, rankScore ${application.rankScore}, học phí đề xuất ${fee}.`);
+    db.persistState();
+    broadcastWs({ type: 'state:updated' });
+    return res.json({ ok: true, application, state: buildViewerState(req.sessionClaims) });
+  });
+
+  /* 2.2.3 HĐ8: gia sư xác nhận / từ chối yêu cầu nhận lớp */
+  app.post('/api/offers/:id/respond', requireAuth(['tutor']), (req: AuthedRequest, res) => {
+    const tutor = getTutorForAccount(req.sessionClaims!.sub);
+    const offer = (db.state.offers || []).find((o) => o.id === req.params.id);
+    if (!tutor || !offer || offer.tutorId !== tutor.id) {
+      return res.status(404).json({ ok: false, error: 'Không tìm thấy yêu cầu nhận lớp.' });
+    }
+    if (offer.status !== 'Chờ gia sư phản hồi') {
+      return res.status(409).json({ ok: false, error: `Yêu cầu này đã ở trạng thái "${offer.status}".` });
+    }
+    if (Date.parse(offer.respondDeadline) <= Date.now()) {
+      return res.status(410).json({ ok: false, error: 'Yêu cầu nhận lớp đã hết hạn phản hồi.' });
+    }
+    const cls = db.state.classes.find((c) => c.id === offer.classId)!;
+    const application = db.state.applications.find((a) => a.id === offer.applicationId);
+    const { decision, reason } = req.body || {};
+    offer.respondedAt = new Date().toISOString();
+
+    if (decision === 'accept') {
+      offer.status = 'Chờ thanh toán';
+      offer.paymentDeadline = hoursFromNowIso(db.state.config.paymentDeadlineHours);
+      if (application) application.status = 'Đã nhận lời';
+      cls.paymentDeadline = offer.paymentDeadline;
+      setClassStatus(cls, 'Chờ thanh toán', `${tutor.fullName} xác nhận nhận lớp`);
+      notifyAccount(cls.parentId, {
+        title: `${tutor.fullName} đã xác nhận nhận lớp ${cls.code}`,
         actor: tutor.fullName,
-        actionRequired: 'Xem hồ sơ và chọn tối đa 3 gia sư',
-        linkTo: `/phu-huynh/bai-dang/${classId}`,
-      },
-      broadcastWs
-    );
+        actionRequired: 'Chờ gia sư thanh toán phí nhận lớp để mở thông tin liên hệ',
+        linkTo: `/phu-huynh/bai-dang/${cls.id}`,
+      });
+      audit(tutor.fullName, 'Gia sư', 'Xác nhận nhận lớp', cls.code, `Hạn thanh toán ${offer.paymentDeadline}.`);
+    } else if (decision === 'decline') {
+      const why = String(reason || '').trim();
+      if (!why) return res.status(400).json({ ok: false, error: 'Vui lòng nêu lý do từ chối nhận lớp.' });
+      offer.status = 'Gia sư từ chối';
+      offer.declineReason = why;
+      if (application) application.status = 'Từ chối lời mời';
+      audit(tutor.fullName, 'Gia sư', 'Từ chối nhận lớp', cls.code, why);
+      reopenSelection(cls, `${tutor.fullName} từ chối nhận lớp: ${why}`);
+    } else {
+      return res.status(400).json({ ok: false, error: 'Quyết định không hợp lệ.' });
+    }
     db.persistState();
     broadcastWs({ type: 'state:updated' });
     return res.json({ ok: true, state: buildViewerState(req.sessionClaims) });
   });
 
+  /* --------------------------------------------------------------------------
+   * 2.2.3 HĐ9–HĐ11: thanh toán phí nhận lớp
+   * ------------------------------------------------------------------------ */
   app.post('/api/payments/create-intent', requireAuth(['tutor']), async (req: AuthedRequest, res) => {
     const tutor = getTutorForAccount(req.sessionClaims!.sub);
     if (!tutor) return res.status(404).json({ ok: false, error: 'Không tìm thấy hồ sơ gia sư.' });
-
     const { classId, method } = req.body || {};
     const cls = db.state.classes.find((c) => c.id === classId);
     if (!cls) return res.status(404).json({ ok: false, error: 'Không tìm thấy lớp học.' });
-    if (cls.assignedTutorId !== tutor.id) {
-      return res.status(403).json({
-        ok: false,
-        error: 'Lớp này hiện không thuộc quyền thanh toán của bạn.',
-      });
+    const offer = activeOfferForClass(db.state, cls.id);
+    if (!offer || offer.tutorId !== tutor.id) {
+      return res.status(403).json({ ok: false, error: 'Lớp này hiện không thuộc quyền thanh toán của bạn.' });
     }
-    if (cls.unlockedAt) {
-      return res.status(409).json({
-        ok: false,
-        error: 'Lớp này đã được thanh toán và mở thông tin trước đó.',
-      });
+    if (offer.status !== 'Chờ thanh toán') {
+      return res.status(409).json({ ok: false, error: 'Vui lòng xác nhận nhận lớp trước khi thanh toán.' });
     }
-    if (cls.paymentDeadline && new Date(cls.paymentDeadline).getTime() <= Date.now()) {
-      return res.status(410).json({
-        ok: false,
-        error: 'Thời hạn thanh toán lớp này đã kết thúc.',
-      });
+    if (offer.paymentDeadline && Date.parse(offer.paymentDeadline) <= Date.now()) {
+      return res.status(410).json({ ok: false, error: 'Thời hạn thanh toán lớp này đã kết thúc.' });
     }
-
     const validMethods: PaymentMethod[] = ['Chuyển khoản VietQR', 'Ví điện tử', 'Thẻ nội địa'];
-    const chosenMethod: PaymentMethod = validMethods.includes(method)
-      ? method
-      : 'Chuyển khoản VietQR';
+    const chosenMethod: PaymentMethod = validMethods.includes(method) ? method : 'Chuyển khoản VietQR';
 
-    const intent = await createPaymentIntentRecord({
-      classId: cls.id,
-      classCode: cls.code,
-      tutorId: tutor.id,
-      amount: db.state.config.placementFee,
-      method: chosenMethod,
-      deadlineIso: cls.paymentDeadline,
-    });
-    db.paymentIntents.set(intent.id, intent);
-
+    // Idempotency: tái sử dụng phiên còn hạn của cùng lời mời + phương thức, tránh sinh nhiều mã chuyển khoản
+    let intent = [...db.paymentIntents.values()].find(
+      (i) => i.offerId === offer.id && i.method === chosenMethod && i.status === 'pending' && Date.parse(i.expiresAt) > Date.now()
+    );
+    if (!intent) {
+      intent = await createPaymentIntentRecord({
+        classId: cls.id,
+        classCode: cls.code,
+        tutorId: tutor.id,
+        amount: offer.feeAmount,
+        method: chosenMethod,
+        deadlineIso: offer.paymentDeadline,
+        offerId: offer.id,
+      });
+      db.paymentIntents.set(intent.id, intent);
+      db.persistSecrets();
+    }
     return res.json({
       ok: true,
       intent: {
@@ -1258,32 +1860,132 @@ async function startServer() {
         qrPayload: intent.qrPayload,
         qrDataUrl: intent.qrDataUrl,
         expiresAt: intent.expiresAt,
-        // Sandbox confirmation OTP for card/wallet step-up
+        feeRate: offer.feeRate,
+        monthlyFeeBase: offer.monthlyFeeBase,
+        // Sandbox: OTP xác thực thẻ/ví hiển thị để thử nghiệm
         sandboxOtpPreview: intent.confirmationOtp,
       },
     });
   });
 
+  /**
+   * HĐ10–HĐ11: áp kết quả thanh toán (dùng chung cho webhook cổng và nút xác nhận sandbox).
+   * Idempotent: gọi lại với phiên đã "paid" chỉ trả giao dịch cũ, không ghi nhận lần hai.
+   */
+  const applyPaymentResult = (
+    intent: PaymentIntent,
+    result: { status: 'PAID' | 'FAILED'; amount: number; gatewayTxnId: string; source: string; failureReason?: string }
+  ): { ok: true; duplicate?: boolean; transaction?: TransactionRecord } | { ok: false; code: number; error: string } => {
+    if (intent.status === 'paid') {
+      const existing = db.state.transactions.find((t) => t.gatewayTxnId === intent.gatewayTxnId || t.transferCode === intent.transferCode);
+      return { ok: true, duplicate: true, transaction: existing };
+    }
+    const cls = db.state.classes.find((c) => c.id === intent.classId);
+    const offer = (db.state.offers || []).find((o) => o.id === intent.offerId);
+    if (!cls || !offer) return { ok: false, code: 404, error: 'Không tìm thấy lớp hoặc lời mời nhận lớp.' };
+
+    if (result.status === 'FAILED') {
+      intent.status = 'failed';
+      intent.failureReason = result.failureReason || 'Cổng thanh toán báo thất bại';
+      notifyAccount(tutorAccountId(intent.tutorId), {
+        title: `Thanh toán lớp ${cls.code} chưa thành công`,
+        actor: 'Cổng thanh toán',
+        actionRequired: `${intent.failureReason}. Bạn có thể thử lại trước hạn thanh toán.`,
+        linkTo: `/gia-su/lop/${cls.id}/thanh-toan`,
+      });
+      audit('Cổng thanh toán', 'Hệ thống', 'Thanh toán thất bại', cls.code, `${intent.transferCode}: ${intent.failureReason}`);
+      return { ok: false, code: 402, error: intent.failureReason };
+    }
+    if (result.amount !== intent.amount) {
+      audit('Cổng thanh toán', 'Hệ thống', 'Đối soát lệch số tiền', cls.code, `Nhận ${result.amount}, cần ${intent.amount}.`);
+      notifyAdmins({
+        title: `Đối soát lệch tiền giao dịch ${intent.transferCode}`,
+        actor: 'Cổng thanh toán',
+        actionRequired: `Nhận ${result.amount.toLocaleString('vi-VN')} đ, cần ${intent.amount.toLocaleString('vi-VN')} đ`,
+        linkTo: '/quan-tri/giao-dich',
+      });
+      return { ok: false, code: 409, error: 'Số tiền thanh toán không khớp, giao dịch được chuyển đối soát thủ công.' };
+    }
+    if (offer.status !== 'Chờ thanh toán' || cls.unlockedAt) {
+      return { ok: false, code: 409, error: 'Lời mời nhận lớp không còn hiệu lực. QTV sẽ đối soát và hoàn tiền nếu đã trừ tiền.' };
+    }
+
+    const nowIso = new Date().toISOString();
+    intent.status = 'paid';
+    intent.gatewayTxnId = result.gatewayTxnId;
+    offer.status = 'Đã thanh toán';
+    const tutor = db.state.tutors.find((t) => t.id === intent.tutorId);
+    for (const a of db.state.applications) {
+      if (a.classId !== cls.id) continue;
+      if (a.id === offer.applicationId) a.status = 'Đã nhận lớp';
+      else if (a.status === 'Đã nộp') {
+        a.status = 'Không được chọn';
+        notifyAccount(tutorAccountId(a.tutorId), {
+          title: `Lớp ${cls.code} đã có gia sư nhận`,
+          actor: 'Hệ thống',
+          actionRequired: 'Cảm ơn bạn đã ứng tuyển, hãy tìm lớp phù hợp khác',
+          linkTo: '/lop-hoc',
+        });
+      }
+    }
+    cls.unlockedAt = nowIso;
+    cls.paymentDeadline = undefined;
+    cls.activeOfferId = undefined;
+    setClassStatus(cls, 'Đã mở thông tin', 'Thanh toán thành công, mở khóa thông tin liên hệ (BR02)');
+
+    const tx: TransactionRecord = {
+      id: newId('tx'),
+      receiptCode: nextCode('HD-2026-', db.state.transactions.map((t) => t.receiptCode), 4),
+      classId: cls.id,
+      classTitle: `${cls.subject} ${cls.grade} — ${cls.district} (${cls.code})`,
+      tutorId: intent.tutorId,
+      tutorName: tutor?.fullName || 'Gia sư',
+      amount: intent.amount,
+      method: intent.method,
+      status: 'Thành công',
+      paidAt: nowIso,
+      refundEligible: true,
+      refundStatus: 'Chưa yêu cầu',
+      transferCode: intent.transferCode,
+      qrPayload: intent.qrPayload,
+      offerId: offer.id,
+      escrowStatus: 'Đang ký quỹ',
+      gatewayTxnId: result.gatewayTxnId,
+      reconciledAt: nowIso,
+      refundTimeline: [{ time: nowIso, label: `Thanh toán thành công qua ${result.source}, phí được ký quỹ` }],
+    };
+    db.state.transactions = [tx, ...db.state.transactions];
+    audit(tx.tutorName, 'Gia sư', 'Thanh toán phí nhận lớp & mở thông tin (BR02)', cls.code, `${intent.amount.toLocaleString('vi-VN')} đ (${intent.method} · ${intent.transferCode} · ${result.source}).`);
+    notifyAccount(cls.parentId, {
+      title: `Gia sư ${tx.tutorName} đã hoàn tất phí nhận lớp ${cls.code}`,
+      actor: tx.tutorName,
+      actionRequired: 'Thông tin liên hệ đã mở. Trao đổi và đề xuất lịch dạy thử.',
+      linkTo: `/lop/${cls.id}/tin-nhan`,
+    });
+    notifyAccount(tutor?.userId, {
+      title: `Đã mở thông tin liên hệ lớp ${cls.code}`,
+      actor: 'Hệ thống',
+      actionRequired: 'Trao đổi với phụ huynh và đề xuất lịch dạy thử',
+      linkTo: `/gia-su/lop/${cls.id}/day-thu`,
+    });
+    return { ok: true, transaction: tx };
+  };
+
+  /* Sandbox: mô phỏng cổng gọi lại sau khi gia sư bấm "Đã thanh toán" */
   app.post('/api/payments/confirm', requireAuth(['tutor']), (req: AuthedRequest, res) => {
     const tutor = getTutorForAccount(req.sessionClaims!.sub);
     if (!tutor) return res.status(404).json({ ok: false, error: 'Không tìm thấy hồ sơ gia sư.' });
-
     const { intentId, otpCode, cardLast4 } = req.body || {};
     const intent = typeof intentId === 'string' ? db.paymentIntents.get(intentId) : undefined;
     if (!intent || intent.tutorId !== tutor.id) {
-      return res.status(404).json({
-        ok: false,
-        error: 'Phiên thanh toán không tồn tại hoặc đã hết hạn. Vui lòng tạo mã thanh toán mới.',
-      });
+      return res.status(404).json({ ok: false, error: 'Phiên thanh toán không tồn tại hoặc đã hết hạn. Vui lòng tạo mã thanh toán mới.' });
     }
-    if (intent.status === 'paid') {
-      return res.status(409).json({ ok: false, error: 'Giao dịch này đã được ghi nhận trước đó.' });
-    }
-    if (new Date(intent.expiresAt).getTime() <= Date.now()) {
+    if (intent.status !== 'paid' && Date.parse(intent.expiresAt) <= Date.now()) {
       intent.status = 'expired';
+      db.persistSecrets();
       return res.status(410).json({ ok: false, error: 'Mã thanh toán đã hết hạn.' });
     }
-    if (intent.method === 'Thẻ nội địa') {
+    if (intent.status !== 'paid' && intent.method === 'Thẻ nội địa') {
       if (typeof cardLast4 !== 'string' || !/^\d{4}$/.test(cardLast4)) {
         return res.status(400).json({ ok: false, error: 'Vui lòng nhập đúng 4 số cuối thẻ nội địa để xác thực.' });
       }
@@ -1291,210 +1993,632 @@ async function startServer() {
         return res.status(400).json({ ok: false, error: 'Mã OTP xác thực thẻ ngân hàng chưa chính xác.' });
       }
     }
-
-    const cls = db.state.classes.find((c) => c.id === intent.classId);
-    if (!cls) return res.status(404).json({ ok: false, error: 'Không tìm thấy lớp học.' });
-    if (cls.unlockedAt) {
-      return res.status(409).json({ ok: false, error: 'Lớp này đã mở thông tin trước đó.' });
-    }
-    if (cls.paymentDeadline && new Date(cls.paymentDeadline).getTime() <= Date.now()) {
-      return res.status(410).json({ ok: false, error: 'Thời hạn thanh toán lớp đã kết thúc.' });
-    }
-
-    const nowIso = new Date().toISOString();
-    intent.status = 'paid';
-    cls.status = 'Đã mở thông tin';
-    cls.unlockedAt = nowIso;
-
-    const tx = {
-      id: `tx-${Date.now()}`,
-      receiptCode: `HD-2026-${String(db.state.transactions.length + 110).padStart(4, '0')}`,
-      classId: cls.id,
-      classTitle: `${cls.subject} ${cls.grade} — ${cls.district} (${cls.code})`,
-      tutorId: tutor.id,
-      tutorName: tutor.fullName,
+    const eventId = `sandbox-${intent.id}`;
+    const outcome = applyPaymentResult(intent, {
+      status: 'PAID',
       amount: intent.amount,
-      method: intent.method,
-      status: 'Thành công' as const,
-      paidAt: nowIso,
-      refundEligible: true,
-      refundStatus: 'Chưa yêu cầu' as const,
-      transferCode: intent.transferCode,
-      qrPayload: intent.qrPayload,
-      qrDataUrl: intent.qrDataUrl,
-    };
-    db.state.transactions = [tx, ...db.state.transactions];
-    db.state.auditLogs = [
+      gatewayTxnId: `SBX-${intent.transferCode}`,
+      source: 'sandbox',
+    });
+    db.secrets.webhookEvents = [
+      ...(db.secrets.webhookEvents || []),
       {
-        id: `aud-${Date.now()}`,
-        actor: tutor.fullName,
-        actorRole: 'Gia sư',
-        action: 'Thanh toán phí nhận lớp & mở thông tin (POL10)',
-        target: cls.code,
-        detail: `Thanh toán ${intent.amount.toLocaleString('vi-VN')} đ (${intent.method} · ${intent.transferCode}).`,
-        createdAt: nowIso,
+        eventId,
+        intentId: intent.id,
+        status: 'PAID',
+        amount: intent.amount,
+        gatewayTxnId: `SBX-${intent.transferCode}`,
+        receivedAt: new Date().toISOString(),
+        result: outcome.ok ? (outcome.duplicate ? 'duplicate' : 'applied') : 'rejected',
       },
-      ...db.state.auditLogs,
     ];
-
-    pushNotification(
-      'parent',
-      {
-        title: `Gia sư ${tutor.fullName} đã hoàn tất phí nhận lớp ${cls.code}`,
-        actor: tutor.fullName,
-        actionRequired: 'Chờ gia sư đề xuất lịch dạy thử và trao đổi qua tin nhắn lớp',
-        linkTo: `/lop/${cls.id}/tin-nhan`,
-      },
-      broadcastWs
-    );
-
+    db.persistSecrets();
     db.persistState();
     broadcastWs({ type: 'state:updated' });
-
+    if (!outcome.ok) return res.status(outcome.code).json({ ok: false, error: outcome.error });
+    const cls = db.state.classes.find((c) => c.id === intent.classId);
     return res.json({
       ok: true,
-      transaction: tx,
-      unlockedPhone: cls.protectedParentPhoneRef,
+      transaction: outcome.transaction,
+      unlockedPhone: cls?.protectedParentPhoneRef,
       state: buildViewerState(req.sessionClaims),
     });
   });
 
-  app.post('/api/classes/:id/trial-schedule', requireAuth(['tutor']), (req: AuthedRequest, res) => {
+  /* HĐ10: webhook từ cổng thanh toán — kiểm chữ ký HMAC, chống trùng theo eventId, đối soát số tiền */
+  app.post('/api/payments/webhook', (req: AuthedRequest & { rawBody?: string }, res) => {
+    const secret = process.env.PAYMENT_WEBHOOK_SECRET || 'tikteach-sandbox-webhook-secret';
+    const signature = req.headers['x-tikteach-signature'];
+    if (!verifyWebhookSignature(req.rawBody || '', typeof signature === 'string' ? signature : undefined, secret)) {
+      return res.status(401).json({ ok: false, error: 'Chữ ký webhook không hợp lệ.' });
+    }
+    const { eventId, intentId, transferCode, status, amount, gatewayTxnId, failureReason } = req.body || {};
+    if (typeof eventId !== 'string' || !['PAID', 'FAILED'].includes(status)) {
+      return res.status(400).json({ ok: false, error: 'Dữ liệu webhook không hợp lệ.' });
+    }
+    const seen = (db.secrets.webhookEvents || []).find((e) => e.eventId === eventId);
+    if (seen) return res.json({ ok: true, duplicate: true, result: seen.result });
+
+    const intent =
+      (typeof intentId === 'string' && db.paymentIntents.get(intentId)) ||
+      [...db.paymentIntents.values()].find((i) => i.transferCode === transferCode);
+    let resultLabel: 'applied' | 'duplicate' | 'rejected' = 'rejected';
+    let note: string | undefined;
+    if (!intent) {
+      note = 'Không tìm thấy phiên thanh toán';
+    } else {
+      const outcome = applyPaymentResult(intent, {
+        status,
+        amount: Number(amount),
+        gatewayTxnId: String(gatewayTxnId || eventId),
+        source: 'webhook',
+        failureReason: typeof failureReason === 'string' ? failureReason : undefined,
+      });
+      resultLabel = outcome.ok ? (outcome.duplicate ? 'duplicate' : 'applied') : 'rejected';
+      if (!outcome.ok) note = outcome.error;
+    }
+    db.secrets.webhookEvents = [
+      ...(db.secrets.webhookEvents || []),
+      {
+        eventId,
+        intentId: intent?.id,
+        transferCode,
+        status,
+        amount: Number(amount),
+        gatewayTxnId,
+        receivedAt: new Date().toISOString(),
+        result: resultLabel,
+        note,
+      },
+    ];
+    db.persistSecrets();
+    db.persistState();
+    broadcastWs({ type: 'state:updated' });
+    // Trả 200 cho cả trường hợp bị từ chối nghiệp vụ để cổng không gửi lại vô hạn
+    return res.json({ ok: true, result: resultLabel, note });
+  });
+
+  /* --------------------------------------------------------------------------
+   * 2.2.4 HĐ3–HĐ6: đề xuất & xác nhận lịch dạy thử (cả hai bên)
+   * ------------------------------------------------------------------------ */
+  app.post('/api/classes/:id/trial-schedule', requireAuth(['parent', 'tutor']), (req: AuthedRequest, res) => {
     const cls = db.state.classes.find((c) => c.id === req.params.id);
     if (!cls) return res.status(404).json({ ok: false, error: 'Không tìm thấy lớp học.' });
-    const { date, time, mode, location, riskAck } = req.body || {};
-    const todayYmd = new Date().toISOString().slice(0, 10);
-    if (!date || date < todayYmd) {
-      return res.status(400).json({ ok: false, error: 'Không thể chọn ngày dạy thử trong quá khứ.' });
+    const side = partyOf(req, cls);
+    if (!side) return res.status(403).json({ ok: false, error: 'Bạn không thuộc lớp học này.' });
+    if (!cls.unlockedAt || !['Đã mở thông tin', 'Chờ dạy thử'].includes(cls.status)) {
+      return res.status(409).json({ ok: false, error: 'Lớp không ở giai đoạn sắp xếp dạy thử.' });
     }
-    const refStart = cls.unlockedAt || new Date().toISOString();
-    const diffDays = daysBetween(refStart, date);
-    const isOver14 = diffDays > db.state.config.trialWarningDays;
-    if (isOver14 && !riskAck) {
+    if (db.state.trialLogs.some((l) => l.classId === cls.id && (l.sessionType || 'Dạy thử') === 'Dạy thử' && l.completed)) {
+      return res.status(409).json({ ok: false, error: 'Buổi dạy thử đã diễn ra, không thể đổi lịch.' });
+    }
+    const { date, time, mode, location, riskAck, note, trialSessions } = req.body || {};
+    const todayYmd = new Date().toISOString().slice(0, 10);
+    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(String(date)) || date < todayYmd) {
+      return res.status(400).json({ ok: false, error: 'Ngày dạy thử không hợp lệ hoặc nằm trong quá khứ.' });
+    }
+    const timeStr = /^\d{2}:\d{2}$/.test(String(time || '')) ? String(time) : '19:00';
+    const diffDays = daysBetween(cls.unlockedAt, String(date));
+    const isOver = diffDays > db.state.config.trialWarningDays;
+    if (isOver && !riskAck) {
       return res.status(400).json({
         ok: false,
         error: `Lịch hẹn cách ngày mở thông tin ${diffDays} ngày (quá mốc ${db.state.config.trialWarningDays} ngày). Vui lòng xác nhận lưu ý hoàn tiền.`,
       });
     }
     const nowIso = new Date().toISOString();
-    const autoConfirmAt = new Date(
-      new Date(`${date}T${time || '19:00'}:00`).getTime() - 24 * 3600 * 1000
-    ).toISOString();
-
-    const nextSch = {
-      id: `sch-${Date.now()}`,
+    for (const s of db.state.trialSchedules) if (s.classId === cls.id) s.superseded = true;
+    const nextSch: TrialSchedule = {
+      id: newId('sch'),
       classId: cls.id,
       date: String(date),
-      time: String(time || '19:00'),
-      mode: mode === 'Trực tuyến' ? ('Trực tuyến' as const) : ('Trực tiếp' as const),
-      location: String(location || ''),
+      time: timeStr,
+      mode: mode === 'Trực tuyến' ? 'Trực tuyến' : 'Trực tiếp',
+      location: String(location || '').slice(0, 300),
       proposedAt: nowIso,
-      autoConfirmAt,
-      isOver14Days: isOver14,
-      tutorRiskAckAt: isOver14 ? nowIso : undefined,
-      parentStatus: 'Chờ phản hồi' as const,
+      autoConfirmAt: new Date(Date.parse(`${date}T${timeStr}:00`) - 24 * 3600 * 1000).toISOString(),
+      isOver14Days: isOver,
+      tutorRiskAckAt: isOver && side === 'tutor' ? nowIso : undefined,
+      parentRiskAckAt: isOver && side === 'parent' ? nowIso : undefined,
+      proposedByRole: side,
+      parentStatus: side === 'parent' ? 'Đã xác nhận' : 'Chờ phản hồi',
+      tutorStatus: side === 'tutor' ? 'Đã xác nhận' : 'Chờ phản hồi',
+      trialSessions: Math.min(3, Math.max(1, Number(trialSessions) || 1)),
+      note: note ? String(note).slice(0, 500) : undefined,
     };
-
-    const exists = db.state.trialSchedules.some((s) => s.classId === cls.id);
-    db.state.trialSchedules = exists
-      ? db.state.trialSchedules.map((s) => (s.classId === cls.id ? nextSch : s))
-      : [...db.state.trialSchedules, nextSch];
-    cls.status = 'Chờ dạy thử';
-
-    pushNotification(
-      'parent',
-      {
-        title: `Gia sư đề xuất lịch dạy thử lớp ${cls.code}`,
-        actor: 'Gia sư',
-        actionRequired: 'Xác nhận hoặc từ chối lịch dạy thử',
-        deadlineText: isOver14 ? 'Cảnh báo lịch > 14 ngày' : 'Tự xác nhận trước 1 ngày',
-        linkTo: `/phu-huynh/lop/${cls.id}/day-thu`,
-      },
-      broadcastWs
-    );
+    db.state.trialSchedules = [nextSch, ...db.state.trialSchedules];
+    setClassStatus(cls, 'Chờ dạy thử', `${side === 'parent' ? 'Phụ huynh' : 'Gia sư'} đề xuất lịch dạy thử ${date} ${timeStr}`);
+    const actor = actorOf(req);
+    notifyAccount(otherPartyAccountId(cls, side), {
+      title: `${actor.roleLabel} đề xuất lịch dạy thử lớp ${cls.code}: ${date} ${timeStr}`,
+      actor: actor.name,
+      actionRequired: 'Xác nhận đồng ý hoặc từ chối kèm lý do',
+      deadlineText: isOver ? `Cảnh báo lịch > ${db.state.config.trialWarningDays} ngày` : 'Tự xác nhận trước buổi học 1 ngày',
+      linkTo: side === 'tutor' ? `/phu-huynh/lop/${cls.id}/day-thu` : `/gia-su/lop/${cls.id}/day-thu`,
+    });
+    audit(actor.name, actor.roleLabel, 'Đề xuất lịch dạy thử', cls.code, `${date} ${timeStr} · ${nextSch.mode} · ${nextSch.location}`);
     db.persistState();
     broadcastWs({ type: 'state:updated' });
     return res.json({ ok: true, state: buildViewerState(req.sessionClaims) });
   });
 
+  app.post('/api/classes/:id/trial-respond', requireAuth(['parent', 'tutor']), (req: AuthedRequest, res) => {
+    const cls = db.state.classes.find((c) => c.id === req.params.id);
+    if (!cls) return res.status(404).json({ ok: false, error: 'Không tìm thấy lớp học.' });
+    const side = partyOf(req, cls);
+    if (!side) return res.status(403).json({ ok: false, error: 'Bạn không thuộc lớp học này.' });
+    const sch = currentTrialSchedule(cls.id);
+    if (!sch) return res.status(404).json({ ok: false, error: 'Chưa có lịch dạy thử nào được đề xuất.' });
+    const statusKey = side === 'parent' ? 'parentStatus' : 'tutorStatus';
+    if (sch[statusKey] !== 'Chờ phản hồi') {
+      return res.status(409).json({ ok: false, error: 'Bạn đã phản hồi lịch này rồi.' });
+    }
+    const { decision, rejectReason, parentRiskAck, riskAck } = req.body || {};
+    if (decision !== 'Đã xác nhận' && decision !== 'Từ chối') {
+      return res.status(400).json({ ok: false, error: 'Quyết định không hợp lệ.' });
+    }
+    const why = String(rejectReason || '').trim();
+    if (decision === 'Từ chối' && !why) {
+      return res.status(400).json({ ok: false, error: 'Vui lòng nêu lý do không đồng ý để bên kia đề xuất lại.' });
+    }
+    const nowIso = new Date().toISOString();
+    sch[statusKey] = decision;
+    if (decision === 'Từ chối') sch.rejectReason = why;
+    if (parentRiskAck || riskAck) {
+      if (side === 'parent') sch.parentRiskAckAt = nowIso;
+      else sch.tutorRiskAckAt = nowIso;
+    }
+    const actor = actorOf(req);
+    const other = otherPartyAccountId(cls, side);
+    const otherLink = side === 'parent' ? `/gia-su/lop/${cls.id}/day-thu` : `/phu-huynh/lop/${cls.id}/day-thu`;
+    if (decision === 'Từ chối') {
+      setClassStatus(cls, 'Đã mở thông tin', `${actor.roleLabel} không đồng ý lịch dạy thử: ${why}`);
+      notifyAccount(other, {
+        title: `${actor.roleLabel} không đồng ý lịch dạy thử lớp ${cls.code}`,
+        actor: actor.name,
+        actionRequired: `Lý do: ${why}. Vui lòng trao đổi và đề xuất lịch mới.`,
+        linkTo: otherLink,
+      });
+    } else if (isConfirmedSide(sch.parentStatus) && isConfirmedSide(sch.tutorStatus)) {
+      for (const acc of [cls.parentId, tutorAccountId(cls.assignedTutorId)]) {
+        notifyAccount(acc, {
+          title: `Lịch dạy thử lớp ${cls.code} đã được xác lập: ${sch.date} ${sch.time}`,
+          actor: 'Hệ thống',
+          actionRequired: 'Chuẩn bị buổi dạy thử theo lịch đã thống nhất',
+          linkTo: acc === cls.parentId ? `/phu-huynh/lop/${cls.id}/day-thu` : `/gia-su/lop/${cls.id}/day-thu`,
+        });
+      }
+    }
+    audit(actor.name, actor.roleLabel, `Phản hồi lịch dạy thử: ${decision}`, cls.code, why || `${sch.date} ${sch.time}`);
+    db.persistState();
+    broadcastWs({ type: 'state:updated' });
+    return res.json({ ok: true, state: buildViewerState(req.sessionClaims) });
+  });
+
+  /* 2.2.4 HĐ8: gia sư ghi kết quả buổi dạy thử (chỉ khi lịch đã được hai bên xác nhận) */
   app.post('/api/classes/:id/trial-logs', requireAuth(['tutor']), (req: AuthedRequest, res) => {
     const cls = db.state.classes.find((c) => c.id === req.params.id);
     if (!cls) return res.status(404).json({ ok: false, error: 'Không tìm thấy lớp học.' });
+    if (partyOf(req, cls) !== 'tutor') return res.status(403).json({ ok: false, error: 'Bạn không phải gia sư của lớp này.' });
+    const sch = currentTrialSchedule(cls.id);
+    if (!sch || !isConfirmedSide(sch.parentStatus) || !isConfirmedSide(sch.tutorStatus)) {
+      return res.status(409).json({ ok: false, error: 'Lịch dạy thử chưa được cả hai bên xác nhận.' });
+    }
+    if (cls.status !== 'Chờ dạy thử') return res.status(409).json({ ok: false, error: 'Lớp không ở giai đoạn dạy thử.' });
     const { sessionDate, durationMinutes, content, tutorComment, completed } = req.body || {};
-    db.state.trialLogs = [
-      {
-        id: `log-${Date.now()}`,
-        classId: cls.id,
-        sessionDate: String(sessionDate || new Date().toISOString().slice(0, 10)),
-        durationMinutes: Number(durationMinutes) || 60,
-        content: String(content || ''),
-        tutorComment: String(tutorComment || ''),
-        completed: Boolean(completed),
-      },
-      ...db.state.trialLogs,
-    ];
+    if (!String(content || '').trim()) return res.status(400).json({ ok: false, error: 'Vui lòng nhập nội dung đã dạy.' });
+    const log: TrialLog = {
+      id: newId('log'),
+      classId: cls.id,
+      sessionDate: String(sessionDate || sch.date),
+      durationMinutes: Math.max(0, Number(durationMinutes) || 60),
+      content: String(content).slice(0, 2000),
+      tutorComment: String(tutorComment || '').slice(0, 2000),
+      completed: Boolean(completed),
+      sessionType: 'Dạy thử',
+      parentConfirmation: 'Chờ xác nhận',
+      createdAt: new Date().toISOString(),
+    };
+    db.state.trialLogs = [log, ...db.state.trialLogs];
+    if (log.completed) {
+      notifyAccount(cls.parentId, {
+        title: `Gia sư đã cập nhật kết quả dạy thử lớp ${cls.code}`,
+        actor: actorOf(req).name,
+        actionRequired: 'Xác nhận tiếp tục học chính thức hoặc không tiếp tục',
+        linkTo: `/lop/${cls.id}/xac-nhan`,
+      });
+    }
+    audit(actorOf(req).name, 'Gia sư', 'Ghi nhật ký dạy thử', cls.code, `${log.sessionDate} · ${log.durationMinutes} phút · ${log.completed ? 'hoàn thành' : 'chưa hoàn thành'}`);
+    db.persistState();
+    broadcastWs({ type: 'state:updated' });
+    return res.json({ ok: true, state: buildViewerState(req.sessionClaims) });
+  });
+
+  /* 2.2.4 HĐ13–HĐ14: lịch học chính thức (một bên đề xuất, bên kia đồng ý) */
+  app.post('/api/classes/:id/official-schedule', requireAuth(['parent', 'tutor']), (req: AuthedRequest, res) => {
+    const cls = db.state.classes.find((c) => c.id === req.params.id);
+    if (!cls) return res.status(404).json({ ok: false, error: 'Không tìm thấy lớp học.' });
+    const side = partyOf(req, cls);
+    if (!side) return res.status(403).json({ ok: false, error: 'Bạn không thuộc lớp học này.' });
+    if (cls.status !== 'Dạy chính thức') {
+      return res.status(409).json({ ok: false, error: 'Chỉ tạo lịch chính thức khi lớp đã chuyển sang dạy chính thức.' });
+    }
+    const { startDate, slots, mode, location, note } = req.body || {};
+    const todayYmd = new Date().toISOString().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(startDate || '')) || startDate < todayYmd) {
+      return res.status(400).json({ ok: false, error: 'Ngày bắt đầu không hợp lệ.' });
+    }
+    const cleanSlots: OfficialScheduleSlot[] = Array.isArray(slots)
+      ? slots
+          .map((s: Record<string, unknown>) => ({ weekday: Number(s.weekday), start: String(s.start || ''), end: String(s.end || '') }))
+          .filter((s) => s.weekday >= 1 && s.weekday <= 7 && /^\d{2}:\d{2}$/.test(s.start) && /^\d{2}:\d{2}$/.test(s.end) && s.end > s.start)
+      : [];
+    if (!cleanSlots.length || cleanSlots.length !== (Array.isArray(slots) ? slots.length : 0)) {
+      return res.status(400).json({ ok: false, error: 'Khung giờ học không hợp lệ (cần thứ 1–7, giờ kết thúc sau giờ bắt đầu).' });
+    }
+    const list = (db.state.officialSchedules ||= []);
+    for (const s of list) if (s.classId === cls.id && s.status === 'Chờ xác nhận') s.status = 'Đã thay thế';
+    const nowIso = new Date().toISOString();
+    const sched: OfficialSchedule = {
+      id: newId('osch'),
+      classId: cls.id,
+      version: list.filter((s) => s.classId === cls.id).length + 1,
+      startDate: String(startDate),
+      slots: cleanSlots,
+      sessionsPerWeek: cleanSlots.length,
+      mode: mode === 'Trực tuyến' ? 'Trực tuyến' : 'Trực tiếp',
+      location: String(location || '').slice(0, 300),
+      note: note ? String(note).slice(0, 500) : undefined,
+      proposedByRole: side,
+      proposedAt: nowIso,
+      parentAgreedAt: side === 'parent' ? nowIso : undefined,
+      tutorAgreedAt: side === 'tutor' ? nowIso : undefined,
+      status: 'Chờ xác nhận',
+    };
+    db.state.officialSchedules = [sched, ...list];
+    const actor = actorOf(req);
+    notifyAccount(otherPartyAccountId(cls, side), {
+      title: `${actor.roleLabel} đề xuất lịch học chính thức lớp ${cls.code}`,
+      actor: actor.name,
+      actionRequired: 'Xem và đồng ý hoặc từ chối lịch học chính thức',
+      linkTo: side === 'tutor' ? `/phu-huynh/lop/${cls.id}/day-thu` : `/gia-su/lop/${cls.id}/day-thu`,
+    });
+    audit(actor.name, actor.roleLabel, 'Đề xuất lịch học chính thức', cls.code, `Từ ${sched.startDate}, ${sched.sessionsPerWeek} buổi/tuần`);
+    db.persistState();
+    broadcastWs({ type: 'state:updated' });
+    return res.json({ ok: true, state: buildViewerState(req.sessionClaims) });
+  });
+
+  app.post('/api/official-schedules/:id/respond', requireAuth(['parent', 'tutor']), (req: AuthedRequest, res) => {
+    const sched = (db.state.officialSchedules || []).find((s) => s.id === req.params.id);
+    const cls = sched && db.state.classes.find((c) => c.id === sched.classId);
+    if (!sched || !cls) return res.status(404).json({ ok: false, error: 'Không tìm thấy lịch học.' });
+    const side = partyOf(req, cls);
+    if (!side) return res.status(403).json({ ok: false, error: 'Bạn không thuộc lớp học này.' });
+    if (sched.status !== 'Chờ xác nhận' || sched.proposedByRole === side) {
+      return res.status(409).json({ ok: false, error: 'Lịch này không chờ bạn xác nhận.' });
+    }
+    const { decision, reason } = req.body || {};
+    const actor = actorOf(req);
+    const nowIso = new Date().toISOString();
+    if (decision === 'agree') {
+      if (side === 'parent') sched.parentAgreedAt = nowIso;
+      else sched.tutorAgreedAt = nowIso;
+      for (const s of db.state.officialSchedules || []) {
+        if (s.classId === cls.id && s.status === 'Đã chốt') s.status = 'Đã thay thế';
+      }
+      sched.status = 'Đã chốt';
+      const dayLabel = (d: number) => (d === 7 ? 'CN' : `T${d + 1}`);
+      cls.sessionsPerWeek = sched.sessionsPerWeek;
+      cls.scheduleText = sched.slots.map((s) => `${dayLabel(s.weekday)} ${s.start}–${s.end}`).join(', ');
+      for (const acc of [cls.parentId, tutorAccountId(cls.assignedTutorId)]) {
+        notifyAccount(acc, {
+          title: `Lịch học chính thức lớp ${cls.code} đã được lưu`,
+          actor: 'Hệ thống',
+          actionRequired: `Bắt đầu từ ${sched.startDate}: ${cls.scheduleText}`,
+          linkTo: acc === cls.parentId ? `/phu-huynh/lop/${cls.id}/day-thu` : `/gia-su/lop/${cls.id}/day-thu`,
+        });
+      }
+    } else if (decision === 'reject') {
+      const why = String(reason || '').trim();
+      if (!why) return res.status(400).json({ ok: false, error: 'Vui lòng nêu lý do không đồng ý.' });
+      sched.status = 'Bị từ chối';
+      sched.rejectReason = why;
+      notifyAccount(otherPartyAccountId(cls, side), {
+        title: `${actor.roleLabel} chưa đồng ý lịch học chính thức lớp ${cls.code}`,
+        actor: actor.name,
+        actionRequired: `Lý do: ${why}. Vui lòng đề xuất lịch khác.`,
+        linkTo: side === 'parent' ? `/gia-su/lop/${cls.id}/day-thu` : `/phu-huynh/lop/${cls.id}/day-thu`,
+      });
+    } else {
+      return res.status(400).json({ ok: false, error: 'Quyết định không hợp lệ.' });
+    }
+    audit(actor.name, actor.roleLabel, `Phản hồi lịch chính thức: ${decision === 'agree' ? 'Đồng ý' : 'Từ chối'}`, cls.code, String(reason || ''));
+    db.persistState();
+    broadcastWs({ type: 'state:updated' });
+    return res.json({ ok: true, state: buildViewerState(req.sessionClaims) });
+  });
+
+  /* 2.2.4 HĐ15: nhật ký buổi học chính thức + phụ huynh xác nhận */
+  app.post('/api/classes/:id/lesson-logs', requireAuth(['tutor']), (req: AuthedRequest, res) => {
+    const cls = db.state.classes.find((c) => c.id === req.params.id);
+    if (!cls) return res.status(404).json({ ok: false, error: 'Không tìm thấy lớp học.' });
+    if (partyOf(req, cls) !== 'tutor') return res.status(403).json({ ok: false, error: 'Bạn không phải gia sư của lớp này.' });
+    if (cls.status !== 'Dạy chính thức') return res.status(409).json({ ok: false, error: 'Lớp chưa ở trạng thái dạy chính thức.' });
+    if (!(db.state.officialSchedules || []).some((s) => s.classId === cls.id && s.status === 'Đã chốt')) {
+      return res.status(409).json({ ok: false, error: 'Cần chốt lịch học chính thức trước khi ghi nhật ký buổi học.' });
+    }
+    const { sessionDate, durationMinutes, content, tutorComment, completed } = req.body || {};
+    if (!String(content || '').trim()) return res.status(400).json({ ok: false, error: 'Vui lòng nhập nội dung buổi học.' });
+    const log: TrialLog = {
+      id: newId('lesson'),
+      classId: cls.id,
+      sessionDate: String(sessionDate || new Date().toISOString().slice(0, 10)),
+      durationMinutes: Math.max(0, Number(durationMinutes) || 90),
+      content: String(content).slice(0, 2000),
+      tutorComment: String(tutorComment || '').slice(0, 2000),
+      completed: completed === undefined ? true : Boolean(completed),
+      sessionType: 'Chính thức',
+      parentConfirmation: 'Chờ xác nhận',
+      createdAt: new Date().toISOString(),
+    };
+    db.state.trialLogs = [log, ...db.state.trialLogs];
+    notifyAccount(cls.parentId, {
+      title: `Nhật ký buổi học ${log.sessionDate} lớp ${cls.code}`,
+      actor: actorOf(req).name,
+      actionRequired: 'Xác nhận buổi học hoặc phản hồi nếu có vấn đề',
+      linkTo: `/phu-huynh/lop/${cls.id}/day-thu`,
+    });
+    audit(actorOf(req).name, 'Gia sư', 'Ghi nhật ký buổi học chính thức', cls.code, `${log.sessionDate} · ${log.durationMinutes} phút`);
+    db.persistState();
+    broadcastWs({ type: 'state:updated' });
+    return res.json({ ok: true, state: buildViewerState(req.sessionClaims) });
+  });
+
+  app.post('/api/lesson-logs/:id/confirm', requireAuth(['parent']), (req: AuthedRequest, res) => {
+    const log = db.state.trialLogs.find((l) => l.id === req.params.id);
+    const cls = log && db.state.classes.find((c) => c.id === log.classId);
+    if (!log || !cls) return res.status(404).json({ ok: false, error: 'Không tìm thấy nhật ký buổi học.' });
+    if (partyOf(req, cls) !== 'parent') return res.status(403).json({ ok: false, error: 'Bạn không phải phụ huynh của lớp này.' });
+    if (log.parentConfirmation && log.parentConfirmation !== 'Chờ xác nhận') {
+      return res.status(409).json({ ok: false, error: 'Buổi học này đã được xác nhận.' });
+    }
+    const { decision, feedback, escalate } = req.body || {};
+    const text = String(feedback || '').trim();
+    if (decision === 'issue' && !text) return res.status(400).json({ ok: false, error: 'Vui lòng mô tả vấn đề phát sinh.' });
+    if (decision !== 'confirm' && decision !== 'issue') return res.status(400).json({ ok: false, error: 'Quyết định không hợp lệ.' });
+    log.parentConfirmation = decision === 'confirm' ? 'Đã xác nhận' : 'Có phản hồi';
+    log.parentFeedback = text || undefined;
+    log.confirmedAt = new Date().toISOString();
+    const actor = actorOf(req);
+    if (decision === 'issue') {
+      notifyAccount(tutorAccountId(cls.assignedTutorId), {
+        title: `Phụ huynh phản hồi về buổi học ${log.sessionDate} lớp ${cls.code}`,
+        actor: actor.name,
+        actionRequired: text,
+        linkTo: `/gia-su/lop/${cls.id}/day-thu`,
+      });
+      if (escalate) {
+        const nowIso = new Date().toISOString();
+        db.state.disputes = [
+          {
+            id: newId('dsp'),
+            classId: cls.id,
+            classCode: cls.code,
+            reporterRole: 'parent',
+            reporterName: actor.name,
+            reporterAccountId: actor.id,
+            category: 'Vấn đề trong quá trình học',
+            caseType: 'Trong quá trình học',
+            description: `Buổi ${log.sessionDate}: ${text}`,
+            evidenceFiles: [],
+            status: 'Đang mở',
+            createdAt: nowIso,
+            timeline: [{ at: nowIso, actor: actor.name, label: 'Mở hồ sơ từ phản hồi buổi học' }],
+          },
+          ...db.state.disputes,
+        ];
+        notifyAdmins({
+          title: `Phản hồi buổi học lớp ${cls.code} cần xử lý`,
+          actor: actor.name,
+          actionRequired: 'Đánh giá phản hồi và hướng xử lý',
+          linkTo: '/quan-tri/khieu-nai',
+        });
+      }
+    }
+    audit(actor.name, 'Phụ huynh', `Xác nhận buổi học: ${log.parentConfirmation}`, cls.code, text || log.sessionDate);
     db.persistState();
     broadcastWs({ type: 'state:updated' });
     return res.json({ ok: true, state: buildViewerState(req.sessionClaims) });
   });
 
   app.post('/api/transactions/:id/refund-request', requireAuth(['tutor']), (req: AuthedRequest, res) => {
+    const tutor = getTutorForAccount(req.sessionClaims!.sub);
     const tx = db.state.transactions.find((t) => t.id === req.params.id);
-    if (!tx) return res.status(404).json({ ok: false, error: 'Không tìm thấy giao dịch.' });
+    if (!tx || !tutor || tx.tutorId !== tutor.id) return res.status(404).json({ ok: false, error: 'Không tìm thấy giao dịch.' });
+    if (tx.status !== 'Thành công' || tx.escrowStatus !== 'Đang ký quỹ') {
+      return res.status(409).json({ ok: false, error: 'Giao dịch không còn ở trạng thái có thể yêu cầu hoàn phí.' });
+    }
+    const reason = String(req.body?.reason || '').trim();
+    if (!reason) return res.status(400).json({ ok: false, error: 'Vui lòng nêu lý do yêu cầu hoàn phí.' });
     const nowIso = new Date().toISOString();
     tx.status = 'Đang hoàn tiền';
     tx.refundStatus = 'Đang xem xét';
-    tx.refundReason = String(req.body?.reason || '');
-    tx.refundTimeline = [
-      ...(tx.refundTimeline || [{ time: tx.paidAt, label: 'Thanh toán phí nhận lớp' }]),
-      { time: nowIso, label: 'Gia sư gửi yêu cầu hoàn tiền' },
-    ];
-    pushNotification(
-      'admin',
-      {
-        title: `Yêu cầu hoàn tiền giao dịch ${tx.receiptCode}`,
-        actor: tx.tutorName,
-        actionRequired: 'Đối soát điều kiện hoàn phí',
-        linkTo: '/quan-tri/giao-dich',
-      },
-      broadcastWs
-    );
+    tx.refundReason = reason;
+    tx.refundTimeline = [...(tx.refundTimeline || []), { time: nowIso, label: 'Gia sư gửi yêu cầu hoàn tiền' }];
+    notifyAdmins({
+      title: `Yêu cầu hoàn tiền giao dịch ${tx.receiptCode}`,
+      actor: tx.tutorName,
+      actionRequired: 'Đối soát điều kiện hoàn phí',
+      linkTo: '/quan-tri/giao-dich',
+    });
+    audit(tx.tutorName, 'Gia sư', 'Yêu cầu hoàn phí', tx.receiptCode, reason);
     db.persistState();
     broadcastWs({ type: 'state:updated' });
     return res.json({ ok: true, state: buildViewerState(req.sessionClaims) });
   });
 
-  /* ==========================================================================
-   * SHARED WORKFLOWS: POST-TRIAL, NOTIFICATIONS, REAL-TIME MESSAGES, DISPUTES
-   * ======================================================================== */
+  /* --------------------------------------------------------------------------
+   * 2.2.4 HĐ9–HĐ22: xác nhận sau dạy thử, phân loại lý do, mở hồ sơ xử lý
+   * ------------------------------------------------------------------------ */
   app.post('/api/classes/:id/post-trial-confirm', requireAuth(['parent', 'tutor']), (req: AuthedRequest, res) => {
     const cls = db.state.classes.find((c) => c.id === req.params.id);
     if (!cls) return res.status(404).json({ ok: false, error: 'Không tìm thấy lớp học.' });
-    const role = req.sessionClaims!.role === 'tutor' ? 'tutor' : 'parent';
+    const side = partyOf(req, cls);
+    if (!side) return res.status(403).json({ ok: false, error: 'Bạn không thuộc lớp học này.' });
+    if (!['Chờ dạy thử', 'Chờ xử lý'].includes(cls.status)) {
+      return res.status(409).json({ ok: false, error: 'Lớp không ở giai đoạn xác nhận sau dạy thử.' });
+    }
+    const hasTrial = db.state.trialLogs.some((l) => l.classId === cls.id && (l.sessionType || 'Dạy thử') === 'Dạy thử');
+    if (!hasTrial) {
+      return res.status(409).json({ ok: false, error: 'Gia sư chưa cập nhật kết quả buổi dạy thử.' });
+    }
+    const mine = side === 'parent' ? cls.parentConfirmation : cls.tutorConfirmation;
+    if (mine.submitted) return res.status(409).json({ ok: false, error: 'Bạn đã gửi xác nhận cho lớp này.' });
+
     const payload = req.body || {};
-    const sideData = {
-      submitted: true,
-      decision: payload.decision === 'Không tiếp tục' ? ('Không tiếp tục' as const) : ('Tiếp tục' as const),
-      reason: payload.reason,
-      otherReasonText: payload.otherReasonText,
-      involvesOtherParty: Boolean(payload.involvesOtherParty),
-      evidenceNote: payload.evidenceNote,
-      evidenceFileName: payload.evidenceFileName,
-      submittedAt: new Date().toISOString(),
-    };
-    if (role === 'parent') cls.parentConfirmation = sideData;
+    const decision: 'Tiếp tục' | 'Không tiếp tục' = payload.decision === 'Không tiếp tục' ? 'Không tiếp tục' : 'Tiếp tục';
+    const actor = actorOf(req);
+    const nowIso = new Date().toISOString();
+    const sideData: SideConfirmation = { submitted: true, decision, submittedAt: nowIso };
+    let requiresEvidence = false;
+
+    if (decision === 'Không tiếp tục') {
+      const reason = String(payload.reason || '').trim();
+      const otherText = String(payload.otherReasonText || '').trim();
+      if (!reason && !otherText) {
+        return res.status(400).json({ ok: false, error: 'Vui lòng chọn hoặc nhập lý do không tiếp tục (HĐ17).' });
+      }
+      const options = side === 'parent' ? db.state.config.parentRejectReasons : db.state.config.tutorRejectReasons;
+      const { category, involvesOtherParty } = categorizeReason(reason || otherText, options);
+      const evidenceFileIds: string[] = Array.isArray(payload.evidenceFileIds)
+        ? payload.evidenceFileIds.filter((id: unknown) => {
+            const f = typeof id === 'string' ? db.getFile(id) : undefined;
+            return f && f.meta.classId === cls.id && f.meta.ownerAccountId === actor.id;
+          })
+        : [];
+      const evidenceNote = String(payload.evidenceNote || '').trim();
+      requiresEvidence = involvesOtherParty && !evidenceNote && evidenceFileIds.length === 0;
+      Object.assign(sideData, {
+        reason: reason || 'Lý do khác',
+        otherReasonText: otherText || undefined,
+        involvesOtherParty,
+        reasonCategory: category,
+        evidenceNote: evidenceNote || undefined,
+        evidenceFileIds,
+        evidenceFileName: evidenceFileIds.map((id) => db.getFile(id)?.meta.fileName).filter(Boolean).join(', ') || undefined,
+      });
+    }
+    if (side === 'parent') cls.parentConfirmation = sideData;
     else cls.tutorConfirmation = sideData;
 
-    if (cls.parentConfirmation.submitted && cls.tutorConfirmation.submitted) {
-      if (cls.parentConfirmation.decision === 'Tiếp tục' && cls.tutorConfirmation.decision === 'Tiếp tục') {
-        cls.status = 'Dạy chính thức';
+    const other = side === 'parent' ? cls.tutorConfirmation : cls.parentConfirmation;
+    const otherAcc = otherPartyAccountId(cls, side);
+
+    if (decision === 'Không tiếp tục') {
+      // HĐ16 + HĐ22: ghi nhận "Chờ xử lý", mở (hoặc bổ sung vào) hồ sơ xử lý
+      setClassStatus(cls, 'Chờ xử lý', `${actor.roleLabel} không tiếp tục sau dạy thử (${sideData.reasonCategory})`);
+      const evidenceDeadline = requiresEvidence ? hoursFromNowIso(cfg(db.state.config, 'evidenceDeadlineHours')) : undefined;
+      const description = [
+        `${actor.roleLabel}: ${sideData.reason}${sideData.otherReasonText ? ` — ${sideData.otherReasonText}` : ''}`,
+        sideData.evidenceNote ? `Mô tả: ${sideData.evidenceNote}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n');
+      let dispute = db.state.disputes.find((d) => d.id === cls.caseId);
+      if (!dispute) {
+        dispute = {
+          id: newId('dsp'),
+          classId: cls.id,
+          classCode: cls.code,
+          reporterRole: side,
+          reporterName: actor.name,
+          reporterAccountId: actor.id,
+          category: sideData.reasonCategory || 'Lý do khác',
+          caseType: 'Sau dạy thử',
+          reasonCategory: sideData.reasonCategory,
+          description,
+          evidenceFiles: sideData.evidenceFileName ? sideData.evidenceFileName.split(', ') : [],
+          evidenceFileIds: sideData.evidenceFileIds,
+          status: requiresEvidence ? 'Cần bổ sung thông tin' : 'Đang mở',
+          requiresEvidence,
+          evidenceDeadline,
+          createdAt: nowIso,
+          timeline: [{ at: nowIso, actor: actor.name, label: `Mở hồ sơ: ${sideData.reasonCategory}` }],
+        };
+        db.state.disputes = [dispute, ...db.state.disputes];
+        cls.caseId = dispute.id;
       } else {
-        cls.status = 'Chờ xử lý';
+        dispute.description = `${dispute.description}\n${description}`;
+        dispute.evidenceFileIds = [...(dispute.evidenceFileIds || []), ...(sideData.evidenceFileIds || [])];
+        dispute.timeline = [...(dispute.timeline || []), { at: nowIso, actor: actor.name, label: `Bổ sung ý kiến: ${sideData.reasonCategory}` }];
+        if (requiresEvidence) {
+          dispute.status = 'Cần bổ sung thông tin';
+          dispute.requiresEvidence = true;
+          dispute.evidenceDeadline = evidenceDeadline;
+        }
+      }
+      if (requiresEvidence) {
+        dispute.adminRequestNote = `Lý do liên quan đến bên còn lại. Vui lòng gửi minh chứng (ảnh tin nhắn, lịch sử trao đổi, ghi chú buổi học, biên nhận) hoặc mô tả chi tiết trước ${new Date(evidenceDeadline!).toLocaleString('vi-VN')}.`;
+        notifyAccount(actor.id, {
+          title: `Cần bổ sung minh chứng cho lớp ${cls.code}`,
+          actor: 'Hệ thống',
+          actionRequired: dispute.adminRequestNote,
+          deadlineText: `Còn ${cfg(db.state.config, 'evidenceDeadlineHours')} giờ`,
+          linkTo: '/khieu-nai',
+        });
+      }
+      notifyAdmins({
+        title: `Lớp ${cls.code} không tiếp tục sau dạy thử`,
+        actor: actor.name,
+        actionRequired: `Nhóm lý do: ${sideData.reasonCategory}. Đánh giá hồ sơ và kết luận.`,
+        linkTo: '/quan-tri/sau-day-thu',
+      });
+      notifyAccount(otherAcc, {
+        title: `${actor.roleLabel} không tiếp tục lớp ${cls.code}`,
+        actor: actor.name,
+        actionRequired: other.submitted ? 'Hồ sơ đang được QTV xử lý' : 'Vui lòng gửi xác nhận/ý kiến của bạn sau dạy thử',
+        linkTo: `/lop/${cls.id}/xac-nhan`,
+      });
+    } else if (other.submitted && other.decision === 'Tiếp tục') {
+      // HĐ11 → HĐ12: cả hai đồng ý
+      cls.officialStartedAt = nowIso;
+      setClassStatus(cls, 'Dạy chính thức', 'Hai bên đồng ý tiếp tục sau dạy thử');
+      for (const tx of db.state.transactions) {
+        if (tx.classId === cls.id && tx.escrowStatus === 'Đang ký quỹ') {
+          tx.escrowStatus = 'Đã giải ngân';
+          tx.refundEligible = false;
+          tx.refundTimeline = [...(tx.refundTimeline || []), { time: nowIso, label: 'Lớp chính thức, giải ngân phí ký quỹ' }];
+        }
+      }
+      applyReputation(cls.parentId, 1, 20, 'Hoàn tất dạy thử, lớp chuyển chính thức', cls.id);
+      applyReputation(tutorAccountId(cls.assignedTutorId), 2, 50, 'Hoàn tất dạy thử, lớp chuyển chính thức', cls.id);
+      for (const acc of [cls.parentId, tutorAccountId(cls.assignedTutorId)]) {
+        notifyAccount(acc, {
+          title: `Lớp ${cls.code} chuyển sang dạy chính thức`,
+          actor: 'Hệ thống',
+          actionRequired: 'Thống nhất và lưu lịch học chính thức',
+          linkTo: acc === cls.parentId ? `/phu-huynh/lop/${cls.id}/day-thu` : `/gia-su/lop/${cls.id}/day-thu`,
+        });
+      }
+    } else if (!other.submitted) {
+      notifyAccount(otherAcc, {
+        title: `${actor.roleLabel} đã xác nhận tiếp tục lớp ${cls.code}`,
+        actor: actor.name,
+        actionRequired: 'Vui lòng gửi xác nhận của bạn sau dạy thử',
+        linkTo: `/lop/${cls.id}/xac-nhan`,
+      });
+    } else {
+      // Bên kia đã từ chối trước: ghi ý kiến vào hồ sơ đang mở
+      const dispute = db.state.disputes.find((d) => d.id === cls.caseId);
+      if (dispute) {
+        dispute.timeline = [...(dispute.timeline || []), { at: nowIso, actor: actor.name, label: `${actor.roleLabel} muốn tiếp tục lớp` }];
       }
     }
+    audit(actor.name, actor.roleLabel, `Xác nhận sau dạy thử: ${decision}`, cls.code, sideData.reasonCategory ? `${sideData.reasonCategory}: ${sideData.reason}` : 'Đồng ý tiếp tục');
     db.persistState();
     broadcastWs({ type: 'state:updated' });
-    return res.json({ ok: true, state: buildViewerState(req.sessionClaims) });
+    return res.json({ ok: true, requiresEvidence, state: buildViewerState(req.sessionClaims) });
   });
 
   app.post('/api/notifications/read', requireAuth(), (req: AuthedRequest, res) => {
@@ -1519,6 +2643,7 @@ async function startServer() {
     const { classId, content, attachmentName, attachmentUrl } = req.body || {};
     const cls = db.state.classes.find((c) => c.id === classId);
     if (!cls) return res.status(404).json({ ok: false, error: 'Không tìm thấy lớp học.' });
+    if (!partyOf(req, cls)) return res.status(403).json({ ok: false, error: 'Bạn không thuộc lớp học này.' });
     const isUnlocked =
       Boolean(cls.unlockedAt) ||
       ['Đã mở thông tin', 'Chờ dạy thử', 'Dạy chính thức', 'Chờ xử lý', 'Đã kết thúc'].includes(cls.status);
@@ -1615,85 +2740,158 @@ async function startServer() {
   });
 
   app.post('/api/disputes', requireAuth(['parent', 'tutor']), (req: AuthedRequest, res) => {
-    const { classId, category, description, evidenceFiles } = req.body || {};
+    const { classId, category, description, evidenceFiles, evidenceFileIds, caseType } = req.body || {};
     const cls = db.state.classes.find((c) => c.id === classId);
-    const acc = db.state.accounts.find((a) => a.id === req.sessionClaims!.sub);
-    const reporterRole = req.sessionClaims!.role === 'tutor' ? 'tutor' : 'parent';
-    const reporterName = acc?.fullName || 'Thành viên';
+    if (!cls) return res.status(404).json({ ok: false, error: 'Không tìm thấy lớp học.' });
+    const side = partyOf(req, cls);
+    if (!side) return res.status(403).json({ ok: false, error: 'Bạn không thuộc lớp học này.' });
+    if (!String(description || '').trim()) return res.status(400).json({ ok: false, error: 'Vui lòng mô tả sự việc.' });
+    const actor = actorOf(req);
     const nowIso = new Date().toISOString();
-
+    const ids: string[] = Array.isArray(evidenceFileIds)
+      ? evidenceFileIds.filter((id: unknown) => typeof id === 'string' && db.getFile(id)?.meta.classId === cls.id)
+      : [];
+    const types = ['Sau dạy thử', 'Trong quá trình học', 'Thanh toán', 'Khác'];
     db.state.disputes = [
       {
-        id: `dsp-${Date.now()}`,
-        classId: String(classId),
-        classCode: cls?.code || String(classId),
-        reporterRole,
-        reporterName,
-        category: String(category || ''),
-        description: String(description || ''),
-        evidenceFiles: Array.isArray(evidenceFiles) ? evidenceFiles : [],
+        id: newId('dsp'),
+        classId: cls.id,
+        classCode: cls.code,
+        reporterRole: side,
+        reporterName: actor.name,
+        reporterAccountId: actor.id,
+        category: String(category || 'Khác'),
+        caseType: types.includes(caseType) ? caseType : cls.status === 'Dạy chính thức' ? 'Trong quá trình học' : 'Khác',
+        description: String(description).slice(0, 4000),
+        evidenceFiles: [
+          ...(Array.isArray(evidenceFiles) ? evidenceFiles.map(String) : []),
+          ...ids.map((id) => db.getFile(id)!.meta.fileName),
+        ],
+        evidenceFileIds: ids,
         status: 'Đang mở',
         createdAt: nowIso,
+        timeline: [{ at: nowIso, actor: actor.name, label: 'Gửi khiếu nại' }],
       },
       ...db.state.disputes,
     ];
-    pushNotification(
-      'admin',
-      {
-        title: `Khiếu nại mới từ ${reporterName} (${cls?.code || ''})`,
-        actor: reporterName,
-        actionRequired: 'Đánh giá minh chứng và kết luận',
-        linkTo: '/quan-tri/khieu-nai',
-      },
-      broadcastWs
-    );
+    notifyAdmins({
+      title: `Khiếu nại mới từ ${actor.name} (${cls.code})`,
+      actor: actor.name,
+      actionRequired: 'Đánh giá minh chứng và kết luận',
+      linkTo: '/quan-tri/khieu-nai',
+    });
+    notifyAccount(otherPartyAccountId(cls, side), {
+      title: `Lớp ${cls.code} có khiếu nại mới`,
+      actor: 'Hệ thống',
+      actionRequired: 'QTV có thể liên hệ để xác minh. Bạn có thể bổ sung thông tin tại mục Khiếu nại.',
+      linkTo: '/khieu-nai',
+    });
+    audit(actor.name, actor.roleLabel, 'Gửi khiếu nại', cls.code, String(category || ''));
     db.persistState();
     broadcastWs({ type: 'state:updated' });
     return res.json({ ok: true, state: buildViewerState(req.sessionClaims) });
   });
 
+  /* 2.2.4 HĐ21: gửi minh chứng / mô tả bổ sung */
   app.post('/api/disputes/:id/supplement', requireAuth(['parent', 'tutor']), (req: AuthedRequest, res) => {
-    const { note, fileName } = req.body || {};
-    db.state.disputes = db.state.disputes.map((d) =>
-      d.id === req.params.id
-        ? {
-            ...d,
-            status: 'Đang mở',
-            supplementNote: String(note || ''),
-            evidenceFiles: fileName ? [...d.evidenceFiles, String(fileName)] : d.evidenceFiles,
-          }
-        : d
-    );
+    const d = db.state.disputes.find((x) => x.id === req.params.id);
+    const cls = d && db.state.classes.find((c) => c.id === d.classId);
+    if (!d || !cls) return res.status(404).json({ ok: false, error: 'Không tìm thấy hồ sơ.' });
+    if (!partyOf(req, cls) && d.reporterAccountId !== req.sessionClaims!.sub) {
+      return res.status(403).json({ ok: false, error: 'Bạn không thuộc hồ sơ này.' });
+    }
+    if (d.status === 'Đã giải quyết') return res.status(409).json({ ok: false, error: 'Hồ sơ đã được kết luận.' });
+    const { note, fileName, evidenceFileIds } = req.body || {};
+    const ids: string[] = Array.isArray(evidenceFileIds)
+      ? evidenceFileIds.filter((id: unknown) => typeof id === 'string' && db.getFile(id)?.meta.classId === cls.id)
+      : [];
+    if (!String(note || '').trim() && !ids.length && !fileName) {
+      return res.status(400).json({ ok: false, error: 'Vui lòng nhập mô tả hoặc đính kèm minh chứng.' });
+    }
+    const actor = actorOf(req);
+    const nowIso = new Date().toISOString();
+    d.status = 'Đang mở';
+    d.supplementNote = [d.supplementNote, String(note || '').trim()].filter(Boolean).join('\n');
+    d.evidenceFileIds = [...(d.evidenceFileIds || []), ...ids];
+    d.evidenceFiles = [
+      ...d.evidenceFiles,
+      ...(fileName ? [String(fileName)] : []),
+      ...ids.map((id) => db.getFile(id)!.meta.fileName),
+    ];
+    d.timeline = [...(d.timeline || []), { at: nowIso, actor: actor.name, label: `Bổ sung minh chứng (${ids.length} tệp)` }];
+    notifyAdmins({
+      title: `Hồ sơ ${d.classCode} đã được bổ sung minh chứng`,
+      actor: actor.name,
+      actionRequired: 'Đánh giá tính xác thực và kết luận',
+      linkTo: d.caseType === 'Sau dạy thử' ? '/quan-tri/sau-day-thu' : '/quan-tri/khieu-nai',
+    });
+    audit(actor.name, actor.roleLabel, 'Bổ sung minh chứng', d.classCode, String(note || ''));
     db.persistState();
     broadcastWs({ type: 'state:updated' });
     return res.json({ ok: true, state: buildViewerState(req.sessionClaims) });
   });
 
+  /* 2.2.4 HĐ29–HĐ30: đánh giá theo giai đoạn, cập nhật điểm uy tín tự động */
   app.post('/api/reviews', requireAuth(['parent', 'tutor']), (req: AuthedRequest, res) => {
-    const { classId, rating, comment } = req.body || {};
+    const { classId, rating, comment, stage } = req.body || {};
     const cls = db.state.classes.find((c) => c.id === classId);
-    const tutor = db.state.tutors.find((t) => t.id === cls?.assignedTutorId);
-    const fromRole = req.sessionClaims!.role === 'tutor' ? 'tutor' : 'parent';
-    const acc = db.state.accounts.find((a) => a.id === req.sessionClaims!.sub);
-    const fromName = acc?.fullName || (fromRole === 'tutor' ? 'Gia sư' : 'Phụ huynh');
-    const targetName =
-      fromRole === 'tutor' ? cls?.parentName || 'Phụ huynh' : tutor?.fullName || 'Gia sư';
+    if (!cls) return res.status(404).json({ ok: false, error: 'Không tìm thấy lớp học.' });
+    const side = partyOf(req, cls);
+    if (!side) return res.status(403).json({ ok: false, error: 'Bạn chỉ có thể đánh giá lớp mà mình tham gia.' });
+    const stars = Number(rating);
+    if (!Number.isInteger(stars) || stars < 1 || stars > 5) {
+      return res.status(400).json({ ok: false, error: 'Số sao phải từ 1 đến 5.' });
+    }
+    const allowed: NonNullable<ReviewRecord['stage']>[] = [];
+    if (db.state.trialLogs.some((l) => l.classId === cls.id && (l.sessionType || 'Dạy thử') === 'Dạy thử')) {
+      allowed.push('Sau dạy thử');
+    }
+    if (
+      cls.status === 'Đã kết thúc' ||
+      (cls.status === 'Dạy chính thức' &&
+        db.state.trialLogs.some((l) => l.classId === cls.id && l.sessionType === 'Chính thức' && l.parentConfirmation === 'Đã xác nhận'))
+    ) {
+      allowed.push('Sau khi học chính thức');
+    }
+    if (['Đã hủy', 'Kết thúc sau dạy thử'].includes(cls.status)) allowed.push('Sau khi hủy lớp');
+    const chosen = (allowed.includes(stage) ? stage : allowed[allowed.length - 1]) as ReviewRecord['stage'];
+    if (!chosen) return res.status(409).json({ ok: false, error: 'Lớp chưa đến giai đoạn được đánh giá.' });
 
-    db.state.reviews = [
-      {
-        id: `rev-${Date.now()}`,
-        classId: String(classId),
-        classTitle: `${cls?.subject || ''} ${cls?.grade || ''} — ${cls?.district || ''}`,
-        fromRole,
-        fromName,
-        targetTutorId: fromRole === 'parent' ? tutor?.id : undefined,
-        targetName,
-        rating: Math.min(5, Math.max(1, Number(rating) || 5)),
-        comment: String(comment || ''),
-        createdAt: new Date().toISOString(),
-      },
-      ...db.state.reviews,
-    ];
+    const actor = actorOf(req);
+    if (db.state.reviews.some((r) => r.classId === cls.id && r.fromAccountId === actor.id && r.stage === chosen)) {
+      return res.status(409).json({ ok: false, error: `Bạn đã đánh giá giai đoạn "${chosen}" của lớp này.` });
+    }
+    const tutor = db.state.tutors.find((t) => t.id === cls.assignedTutorId);
+    const targetAccountId = side === 'parent' ? tutor?.userId : cls.parentId;
+    const review: ReviewRecord = {
+      id: newId('rev'),
+      classId: cls.id,
+      classTitle: `${cls.subject} ${cls.grade} — ${cls.district}`,
+      fromRole: side,
+      fromName: actor.name,
+      fromAccountId: actor.id,
+      targetTutorId: side === 'parent' ? tutor?.id : undefined,
+      targetAccountId,
+      targetName: side === 'parent' ? tutor?.fullName || 'Gia sư' : cls.parentName,
+      rating: stars,
+      comment: String(comment || '').slice(0, 2000),
+      createdAt: new Date().toISOString(),
+      stage: chosen,
+    };
+    db.state.reviews = [review, ...db.state.reviews];
+    if (tutor && side === 'parent') {
+      const ratings = db.state.reviews.filter((r) => r.targetTutorId === tutor.id).map((r) => r.rating);
+      tutor.avgRating = Math.round((ratings.reduce((a, b) => a + b, 0) / ratings.length) * 100) / 100;
+    }
+    applyReputation(targetAccountId, ratingToReputationDelta(stars), 0, `Nhận đánh giá ${stars} sao (${chosen})`, cls.id);
+    applyReputation(actor.id, 0, 10, `Gửi đánh giá ${chosen}`, cls.id);
+    notifyAccount(targetAccountId, {
+      title: `Bạn nhận đánh giá ${stars} sao cho lớp ${cls.code}`,
+      actor: actor.name,
+      actionRequired: 'Xem chi tiết đánh giá và điểm uy tín',
+      linkTo: '/danh-gia',
+    });
+    audit(actor.name, actor.roleLabel, 'Gửi đánh giá', cls.code, `${stars} sao · ${chosen}`);
     db.persistState();
     broadcastWs({ type: 'state:updated' });
     return res.json({ ok: true, state: buildViewerState(req.sessionClaims) });
@@ -1702,98 +2900,139 @@ async function startServer() {
   /* ==========================================================================
    * ADMIN WORKFLOWS
    * ======================================================================== */
+  /* 2.2.1 HĐ8–HĐ13: QTV phê duyệt / yêu cầu sửa / từ chối / chặn vi phạm */
   app.post('/api/admin/classes/:id/moderate', requireAuth(['admin']), (req: AuthedRequest, res) => {
-    const { action, reason, restrictionLevel } = req.body || {};
+    const { reason, restrictionLevel } = req.body || {};
+    let action: string = req.body?.action;
+    if (action === 'Cảnh báo tài khoản') action = 'Chặn vi phạm'; // tương thích giao diện cũ
     const cls = db.state.classes.find((c) => c.id === req.params.id);
     if (!cls) return res.status(404).json({ ok: false, error: 'Không tìm thấy bài đăng.' });
-
-    const nowIso = new Date().toISOString();
-    if (action === 'Cảnh báo tài khoản') {
-      cls.status = 'Đã hủy';
-      cls.moderationStatus = 'Từ chối';
-      cls.moderationReason = String(reason || '');
-      db.state.accounts = db.state.accounts.map((a) =>
-        a.id === cls.parentId
-          ? {
-              ...a,
-              restriction: (restrictionLevel || 'Cảnh báo') as AccountRestriction,
-              restrictionReason: String(reason || ''),
-              violations: [
-                {
-                  id: `vio-${Date.now()}`,
-                  date: nowIso,
-                  note: String(reason || ''),
-                  level: String(restrictionLevel || 'Cảnh báo'),
-                },
-                ...a.violations,
-              ],
-            }
-          : a
-      );
-    } else {
-      cls.moderationStatus = action;
-      cls.moderationReason = action === 'Đã duyệt' ? undefined : String(reason || '');
-      if (action === 'Từ chối') {
-        cls.status = 'Đã hủy';
-        cls.cancelReason = String(reason || '');
-      }
+    if (cls.moderationStatus !== 'Chờ duyệt') {
+      return res.status(409).json({ ok: false, error: `Bài đăng đang ở trạng thái "${cls.moderationStatus}", không cần duyệt.` });
     }
-
-    db.state.auditLogs = [
-      {
-        id: `aud-${Date.now()}`,
-        actor: db.state.currentAdminName,
-        actorRole: 'Quản trị viên',
-        action: `Kiểm duyệt bài: ${action}`,
-        target: cls.code,
-        detail: String(reason || 'Đạt chuẩn POL01/POL02.'),
-        createdAt: nowIso,
-      },
-      ...db.state.auditLogs,
+    if (!['Đã duyệt', 'Yêu cầu sửa', 'Từ chối', 'Chặn vi phạm'].includes(action)) {
+      return res.status(400).json({ ok: false, error: 'Hành động kiểm duyệt không hợp lệ.' });
+    }
+    const why = String(reason || '').trim();
+    if (action !== 'Đã duyệt' && !why) {
+      return res.status(400).json({ ok: false, error: 'Vui lòng nhập lý do để gửi cho phụ huynh.' });
+    }
+    const admin = actorOf(req);
+    const nowIso = new Date().toISOString();
+    const historyAction = (action === 'Đã duyệt' ? 'Phê duyệt' : action) as PostModerationEvent['action'];
+    cls.moderationHistory = [
+      ...(cls.moderationHistory || []),
+      { revision: cls.revision || 1, at: nowIso, actor: admin.name, action: historyAction, reason: why || undefined },
     ];
+
+    if (action === 'Đã duyệt') {
+      // HĐ10 + HĐ12: công khai và mở cửa sổ ứng tuyển tính từ lúc duyệt
+      cls.moderationStatus = 'Đã duyệt';
+      cls.moderationReason = undefined;
+      cls.approvedAt = nowIso;
+      cls.applicationOpenAt = nowIso;
+      cls.applicationDeadline = hoursFromNowIso(cfg(db.state.config, 'applicationWindowHours'));
+      setClassStatus(cls, 'Đang tuyển', 'Bài đăng được duyệt, mở cửa sổ ứng tuyển');
+      notifyAccount(cls.parentId, {
+        title: `Bài đăng ${cls.code} đã được duyệt và công khai`,
+        actor: admin.name,
+        actionRequired: `Nhận hồ sơ ứng tuyển đến ${new Date(cls.applicationDeadline).toLocaleString('vi-VN')} (tối đa ${cls.maxApplicants || 5} ứng viên)`,
+        linkTo: `/phu-huynh/bai-dang/${cls.id}`,
+      });
+    } else if (action === 'Yêu cầu sửa') {
+      // HĐ11: phụ huynh nhận lý do, sửa và gửi lại
+      cls.moderationStatus = 'Yêu cầu sửa';
+      cls.moderationReason = why;
+      notifyAccount(cls.parentId, {
+        title: `Bài đăng ${cls.code} cần chỉnh sửa`,
+        actor: admin.name,
+        actionRequired: `Lý do: ${why}. Vui lòng cập nhật và gửi lại.`,
+        linkTo: `/phu-huynh/bai-dang/${cls.id}`,
+      });
+    } else if (action === 'Từ chối') {
+      cls.moderationStatus = 'Từ chối';
+      cls.moderationReason = why;
+      cls.cancelReason = why;
+      setClassStatus(cls, 'Đã hủy', `Bài đăng bị từ chối: ${why}`);
+      notifyAccount(cls.parentId, {
+        title: `Bài đăng ${cls.code} bị từ chối`,
+        actor: admin.name,
+        actionRequired: `Lý do: ${why}`,
+        linkTo: `/phu-huynh/bai-dang/${cls.id}`,
+      });
+    } else {
+      // HĐ13: chặn bài + chặn/hạn chế tài khoản vi phạm, ghi hồ sơ vi phạm
+      const level: AccountRestriction = ['Cảnh báo', 'Tạm hạn chế', 'Chặn'].includes(restrictionLevel) ? restrictionLevel : 'Chặn';
+      cls.moderationStatus = 'Bị chặn';
+      cls.moderationReason = why;
+      cls.cancelReason = why;
+      setClassStatus(cls, 'Đã hủy', `Bài đăng vi phạm: ${why}`);
+      const acc = db.state.accounts.find((a) => a.id === cls.parentId);
+      if (acc) {
+        acc.restriction = level;
+        acc.restrictionReason = why;
+        acc.violations = [{ id: newId('vio'), date: nowIso, note: `Bài ${cls.code}: ${why}`, level }, ...acc.violations];
+        applyReputation(acc.id, level === 'Chặn' ? -20 : level === 'Tạm hạn chế' ? -10 : -5, 0, `Vi phạm nội quy đăng bài (${cls.code})`, cls.id);
+      }
+      notifyAccount(cls.parentId, {
+        title: `Bài đăng ${cls.code} bị chặn do vi phạm`,
+        actor: admin.name,
+        actionRequired: `Lý do: ${why}. Tài khoản: ${level}.`,
+        linkTo: '/cai-dat',
+      });
+    }
+    audit(admin.name, 'Quản trị viên', `Kiểm duyệt bài: ${action}`, cls.code, why || 'Đạt chuẩn POL01/POL02.');
     db.persistState();
     broadcastWs({ type: 'state:updated' });
     return res.json({ ok: true, state: buildViewerState(req.sessionClaims) });
   });
 
+  /* 2.2.2 HĐ7–HĐ10: QTV thẩm định hồ sơ gia sư */
   app.post('/api/admin/tutors/:id/ocr-review', requireAuth(['admin']), (req: AuthedRequest, res) => {
     const { action, note } = req.body || {};
     const tutor = db.state.tutors.find((t) => t.id === req.params.id);
     if (!tutor) return res.status(404).json({ ok: false, error: 'Không tìm thấy hồ sơ gia sư.' });
+    if (!['Chờ thẩm định', 'Chuyển kiểm duyệt thủ công'].includes(tutor.ocrStatus)) {
+      return res.status(409).json({ ok: false, error: `Hồ sơ đang ở trạng thái "${tutor.ocrStatus}", không chờ thẩm định.` });
+    }
+    if (!['Đã xác minh', 'Cần bổ sung', 'Từ chối'].includes(action)) {
+      return res.status(400).json({ ok: false, error: 'Quyết định không hợp lệ.' });
+    }
+    const why = String(note || '').trim();
+    if (action !== 'Đã xác minh' && !why) {
+      return res.status(400).json({ ok: false, error: 'Vui lòng nhập lý do để gia sư chỉnh sửa.' });
+    }
+    if (action === 'Đã xác minh') {
+      const missing = checkTutorCompleteness(tutor);
+      if (missing.length) {
+        return res.status(409).json({ ok: false, error: `Hồ sơ còn thiếu: ${missing.join(', ')}. Hãy chọn "Cần bổ sung".` });
+      }
+    }
+    const admin = actorOf(req);
     const nowIso = new Date().toISOString();
-    tutor.ocrStatus =
-      action === 'Đã xác minh'
-        ? 'Đã xác minh'
-        : action === 'Cần bổ sung'
-        ? 'Cần bổ sung'
-        : 'Chuyển kiểm duyệt thủ công';
-    tutor.ocrNote = String(note || '');
-
-    db.state.auditLogs = [
-      {
-        id: `aud-${Date.now()}`,
-        actor: db.state.currentAdminName,
-        actorRole: 'Quản trị viên',
-        action: `Duyệt hồ sơ OCR: ${action}`,
-        target: tutor.id,
-        detail: String(note || ''),
-        createdAt: nowIso,
-      },
-      ...db.state.auditLogs,
-    ];
-    pushNotification(
-      'tutor',
-      {
-        title: `Kết quả kiểm duyệt OCR: ${tutor.ocrStatus}`,
-        actor: db.state.currentAdminName,
-        actionRequired:
-          tutor.ocrStatus === 'Đã xác minh'
-            ? 'Bạn đã có thể ứng tuyển các lớp đang mở'
-            : 'Kiểm tra ghi chú và bổ sung ảnh căn cước',
-        linkTo: '/gia-su/xac-minh',
-      },
-      broadcastWs
-    );
+    tutor.ocrStatus = action;
+    tutor.ocrNote = why || 'Hồ sơ đã được Quản trị viên thẩm định và xác minh.';
+    if (action === 'Đã xác minh') {
+      tutor.verifiedAt = nowIso;
+      tutor.verifiedBy = admin.name;
+      tutor.rejectionReason = undefined;
+      pushTutorHistory(tutor, 'QTV phê duyệt', admin.name, 'Đã xác minh');
+    } else if (action === 'Từ chối') {
+      tutor.rejectionReason = why;
+      pushTutorHistory(tutor, 'QTV từ chối', admin.name, 'Từ chối', why);
+    } else {
+      pushTutorHistory(tutor, 'QTV yêu cầu bổ sung', admin.name, 'Cần bổ sung', why);
+    }
+    audit(admin.name, 'Quản trị viên', `Thẩm định hồ sơ gia sư: ${action}`, tutor.id, why);
+    notifyAccount(tutor.userId, {
+      title: `Kết quả thẩm định hồ sơ: ${tutor.ocrStatus}`,
+      actor: admin.name,
+      actionRequired:
+        action === 'Đã xác minh'
+          ? 'Hồ sơ đã được xác minh, bạn có thể ứng tuyển các lớp đang mở'
+          : `Lý do: ${why}. Vui lòng chỉnh sửa hồ sơ và nộp lại.`,
+      linkTo: action === 'Đã xác minh' ? '/lop-hoc' : '/gia-su/xac-minh',
+    });
     db.persistState();
     broadcastWs({ type: 'state:updated' });
     return res.json({ ok: true, state: buildViewerState(req.sessionClaims) });
@@ -1804,7 +3043,7 @@ async function startServer() {
     db.state.auditLogs = [
       {
         id: `aud-${Date.now()}`,
-        actor: db.state.currentAdminName,
+        actor: actorOf(req).name,
         actorRole: 'Quản trị viên',
         action: 'Mở ảnh căn cước đối chiếu (POL30)',
         target: tutor ? `${tutor.fullName} (${tutor.maskedCccd})` : req.params.id,
@@ -1817,111 +3056,217 @@ async function startServer() {
     return res.json({ ok: true, state: buildViewerState(req.sessionClaims) });
   });
 
+  /* --------------------------------------------------------------------------
+   * 2.2.4 HĐ23–HĐ28: QTV kết luận hồ sơ sau dạy thử
+   *  - hướng xử lý lớp: hủy / kết thúc sau dạy thử / mở lại tìm GS khác / tiếp tục chính thức
+   *  - giao dịch: hoàn 100% / hoàn một phần / giữ phí
+   *  - bên có lỗi: cảnh báo / hạn chế / chặn + ghi vi phạm + trừ uy tín
+   *  - thông báo kết quả cho cả hai bên
+   * ------------------------------------------------------------------------ */
   app.post('/api/admin/classes/:id/settle', requireAuth(['admin']), (req: AuthedRequest, res) => {
-    const { outcome, note, over14DayException } = req.body || {};
+    const body = req.body || {};
     const cls = db.state.classes.find((c) => c.id === req.params.id);
     if (!cls) return res.status(404).json({ ok: false, error: 'Không tìm thấy lớp.' });
-    const nowIso = new Date().toISOString();
+    if (cls.status !== 'Chờ xử lý') {
+      return res.status(409).json({ ok: false, error: 'Lớp không ở trạng thái chờ xử lý.' });
+    }
+    const outcomes: SettlementOutcome[] = ['Hoàn tiền', 'Không hoàn tiền', 'Hủy lớp', 'Mở lại lớp', 'Kết thúc sau dạy thử', 'Tiếp tục dạy chính thức'];
+    const outcome = body.outcome as SettlementOutcome;
+    if (!outcomes.includes(outcome)) return res.status(400).json({ ok: false, error: 'Hướng xử lý không hợp lệ.' });
+    const note = String(body.note || '').trim();
+    if (!note) return res.status(400).json({ ok: false, error: 'Vui lòng ghi biên bản xử lý.' });
+    const refundModes: RefundMode[] = ['Hoàn 100%', 'Hoàn một phần', 'Giữ phí', 'Không áp dụng'];
+    const refundMode: RefundMode =
+      outcome === 'Hoàn tiền'
+        ? 'Hoàn 100%'
+        : outcome === 'Không hoàn tiền'
+        ? 'Giữ phí'
+        : refundModes.includes(body.refundMode)
+        ? body.refundMode
+        : outcome === 'Tiếp tục dạy chính thức'
+        ? 'Không áp dụng'
+        : 'Hoàn 100%';
+    const atFault: 'parent' | 'tutor' | 'none' = ['parent', 'tutor'].includes(body.atFault) ? body.atFault : 'none';
+    const penaltyLevel: AccountRestriction | undefined = ['Cảnh báo', 'Tạm hạn chế', 'Chặn'].includes(body.penaltyLevel)
+      ? body.penaltyLevel
+      : undefined;
+    const tx = db.state.transactions.find((t) => t.classId === cls.id && ['Thành công', 'Đang hoàn tiền'].includes(t.status));
+    let refundAmount = 0;
+    if (refundMode === 'Hoàn 100%') refundAmount = tx?.amount || 0;
+    if (refundMode === 'Hoàn một phần') {
+      refundAmount = Math.round(Number(body.refundAmount) || 0);
+      if (!tx || refundAmount <= 0 || refundAmount >= tx.amount) {
+        return res.status(400).json({ ok: false, error: 'Số tiền hoàn một phần phải lớn hơn 0 và nhỏ hơn số đã thanh toán.' });
+      }
+    }
 
+    const admin = actorOf(req);
+    const nowIso = new Date().toISOString();
+    const tutorAcc = tutorAccountId(cls.assignedTutorId);
+
+    // HĐ26: xử lý giao dịch
+    if (tx && refundMode !== 'Không áp dụng') {
+      if (refundAmount > 0) {
+        tx.status = 'Đã hoàn tiền';
+        tx.refundStatus = 'Đã hoàn tiền';
+        tx.escrowStatus = 'Đã hoàn';
+        tx.refundedAmount = refundAmount;
+        tx.refundTimeline = [
+          ...(tx.refundTimeline || []),
+          {
+            time: nowIso,
+            label: `${refundMode === 'Hoàn 100%' ? 'Hoàn 100%' : `Hoàn ${refundAmount.toLocaleString('vi-VN')} đ`}${body.over14DayException ? ' (ngoại lệ quá mốc dạy thử)' : ''} — lệnh hoàn qua cổng sandbox`,
+          },
+        ];
+      } else {
+        tx.status = 'Thành công';
+        tx.refundStatus = 'Từ chối hoàn tiền';
+        tx.escrowStatus = 'Giữ lại theo chính sách';
+        tx.refundTimeline = [...(tx.refundTimeline || []), { time: nowIso, label: `Giữ phí theo chính sách: ${note}` }];
+      }
+      tx.refundEligible = false;
+    } else if (tx && outcome === 'Tiếp tục dạy chính thức') {
+      tx.status = 'Thành công';
+      tx.escrowStatus = 'Đã giải ngân';
+      tx.refundTimeline = [...(tx.refundTimeline || []), { time: nowIso, label: 'Lớp tiếp tục chính thức, giải ngân phí' }];
+    }
+
+    // HĐ25: trạng thái lớp
     if (outcome === 'Mở lại lớp') {
-      cls.status = 'Đang tuyển';
+      const prevTutor = cls.assignedTutorId;
+      for (const a of db.state.applications) {
+        if (a.classId !== cls.id) continue;
+        if (a.tutorId === prevTutor) a.status = 'Không được chọn';
+        else if (a.status === 'Không được chọn') a.status = 'Đã nộp';
+      }
       cls.assignedTutorId = undefined;
       cls.unlockedAt = undefined;
       cls.selectedTutorIds = [];
+      cls.activeOfferId = undefined;
       cls.parentConfirmation = { submitted: false };
       cls.tutorConfirmation = { submitted: false };
+      cls.applicationOpenAt = nowIso;
+      cls.applicationDeadline = hoursFromNowIso(cfg(db.state.config, 'applicationWindowHours'));
+      for (const s of db.state.trialSchedules) if (s.classId === cls.id) s.superseded = true;
+      const hasCandidates = db.state.applications.some((a) => a.classId === cls.id && a.status === 'Đã nộp');
+      setClassStatus(cls, hasCandidates ? 'Đã ứng tuyển' : 'Đang tuyển', `QTV mở lại lớp, hỗ trợ tìm gia sư khác: ${note}`);
+    } else if (outcome === 'Tiếp tục dạy chính thức') {
+      cls.officialStartedAt = nowIso;
+      setClassStatus(cls, 'Dạy chính thức', `QTV kết luận tiếp tục: ${note}`);
     } else if (outcome === 'Hủy lớp') {
-      cls.status = 'Đã hủy';
-      cls.cancelReason = String(note || '');
+      cls.cancelReason = note;
+      setClassStatus(cls, 'Đã hủy', `QTV hủy lớp: ${note}`);
     } else {
-      cls.status = 'Đã kết thúc';
+      cls.cancelReason = note;
+      setClassStatus(cls, 'Kết thúc sau dạy thử', `QTV kết luận: ${note}`);
     }
+
+    // HĐ27 + HĐ30: vi phạm và điểm uy tín
+    const faultAccountId = atFault === 'parent' ? cls.parentId : atFault === 'tutor' ? tutorAcc : undefined;
+    const innocentAccountId = atFault === 'parent' ? tutorAcc : atFault === 'tutor' ? cls.parentId : undefined;
+    if (faultAccountId) {
+      const acc = db.state.accounts.find((a) => a.id === faultAccountId);
+      if (acc) {
+        const level = penaltyLevel || 'Cảnh báo';
+        acc.violations = [{ id: newId('vio'), date: nowIso, note: `Lớp ${cls.code}: ${note}`, level }, ...acc.violations];
+        if (penaltyLevel) {
+          acc.restriction = penaltyLevel;
+          acc.restrictionReason = note;
+          const tutor = getTutorForAccount(acc.id);
+          if (tutor) tutor.restriction = penaltyLevel;
+        }
+        applyReputation(acc.id, penaltyLevel === 'Chặn' ? -20 : penaltyLevel === 'Tạm hạn chế' ? -10 : -5, 0, `Vi phạm sau dạy thử (${cls.code})`, cls.id);
+      }
+      applyReputation(innocentAccountId, 1, 10, `Hợp tác cung cấp thông tin xử lý (${cls.code})`, cls.id);
+    }
+
     cls.settlementDecision = {
       outcome,
-      note: String(note || ''),
-      decidedBy: db.state.currentAdminName,
+      note,
+      decidedBy: admin.name,
       decidedAt: nowIso,
-      over14DayException: Boolean(over14DayException),
+      over14DayException: Boolean(body.over14DayException),
+      refundMode,
+      refundAmount,
+      atFault,
+      penaltyLevel,
+      authenticity: body.authenticity ? String(body.authenticity) : undefined,
     };
 
-    db.state.transactions = db.state.transactions.map((tx) => {
-      if (tx.classId !== cls.id) return tx;
-      if (outcome === 'Hoàn tiền') {
-        return {
-          ...tx,
-          status: 'Đã hoàn tiền',
-          refundStatus: 'Đã hoàn tiền',
-          refundTimeline: [
-            ...(tx.refundTimeline || []),
-            {
-              time: nowIso,
-              label: over14DayException
-                ? 'Đã duyệt hoàn tiền (trường hợp ngoại lệ > 14 ngày)'
-                : 'Đã duyệt hoàn tiền 100%',
-            },
-          ],
-        };
-      }
-      if (outcome === 'Không hoàn tiền') {
-        return {
-          ...tx,
-          status: 'Thành công',
-          refundStatus: 'Từ chối hoàn tiền',
-          refundTimeline: [
-            ...(tx.refundTimeline || []),
-            { time: nowIso, label: `Không hoàn tiền: ${note}` },
-          ],
-        };
-      }
-      return tx;
-    });
+    // HĐ22–HĐ23: đóng hồ sơ xử lý
+    for (const d of db.state.disputes) {
+      if (d.classId !== cls.id || d.status === 'Đã giải quyết' || (d.id !== cls.caseId && d.caseType !== 'Sau dạy thử')) continue;
+      d.status = 'Đã giải quyết';
+      d.resolution = {
+        verdict: `${outcome} · ${refundMode}${refundAmount ? ` (${refundAmount.toLocaleString('vi-VN')} đ)` : ''} · ${note}`,
+        authenticity: String(body.authenticity || 'Đã đối chiếu hồ sơ lớp'),
+        decidedBy: admin.name,
+        decidedAt: nowIso,
+      };
+      d.timeline = [...(d.timeline || []), { at: nowIso, actor: admin.name, label: `Kết luận: ${outcome}` }];
+    }
 
-    db.state.auditLogs = [
-      {
-        id: `aud-${Date.now()}`,
-        actor: db.state.currentAdminName,
-        actorRole: 'Quản trị viên',
-        action: `Kết luận sau dạy thử: ${outcome}`,
-        target: cls.code,
-        detail: String(note || ''),
-        createdAt: nowIso,
-      },
-      ...db.state.auditLogs,
-    ];
+    // HĐ28: thông báo kết quả cho hai bên, mời đánh giá (HĐ29)
+    const summary = `${outcome} · ${refundMode}${refundAmount ? ` ${refundAmount.toLocaleString('vi-VN')} đ` : ''}${faultAccountId ? ` · Ghi nhận lỗi: ${atFault === 'parent' ? 'phụ huynh' : 'gia sư'}` : ''}`;
+    for (const acc of [cls.parentId, tutorAcc]) {
+      notifyAccount(acc, {
+        title: `Kết quả xử lý lớp ${cls.code}: ${outcome}`,
+        actor: admin.name,
+        actionRequired: `${summary}. ${note}${['Đã hủy', 'Kết thúc sau dạy thử'].includes(cls.status) ? ' Bạn có thể gửi đánh giá về lớp.' : ''}`,
+        linkTo: '/danh-gia',
+      });
+    }
+    audit(admin.name, 'Quản trị viên', `Kết luận sau dạy thử: ${outcome}`, cls.code, `${summary}. ${note}`);
     db.persistState();
     broadcastWs({ type: 'state:updated' });
     return res.json({ ok: true, state: buildViewerState(req.sessionClaims) });
   });
 
   app.post('/api/admin/disputes/:id/resolve', requireAuth(['admin']), (req: AuthedRequest, res) => {
-    const { authenticity, verdict } = req.body || {};
+    const { authenticity, verdict, requestMoreInfo } = req.body || {};
+    const d = db.state.disputes.find((x) => x.id === req.params.id);
+    if (!d) return res.status(404).json({ ok: false, error: 'Không tìm thấy khiếu nại.' });
+    const admin = actorOf(req);
     const nowIso = new Date().toISOString();
-    db.state.disputes = db.state.disputes.map((d) =>
-      d.id === req.params.id
-        ? {
-            ...d,
-            status: 'Đã giải quyết',
-            resolution: {
-              authenticity: String(authenticity || ''),
-              verdict: String(verdict || ''),
-              decidedBy: db.state.currentAdminName,
-              decidedAt: nowIso,
-            },
-          }
-        : d
-    );
-    db.state.auditLogs = [
-      {
-        id: `aud-${Date.now()}`,
-        actor: db.state.currentAdminName,
-        actorRole: 'Quản trị viên',
-        action: 'Kết luận khiếu nại',
-        target: req.params.id,
-        detail: `${authenticity}: ${verdict}`,
-        createdAt: nowIso,
-      },
-      ...db.state.auditLogs,
-    ];
+    const cls = db.state.classes.find((c) => c.id === d.classId);
+    const parties = [cls?.parentId, tutorAccountId(cls?.assignedTutorId), d.reporterAccountId];
+    if (requestMoreInfo) {
+      // HĐ20: QTV yêu cầu bổ sung minh chứng
+      const note = String(requestMoreInfo).trim();
+      d.status = 'Cần bổ sung thông tin';
+      d.adminRequestNote = note;
+      d.requiresEvidence = true;
+      d.evidenceDeadline = hoursFromNowIso(cfg(db.state.config, 'evidenceDeadlineHours'));
+      d.timeline = [...(d.timeline || []), { at: nowIso, actor: admin.name, label: `Yêu cầu bổ sung: ${note}` }];
+      for (const acc of new Set(parties)) {
+        notifyAccount(acc, {
+          title: `QTV yêu cầu bổ sung minh chứng (${d.classCode})`,
+          actor: admin.name,
+          actionRequired: note,
+          deadlineText: `Còn ${cfg(db.state.config, 'evidenceDeadlineHours')} giờ`,
+          linkTo: '/khieu-nai',
+        });
+      }
+    } else {
+      if (!String(verdict || '').trim()) return res.status(400).json({ ok: false, error: 'Vui lòng nhập kết luận.' });
+      d.status = 'Đã giải quyết';
+      d.resolution = {
+        authenticity: String(authenticity || ''),
+        verdict: String(verdict),
+        decidedBy: admin.name,
+        decidedAt: nowIso,
+      };
+      d.timeline = [...(d.timeline || []), { at: nowIso, actor: admin.name, label: 'Kết luận khiếu nại' }];
+      for (const acc of new Set(parties)) {
+        notifyAccount(acc, {
+          title: `Kết luận khiếu nại lớp ${d.classCode}`,
+          actor: admin.name,
+          actionRequired: `${authenticity || ''}: ${verdict}`,
+          linkTo: '/khieu-nai',
+        });
+      }
+    }
+    audit(admin.name, 'Quản trị viên', requestMoreInfo ? 'Yêu cầu bổ sung minh chứng' : 'Kết luận khiếu nại', d.classCode, `${authenticity || ''}: ${verdict || requestMoreInfo}`);
     db.persistState();
     broadcastWs({ type: 'state:updated' });
     return res.json({ ok: true, state: buildViewerState(req.sessionClaims) });
@@ -1929,74 +3274,65 @@ async function startServer() {
 
   app.post('/api/admin/accounts/:id/restriction', requireAuth(['admin']), (req: AuthedRequest, res) => {
     const { restriction, reason, reputationDelta } = req.body || {};
+    const acc = db.state.accounts.find((a) => a.id === req.params.id);
+    if (!acc) return res.status(404).json({ ok: false, error: 'Không tìm thấy tài khoản.' });
+    if (!['Bình thường', 'Cảnh báo', 'Tạm hạn chế', 'Chặn'].includes(restriction)) {
+      return res.status(400).json({ ok: false, error: 'Mức hạn chế không hợp lệ.' });
+    }
+    const why = String(reason || '').trim();
+    if (restriction !== 'Bình thường' && !why) return res.status(400).json({ ok: false, error: 'Vui lòng nhập lý do.' });
+    const admin = actorOf(req);
     const nowIso = new Date().toISOString();
-    const accountId = req.params.id;
-    db.state.accounts = db.state.accounts.map((a) =>
-      a.id === accountId
-        ? {
-            ...a,
-            restriction,
-            restrictionReason: restriction === 'Bình thường' ? undefined : String(reason || ''),
-            reputationScore: Math.max(0, Math.min(100, a.reputationScore + (Number(reputationDelta) || 0))),
-            violations:
-              restriction === 'Bình thường'
-                ? a.violations
-                : [
-                    {
-                      id: `vio-${Date.now()}`,
-                      date: nowIso,
-                      note: String(reason || ''),
-                      level: String(restriction),
-                    },
-                    ...a.violations,
-                  ],
-          }
-        : a
-    );
-    db.state.tutors = db.state.tutors.map((t) =>
-      t.userId === accountId
-        ? {
-            ...t,
-            restriction,
-            reputationScore: Math.max(0, Math.min(100, t.reputationScore + (Number(reputationDelta) || 0))),
-          }
-        : t
-    );
-    db.state.auditLogs = [
-      {
-        id: `aud-${Date.now()}`,
-        actor: db.state.currentAdminName,
-        actorRole: 'Quản trị viên',
-        action: `Cập nhật hạn chế tài khoản: ${restriction}`,
-        target: accountId,
-        detail: String(reason || ''),
-        createdAt: nowIso,
-      },
-      ...db.state.auditLogs,
-    ];
+    acc.restriction = restriction;
+    acc.restrictionReason = restriction === 'Bình thường' ? undefined : why;
+    if (restriction !== 'Bình thường') {
+      acc.violations = [{ id: newId('vio'), date: nowIso, note: why, level: String(restriction) }, ...acc.violations];
+    }
+    const tutor = getTutorForAccount(acc.id);
+    if (tutor) tutor.restriction = restriction;
+    applyReputation(acc.id, Number(reputationDelta) || 0, 0, `QTV điều chỉnh: ${why || restriction}`);
+    notifyAccount(acc.id, {
+      title: `Trạng thái tài khoản: ${restriction}`,
+      actor: admin.name,
+      actionRequired: why || 'Tài khoản đã trở lại bình thường',
+      linkTo: '/cai-dat',
+    });
+    audit(admin.name, 'Quản trị viên', `Cập nhật hạn chế tài khoản: ${restriction}`, acc.id, why);
     db.persistState();
     broadcastWs({ type: 'state:updated' });
     return res.json({ ok: true, state: buildViewerState(req.sessionClaims) });
   });
 
   app.put('/api/admin/config', requireAuth(['admin']), (req: AuthedRequest, res) => {
-    const nextConfig = req.body as SystemConfig;
-    if (!nextConfig || typeof nextConfig.placementFee !== 'number') {
-      return res.status(400).json({ ok: false, error: 'Tham số cấu hình không hợp lệ.' });
+    const incoming = (req.body || {}) as Partial<SystemConfig>;
+    const next: SystemConfig = { ...db.state.config, ...incoming };
+    const errors: string[] = [];
+    if (typeof next.placementFee !== 'number' || next.placementFee < 0) errors.push('Phí tối thiểu không hợp lệ');
+    const rate = Number(next.placementFeeRate ?? 0.3);
+    if (!(rate >= 0.3 && rate <= 0.35)) errors.push('Tỷ lệ phí nhận lớp phải trong khoảng 30–35% (BR01)');
+    const maxApp = Number(next.maxApplicants ?? 5);
+    if (!Number.isInteger(maxApp) || maxApp < 1 || maxApp > 5) errors.push('Số ứng viên tối đa phải từ 1 đến 5 (BR03)');
+    const w = Number(next.rankWeightMatch ?? 0.7);
+    if (!(w >= 0 && w <= 1)) errors.push('Trọng số xếp hạng phải trong khoảng 0–1');
+    for (const key of ['paymentDeadlineHours', 'trialWarningDays', 'maxUploadMb'] as const) {
+      if (!(Number(next[key]) > 0)) errors.push(`${key} phải lớn hơn 0`);
     }
-    db.state.config = nextConfig;
-    db.state.auditLogs = [
-      {
-        id: `aud-${Date.now()}`,
-        actor: db.state.currentAdminName,
-        actorRole: 'Quản trị viên',
-        action: 'Cập nhật cấu hình tham số hệ thống',
-        target: 'SystemConfig',
-        detail: `Phí nhận lớp: ${nextConfig.placementFee} đ · Hạn TT: ${nextConfig.paymentDeadlineHours}h · Mốc dạy thử: ${nextConfig.trialWarningDays} ngày`,
-        createdAt: new Date().toISOString(),
-      },
-      ...db.state.auditLogs,
-    ];
+    for (const key of ['applicationWindowHours', 'offerResponseHours', 'evidenceDeadlineHours'] as const) {
+      const v = next[key];
+      if (v !== undefined && (!Number.isInteger(Number(v)) || Number(v) < 1)) {
+        errors.push(`${key} phải là số nguyên giờ ≥ 1`);
+      }
+    }
+    if (errors.length) return res.status(400).json({ ok: false, error: errors.join('; ') });
+    db.state.config = next;
+    const admin = actorOf(req);
+    audit(
+      admin.name,
+      'Quản trị viên',
+      'Cập nhật cấu hình tham số hệ thống',
+      'SystemConfig',
+      `Tỷ lệ phí ${Math.round(rate * 100)}% (tối thiểu ${next.placementFee} đ) · Tối đa ${maxApp} ứng viên · Hạn TT ${next.paymentDeadlineHours}h · Mốc dạy thử ${next.trialWarningDays} ngày`
+    );
     db.persistState();
     broadcastWs({ type: 'state:updated' });
     return res.json({ ok: true, state: buildViewerState(req.sessionClaims) });
@@ -2027,7 +3363,18 @@ async function startServer() {
   }
 
   server.listen(PORT, '0.0.0.0', () => {
-    console.log(`TikTeach server listening on http://0.0.0.0:${PORT}`);
+    console.log(`TikTeach đang chạy — mở trình duyệt: http://localhost:${PORT}`);
+  });
+}
+
+// Tắt server: ghi nốt dữ liệu/tệp đang chờ rồi mới thoát
+let shuttingDown = false;
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(signal, () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`[server] Nhận ${signal}, đang ghi nốt dữ liệu...`);
+    db.close().finally(() => process.exit(0));
   });
 }
 

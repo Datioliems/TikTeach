@@ -231,7 +231,7 @@ const TikTeachRouter: React.FC = () => {
         node: <ParentMyPostsPage />,
       };
     }
-    // PG-10: Chi tiết bài đăng & chọn tối đa 3 gia sư
+    // PG-10: Chi tiết bài đăng & chọn 1 gia sư
     const parentDetailMatch = currentPath.match(/^\/phu-huynh\/bai-dang\/([^/]+)$/);
     if (parentDetailMatch) {
       return {

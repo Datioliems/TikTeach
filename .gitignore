@@ -6,3 +6,6 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Dữ liệu và tệp tải lên khi chạy local (có băm mật khẩu) — không đưa lên git
+.data/

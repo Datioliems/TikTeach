@@ -6,13 +6,22 @@ import {
   Download,
   Eye,
   FileSpreadsheet,
+  FileText,
   Lock,
   Plus,
   Trash2,
 } from 'lucide-react';
 import { IMAGE_ASSETS } from '../data/seedData';
 import { useTikTeach } from '../store/TikTeachContext';
-import { AccountRestriction, SystemConfig } from '../types/tikteach';
+import {
+  AccountRestriction,
+  ModerationStatus,
+  OcrStatus,
+  RefundMode,
+  SettlementOutcome,
+  SystemConfig,
+  TikTeachState,
+} from '../types/tikteach';
 import { usePerceivedLoading } from '../components/ui/EditorialSkeletons';
 import {
   ConfirmModal,
@@ -31,6 +40,99 @@ import {
 } from '../utils/format';
 
 /* ============================================================================
+ * TIỆN ÍCH DÙNG CHUNG CHO CÁC TRANG QUẢN TRỊ
+ * ========================================================================== */
+const fileUrl = (id: string) => `/api/files/${encodeURIComponent(id)}`;
+
+const InlineError: React.FC<{ message: string }> = ({ message }) =>
+  message ? (
+    <div
+      role="alert"
+      className="rounded-lg border border-[#C22E2E] bg-[#FDECEC] p-3 text-[14px] font-semibold text-[#C22E2E]"
+    >
+      {message}
+    </div>
+  ) : null;
+
+interface FileLinkItem {
+  id: string;
+  label: string;
+}
+
+/** Nhãn minh chứng: tên tệp thật + người tải + dung lượng (server gửi kèm evidenceFiles cho QTV) */
+const buildEvidenceLabeler = (state: TikTeachState) => {
+  const fileById = new Map((state.evidenceFiles || []).map((f) => [f.id, f]));
+  const nameByAccount = new Map(state.accounts.map((a) => [a.id, a.fullName]));
+  return (id: string, fallback: string): string => {
+    const f = fileById.get(id);
+    if (!f) return fallback;
+    const who = nameByAccount.get(f.uploaderAccountId);
+    return `${f.fileName}${who ? ` · ${who}` : ''} · ${formatBytes(f.sizeBytes)}`;
+  };
+};
+
+const FileLinkList: React.FC<{ files: FileLinkItem[]; emptyText: string }> = ({ files, emptyText }) =>
+  files.length === 0 ? (
+    <p className="mt-1 text-[14px] text-[#51605A]">{emptyText}</p>
+  ) : (
+    <ul className="mt-2 flex flex-wrap gap-2">
+      {files.map((f) => (
+        <li key={f.id}>
+          <a
+            href={fileUrl(f.id)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#D8DFDC] bg-[#ECEFED] px-3 py-1.5 text-[14px] font-medium text-[#1B5E4A] underline-offset-4 hover:underline"
+          >
+            <FileText className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{f.label}</span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+
+const TimelineList: React.FC<{ items: { at: string; actor: string; label: string }[] }> = ({ items }) =>
+  items.length === 0 ? (
+    <p className="mt-1 text-[14px] text-[#51605A]">Chưa có mốc xử lý nào.</p>
+  ) : (
+    <ol className="mt-2 space-y-2 border-l-2 border-[#D8DFDC] pl-4 text-[14px]">
+      {items.map((item, idx) => (
+        <li key={`${item.at}-${idx}`}>
+          <p className="font-medium text-[#0F241D]">{item.label}</p>
+          <p className="font-mono-tabular text-[13px] text-[#51605A]">
+            {item.actor} · {formatDateTimeVi(item.at)}
+          </p>
+        </li>
+      ))}
+    </ol>
+  );
+
+const MODERATION_BADGE: Record<ModerationStatus, string> = {
+  'Chờ duyệt': 'border-[#9A3412] bg-[#FDF0EA] text-[#9A3412]',
+  'Yêu cầu sửa': 'border-[#9A3412] bg-[#FDF0EA] text-[#9A3412]',
+  'Đã duyệt': 'border-[#235699] bg-[#EBF2FB] text-[#235699]',
+  'Từ chối': 'border-[#C22E2E] bg-[#FDECEC] text-[#C22E2E]',
+  'Bị chặn': 'border-[#C22E2E] bg-[#FDECEC] text-[#C22E2E]',
+};
+
+/** 2.2.2 HĐ7: chỉ hai trạng thái này được QTV thẩm định */
+const OCR_REVIEWABLE = new Set<OcrStatus>(['Chờ thẩm định', 'Chuyển kiểm duyệt thủ công']);
+
+/** Giá trị mặc định phía máy chủ (server/workflow.ts DEFAULT_CONFIG_EXTRAS) khi cấu hình chưa đặt */
+const CONFIG_DEFAULTS = {
+  placementFeeRate: 0.3,
+  maxApplicants: 5,
+  applicationWindowHours: 72,
+  offerResponseHours: 12,
+  evidenceDeadlineHours: 72,
+  rankWeightMatch: 0.7,
+} as const;
+
+const formatBytes = (bytes: number) =>
+  bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+
+/* ============================================================================
  * PG-24 · TỔNG QUAN QUẢN TRỊ
  * ========================================================================== */
 export const AdminDashboardPage: React.FC = () => {
@@ -39,7 +141,7 @@ export const AdminDashboardPage: React.FC = () => {
 
   const pendingPosts = state.classes.filter((c) => c.moderationStatus === 'Chờ duyệt');
   const urgentPostsCount = pendingPosts.filter((c) => getCountdownInfo(c.approvalDeadline).isUrgent).length;
-  const pendingOcrTutors = state.tutors.filter((t) => t.ocrStatus !== 'Đã xác minh');
+  const pendingOcrTutors = state.tutors.filter((t) => OCR_REVIEWABLE.has(t.ocrStatus));
   const pendingPostTrial = state.classes.filter((c) => c.status === 'Chờ xử lý');
   const openDisputes = state.disputes.filter((d) => d.status !== 'Đã giải quyết');
 
@@ -53,9 +155,9 @@ export const AdminDashboardPage: React.FC = () => {
       cta: 'Mở hàng chờ duyệt bài',
     },
     {
-      title: 'Hồ sơ chờ OCR thủ công',
+      title: 'Hồ sơ gia sư chờ thẩm định',
       count: pendingOcrTutors.length,
-      sub: 'Cần đối chiếu ảnh căn cước & họ tên',
+      sub: 'Chờ thẩm định hoặc kiểm duyệt OCR thủ công',
       urgent: pendingOcrTutors.length > 0,
       to: '/quan-tri/ho-so',
       cta: 'Đối chiếu hồ sơ',
@@ -208,6 +310,24 @@ export const AdminDashboardPage: React.FC = () => {
 /* ============================================================================
  * PG-25 · DUYỆT BÀI ĐĂNG PHỤ HUYNH
  * ========================================================================== */
+type ModerationModalAction = 'Yêu cầu sửa' | 'Từ chối' | 'Chặn vi phạm';
+
+const MODERATION_MODAL_COPY: Record<ModerationModalAction, { title: string; consequence: string }> = {
+  'Yêu cầu sửa': {
+    title: 'Yêu cầu phụ huynh sửa bài đăng',
+    consequence: 'Bài đăng tạm giữ, phụ huynh nhận thông báo kèm lý do để chỉnh sửa và gửi lại (bản sửa mới).',
+  },
+  'Từ chối': {
+    title: 'Từ chối bài đăng',
+    consequence: 'Bài đăng chuyển sang trạng thái Đã hủy và không hiển thị cho gia sư.',
+  },
+  'Chặn vi phạm': {
+    title: 'Chặn bài đăng vi phạm (POL36)',
+    consequence:
+      'Bài đăng bị chặn, tài khoản phụ huynh bị áp dụng mức hạn chế đã chọn, ghi hồ sơ vi phạm, trừ điểm uy tín và lưu vết kiểm toán.',
+  },
+};
+
 export const AdminModeratePostsPage: React.FC = () => {
   const { state, moderateClassPost } = useTikTeach();
   const [filterMode, setFilterMode] = useState<'queue' | 'all'>('queue');
@@ -218,10 +338,10 @@ export const AdminModeratePostsPage: React.FC = () => {
     () => state.classes.find((c) => c.moderationStatus === 'Chờ duyệt')?.id || state.classes[0]?.id || ''
   );
 
-  const [modalAction, setModalAction] = useState<
-    null | 'Yêu cầu sửa' | 'Từ chối' | 'Cảnh báo tài khoản'
-  >(null);
+  const [modalAction, setModalAction] = useState<null | ModerationModalAction>(null);
   const [warnLevel, setWarnLevel] = useState<AccountRestriction>('Cảnh báo');
+  const [pending, setPending] = useState(false);
+  const [actionErr, setActionErr] = useState('');
 
   const rows = useMemo(() => {
     const base = state.classes.filter((c) =>
@@ -237,6 +357,31 @@ export const AdminModeratePostsPage: React.FC = () => {
   }, [state.classes, filterMode, sortKey, sortAsc]);
 
   const activeClass = state.classes.find((c) => c.id === selectedId) || rows[0];
+  const canModerate = activeClass?.moderationStatus === 'Chờ duyệt';
+  const moderationHistory = activeClass?.moderationHistory ? [...activeClass.moderationHistory].reverse() : [];
+
+  const runModeration = async (action: 'Đã duyệt' | ModerationModalAction, reason: string) => {
+    if (!activeClass || pending) return;
+    setPending(true);
+    setActionErr('');
+    const res = await moderateClassPost(
+      activeClass.id,
+      action,
+      reason,
+      action === 'Chặn vi phạm' ? warnLevel : undefined
+    );
+    setPending(false);
+    if (!res.ok) {
+      setActionErr(res.error || 'Không thể cập nhật kiểm duyệt, vui lòng thử lại.');
+      return;
+    }
+    setModalAction(null);
+  };
+
+  const openModal = (action: ModerationModalAction) => {
+    setActionErr('');
+    setModalAction(action);
+  };
 
   const toggleSort = (key: 'deadline' | 'created') => {
     if (sortKey === key) {
@@ -330,7 +475,10 @@ export const AdminModeratePostsPage: React.FC = () => {
                       <td className="px-4 py-3">
                         <button
                           type="button"
-                          onClick={() => setSelectedId(cls.id)}
+                          onClick={() => {
+                            setSelectedId(cls.id);
+                            setActionErr('');
+                          }}
                           className="text-left"
                         >
                           <p className="font-mono-tabular font-bold text-[#0F241D]">{cls.code}</p>
@@ -349,15 +497,20 @@ export const AdminModeratePostsPage: React.FC = () => {
                       <td className="px-4 py-3">
                         <span
                           className={`inline-block rounded-md border px-2.5 py-1 text-[13px] font-semibold ${
-                            cls.moderationStatus === 'Đã duyệt'
-                              ? 'border-[#235699] bg-[#EBF2FB] text-[#235699]'
-                              : cls.moderationStatus === 'Từ chối'
-                              ? 'border-[#C22E2E] bg-[#FDECEC] text-[#C22E2E]'
-                              : 'border-[#9A3412] bg-[#FDF0EA] text-[#9A3412]'
+                            MODERATION_BADGE[cls.moderationStatus]
                           }`}
                         >
                           {cls.moderationStatus}
                         </span>
+                        {cls.autoCheck && !cls.autoCheck.passed && (
+                          <p className="mt-1 inline-flex items-center gap-1 text-[12px] font-semibold text-[#C22E2E]">
+                            <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                            {cls.autoCheck.flags.length} cờ từ khóa
+                          </p>
+                        )}
+                        {(cls.revision || 1) > 1 && (
+                          <p className="text-[12px] text-[#51605A]">Bản sửa #{cls.revision}</p>
+                        )}
                       </td>
                     </tr>
                   );
@@ -420,34 +573,105 @@ export const AdminModeratePostsPage: React.FC = () => {
                   </div>
                 )}
 
+                {/* HĐ7 (2.2.1): kết quả quét từ khóa tự động */}
+                {activeClass.autoCheck ? (
+                  <div
+                    className={`rounded-lg border p-3 text-[14px] ${
+                      activeClass.autoCheck.passed
+                        ? 'border-[#235699] bg-[#EBF2FB] text-[#235699]'
+                        : 'border-[#C22E2E] bg-[#FDECEC] text-[#C22E2E]'
+                    }`}
+                  >
+                    <p className="font-bold">
+                      Kiểm tra tự động (bản sửa #{activeClass.autoCheck.revision}):{' '}
+                      {activeClass.autoCheck.passed
+                        ? 'không phát hiện từ khóa vi phạm'
+                        : `phát hiện ${activeClass.autoCheck.flags.length} từ khóa cần chú ý`}
+                    </p>
+                    {activeClass.autoCheck.flags.length > 0 && (
+                      <ul className="mt-2 flex flex-wrap gap-1.5">
+                        {activeClass.autoCheck.flags.map((flag, idx) => (
+                          <li
+                            key={`${flag.category}-${flag.keyword}-${idx}`}
+                            className="rounded-md border border-[#C22E2E]/50 bg-white px-2 py-0.5 text-[13px] font-semibold"
+                          >
+                            {flag.category}: “{flag.keyword}”
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <p className="mt-1.5 font-mono-tabular text-[12px] opacity-80">
+                      Quét lúc {formatDateTimeVi(activeClass.autoCheck.checkedAt)}
+                    </p>
+                  </div>
+                ) : (
+                  <p className="text-[14px] text-[#51605A]">Chưa có kết quả kiểm tra tự động cho bài này.</p>
+                )}
+
+                {/* Lịch sử kiểm duyệt theo từng bản sửa */}
+                <div>
+                  <h3 className="text-[14px] font-bold text-[#0F241D]">
+                    Lịch sử kiểm duyệt · Bản sửa hiện tại #{activeClass.revision || 1}
+                  </h3>
+                  {moderationHistory.length === 0 ? (
+                    <p className="mt-1 text-[14px] text-[#51605A]">Chưa có lịch sử kiểm duyệt.</p>
+                  ) : (
+                    <ol className="mt-2 max-h-[220px] space-y-2 overflow-y-auto border-l-2 border-[#D8DFDC] pl-4 text-[14px]">
+                      {moderationHistory.map((ev, idx) => (
+                        <li key={`${ev.at}-${idx}`}>
+                          <p className="font-semibold text-[#0F241D]">
+                            {ev.action} <span className="font-normal text-[#51605A]">· bản #{ev.revision}</span>
+                          </p>
+                          {ev.reason && <p className="text-[#51605A]">Lý do: {ev.reason}</p>}
+                          <p className="font-mono-tabular text-[12px] text-[#51605A]">
+                            {ev.actor} · {formatDateTimeVi(ev.at)}
+                          </p>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </div>
+
+                {!canModerate && (
+                  <p className="rounded-lg bg-[#ECEFED] p-3 text-[14px] text-[#51605A]">
+                    Bài đăng đang ở trạng thái “{activeClass.moderationStatus}”. Chỉ bài “Chờ duyệt” mới có thể ra quyết định kiểm duyệt.
+                  </p>
+                )}
+
+                {modalAction === null && <InlineError message={actionErr} />}
+
                 <div className="flex flex-wrap gap-2.5 border-t border-[#D8DFDC] pt-4">
                   <button
                     type="button"
-                    onClick={() => moderateClassPost(activeClass.id, 'Đã duyệt', 'Đạt chuẩn POL01/POL02.')}
-                    className="tt-press min-h-[44px] rounded-lg bg-[#0F241D] px-5 text-[14px] font-semibold text-white hover:bg-[#1B5E4A]"
+                    disabled={!canModerate || pending}
+                    onClick={() => runModeration('Đã duyệt', '')}
+                    className="tt-press min-h-[44px] rounded-lg bg-[#0F241D] px-5 text-[14px] font-semibold text-white hover:bg-[#1B5E4A] disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    Duyệt bài
+                    {pending && modalAction === null ? 'Đang xử lý...' : 'Phê duyệt'}
                   </button>
                   <button
                     type="button"
-                    onClick={() => setModalAction('Yêu cầu sửa')}
-                    className="tt-press min-h-[44px] rounded-lg border border-[#0F241D] px-4 text-[14px] font-semibold text-[#0F241D] hover:bg-[#ECEFED]"
+                    disabled={!canModerate || pending}
+                    onClick={() => openModal('Yêu cầu sửa')}
+                    className="tt-press min-h-[44px] rounded-lg border border-[#0F241D] px-4 text-[14px] font-semibold text-[#0F241D] hover:bg-[#ECEFED] disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     Yêu cầu sửa
                   </button>
                   <button
                     type="button"
-                    onClick={() => setModalAction('Từ chối')}
-                    className="tt-press min-h-[44px] rounded-lg border border-[#C22E2E] px-4 text-[14px] font-semibold text-[#C22E2E] hover:bg-[#FDECEC]"
+                    disabled={!canModerate || pending}
+                    onClick={() => openModal('Từ chối')}
+                    className="tt-press min-h-[44px] rounded-lg border border-[#C22E2E] px-4 text-[14px] font-semibold text-[#C22E2E] hover:bg-[#FDECEC] disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     Từ chối
                   </button>
                   <button
                     type="button"
-                    onClick={() => setModalAction('Cảnh báo tài khoản')}
-                    className="tt-press min-h-[44px] rounded-lg border border-[#9A3412] px-4 text-[14px] font-semibold text-[#9A3412] hover:bg-[#FDF0EA]"
+                    disabled={!canModerate || pending}
+                    onClick={() => openModal('Chặn vi phạm')}
+                    className="tt-press min-h-[44px] rounded-lg border border-[#9A3412] px-4 text-[14px] font-semibold text-[#9A3412] hover:bg-[#FDF0EA] disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    Cảnh báo / Chặn tài khoản
+                    Chặn vi phạm
                   </button>
                 </div>
               </div>
@@ -460,53 +684,43 @@ export const AdminModeratePostsPage: React.FC = () => {
 
       <ConfirmModal
         open={modalAction !== null}
-        title={
-          modalAction === 'Yêu cầu sửa'
-            ? 'Yêu cầu phụ huynh sửa bài đăng'
-            : modalAction === 'Từ chối'
-            ? 'Từ chối bài đăng'
-            : 'Cảnh báo hoặc hạn chế tài khoản (POL36)'
-        }
-        consequence={
-          modalAction === 'Yêu cầu sửa'
-            ? 'Bài đăng sẽ tạm giữ và phụ huynh nhận thông báo yêu cầu chỉnh sửa theo lý do bạn nhập.'
-            : modalAction === 'Từ chối'
-            ? 'Bài đăng sẽ chuyển sang trạng thái Đã hủy và không hiển thị cho gia sư.'
-            : 'Bài đăng bị hủy và tài khoản phụ huynh sẽ bị áp dụng mức hạn chế đã chọn kèm lưu vết kiểm toán.'
-        }
-        confirmLabel="Xác nhận thực hiện"
+        title={modalAction ? MODERATION_MODAL_COPY[modalAction].title : ''}
+        consequence={modalAction ? MODERATION_MODAL_COPY[modalAction].consequence : ''}
+        confirmLabel={pending ? 'Đang xử lý...' : 'Xác nhận thực hiện'}
         danger={modalAction !== 'Yêu cầu sửa'}
+        disableConfirm={pending}
         requireReason
-        reasonLabel="Lý do gửi tới phụ huynh"
-        onCancel={() => setModalAction(null)}
-        onConfirm={(reasonText) => {
-          if (!activeClass || !modalAction) return;
-          moderateClassPost(
-            activeClass.id,
-            modalAction,
-            reasonText,
-            modalAction === 'Cảnh báo tài khoản' ? warnLevel : undefined
-          );
+        reasonLabel="Lý do gửi tới phụ huynh (bắt buộc)"
+        onCancel={() => {
+          if (pending) return;
           setModalAction(null);
+          setActionErr('');
+        }}
+        onConfirm={(reasonText) => {
+          if (!modalAction) return;
+          void runModeration(modalAction, reasonText);
         }}
       >
-        {modalAction === 'Cảnh báo tài khoản' && (
-          <div>
-            <label htmlFor="mod-warn-level" className="block text-[14px] font-semibold text-[#0F241D]">
-              Mức áp dụng theo POL36
-            </label>
-            <select
-              id="mod-warn-level"
-              value={warnLevel}
-              onChange={(e) => setWarnLevel(e.target.value as AccountRestriction)}
-              className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#D8DFDC] px-3 text-[15px]"
-            >
-              <option value="Cảnh báo">Cảnh báo lần đầu</option>
-              <option value="Tạm hạn chế">Tạm hạn chế đăng bài / giao dịch</option>
-              <option value="Chặn">Chặn tài khoản</option>
-            </select>
-          </div>
-        )}
+        <div className="space-y-3">
+          <InlineError message={actionErr} />
+          {modalAction === 'Chặn vi phạm' && (
+            <div>
+              <label htmlFor="mod-warn-level" className="block text-[14px] font-semibold text-[#0F241D]">
+                Mức hạn chế tài khoản phụ huynh (POL36)
+              </label>
+              <select
+                id="mod-warn-level"
+                value={warnLevel}
+                onChange={(e) => setWarnLevel(e.target.value as AccountRestriction)}
+                className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#D8DFDC] px-3 text-[15px]"
+              >
+                <option value="Cảnh báo">Cảnh báo</option>
+                <option value="Tạm hạn chế">Tạm hạn chế</option>
+                <option value="Chặn">Chặn</option>
+              </select>
+            </div>
+          )}
+        </div>
       </ConfirmModal>
     </div>
   );
@@ -518,20 +732,52 @@ export const AdminModeratePostsPage: React.FC = () => {
 export const AdminOcrReviewPage: React.FC = () => {
   const { state, reviewOcrProfile, recordAdminIdImageView } = useTikTeach();
   const isOcrLoading = usePerceivedLoading([], 180);
+  const [listMode, setListMode] = useState<'queue' | 'all'>('queue');
   const [selectedTutorId, setSelectedTutorId] = useState<string>(
-    () => state.tutors.find((t) => t.ocrStatus !== 'Đã xác minh')?.id || state.tutors[0]?.id || ''
+    () => state.tutors.find((t) => OCR_REVIEWABLE.has(t.ocrStatus))?.id || state.tutors[0]?.id || ''
   );
-  const [revealedTutorIds, setRevealedTutorIds] = useState<Record<string, boolean>>({});
+  /** tutorId → thời điểm mở ảnh (ISO) */
+  const [revealedAt, setRevealedAt] = useState<Record<string, string>>({});
   const [modalMode, setModalMode] = useState<null | 'Cần bổ sung' | 'Từ chối'>(null);
+  const [pending, setPending] = useState(false);
+  const [actionErr, setActionErr] = useState('');
 
-  const pendingTutors = state.tutors.filter((t) => t.ocrStatus !== 'Đã xác minh');
-  const activeTutor = state.tutors.find((t) => t.id === selectedTutorId) || state.tutors[0];
-  const isImageRevealed = activeTutor ? Boolean(revealedTutorIds[activeTutor.id]) : false;
+  const pendingTutors = state.tutors.filter((t) => OCR_REVIEWABLE.has(t.ocrStatus));
+  const listedTutors = listMode === 'queue' ? pendingTutors : state.tutors;
+  const activeTutor = state.tutors.find((t) => t.id === selectedTutorId) || listedTutors[0];
+  const activeRevealedAt = activeTutor ? revealedAt[activeTutor.id] : undefined;
+  const isImageRevealed = Boolean(activeRevealedAt);
+  const canReview = activeTutor ? OCR_REVIEWABLE.has(activeTutor.ocrStatus) : false;
+  const missingFields = activeTutor?.profileMissingFields || [];
+  const tutorDocuments = activeTutor?.documents || [];
+  const verificationHistory = activeTutor?.verificationHistory
+    ? [...activeTutor.verificationHistory].reverse()
+    : [];
 
   const handleRevealIdImage = () => {
     if (!activeTutor) return;
     recordAdminIdImageView(activeTutor.id);
-    setRevealedTutorIds((prev) => ({ ...prev, [activeTutor.id]: true }));
+    const tutorId = activeTutor.id;
+    const at = new Date().toISOString();
+    setRevealedAt((prev) => ({ ...prev, [tutorId]: at }));
+  };
+
+  const runReview = async (action: 'Đã xác minh' | 'Cần bổ sung' | 'Từ chối', note: string) => {
+    if (!activeTutor || pending) return;
+    setPending(true);
+    setActionErr('');
+    const res = await reviewOcrProfile(activeTutor.id, action, note);
+    setPending(false);
+    if (!res.ok) {
+      setActionErr(res.error || 'Không thể lưu kết quả thẩm định, vui lòng thử lại.');
+      return;
+    }
+    setModalMode(null);
+  };
+
+  const openReviewModal = (mode: 'Cần bổ sung' | 'Từ chối') => {
+    setActionErr('');
+    setModalMode(mode);
   };
 
   return (
@@ -555,37 +801,70 @@ export const AdminOcrReviewPage: React.FC = () => {
           <div className="space-y-3 lg:col-span-4">
             <div className="rounded-xl border border-[#D8DFDC] bg-white p-4 shadow-[var(--shadow-surface)]">
               <h2 className="text-[16px] font-bold text-[#0F241D]">
-                Danh sách hồ sơ ({pendingTutors.length} chờ xử lý / {state.tutors.length} tổng)
+                Hồ sơ ({pendingTutors.length} chờ thẩm định / {state.tutors.length} tổng)
               </h2>
-              <div className="mt-3 divide-y divide-[#D8DFDC]">
-                {state.tutors.map((tutor) => {
-                  const selected = activeTutor?.id === tutor.id;
-                  return (
-                    <button
-                      key={tutor.id}
-                      type="button"
-                      onClick={() => setSelectedTutorId(tutor.id)}
-                      className={`flex w-full items-start justify-between gap-3 rounded-lg px-3 py-3 text-left ${
-                        selected ? 'bg-[#E8F2EE]/60' : 'hover:bg-[#ECEFED]'
-                      }`}
-                    >
-                      <div>
-                        <p className="font-semibold text-[#0F241D]">{tutor.fullName}</p>
-                        <p className="text-[14px] text-[#51605A]">{tutor.university}</p>
-                      </div>
-                      <span
-                        className={`shrink-0 rounded-md border px-2 py-0.5 text-[12px] font-semibold ${
-                          tutor.ocrStatus === 'Đã xác minh'
-                            ? 'border-[#235699] bg-[#EBF2FB] text-[#235699]'
-                            : 'border-[#9A3412] bg-[#FDF0EA] text-[#9A3412]'
+              <div className="mt-3 flex gap-2">
+                {(
+                  [
+                    ['queue', 'Chờ thẩm định'],
+                    ['all', 'Tất cả hồ sơ'],
+                  ] as const
+                ).map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => setListMode(mode)}
+                    className={`tt-press min-h-[40px] flex-1 rounded-lg px-3 text-[13px] font-semibold ${
+                      listMode === mode
+                        ? 'bg-[#0F241D] text-white'
+                        : 'border border-[#D8DFDC] bg-white text-[#0F241D] hover:bg-[#ECEFED]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {listedTutors.length === 0 ? (
+                <p className="mt-3 text-[14px] text-[#51605A]">Không có hồ sơ nào đang chờ thẩm định.</p>
+              ) : (
+                <div className="mt-3 divide-y divide-[#D8DFDC]">
+                  {listedTutors.map((tutor) => {
+                    const selected = activeTutor?.id === tutor.id;
+                    return (
+                      <button
+                        key={tutor.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedTutorId(tutor.id);
+                          setActionErr('');
+                        }}
+                        className={`flex w-full items-start justify-between gap-3 rounded-lg px-3 py-3 text-left ${
+                          selected ? 'bg-[#E8F2EE]/60' : 'hover:bg-[#ECEFED]'
                         }`}
                       >
-                        {tutor.ocrStatus}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+                        <div>
+                          <p className="font-semibold text-[#0F241D]">{tutor.fullName}</p>
+                          <p className="text-[14px] text-[#51605A]">{tutor.university}</p>
+                          {tutor.submissionNo ? (
+                            <p className="text-[12px] text-[#51605A]">Lần nộp #{tutor.submissionNo}</p>
+                          ) : null}
+                        </div>
+                        <span
+                          className={`shrink-0 rounded-md border px-2 py-0.5 text-[12px] font-semibold ${
+                            tutor.ocrStatus === 'Đã xác minh'
+                              ? 'border-[#235699] bg-[#EBF2FB] text-[#235699]'
+                              : tutor.ocrStatus === 'Từ chối'
+                              ? 'border-[#C22E2E] bg-[#FDECEC] text-[#C22E2E]'
+                              : 'border-[#9A3412] bg-[#FDF0EA] text-[#9A3412]'
+                          }`}
+                        >
+                          {tutor.ocrStatus}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
 
@@ -599,6 +878,9 @@ export const AdminOcrReviewPage: React.FC = () => {
                     <p className="mt-1 text-[15px] text-[#51605A]">
                       {activeTutor.university} · {activeTutor.major} ({activeTutor.studyYear}) · CCCD: {activeTutor.maskedCccd}
                     </p>
+                    {activeTutor.submissionNo ? (
+                      <p className="mt-0.5 text-[14px] text-[#51605A]">Hồ sơ nộp lần #{activeTutor.submissionNo}</p>
+                    ) : null}
                   </div>
                   <span className="rounded-md border border-[#D8DFDC] bg-[#ECEFED] px-3 py-1 text-[14px] font-semibold text-[#0F241D]">
                     {activeTutor.ocrStatus}
@@ -677,7 +959,7 @@ export const AdminOcrReviewPage: React.FC = () => {
                           )}
                         </div>
                         <p className="mt-4 text-[14px] font-medium text-[#235699]">
-                          Đã ghi nhận lượt xem vào nhật ký hệ thống lúc {formatDateTimeVi(new Date().toISOString())}.
+                          Đã ghi nhận lượt xem vào nhật ký hệ thống lúc {formatDateTimeVi(activeRevealedAt || '')}.
                         </p>
                       </div>
                     </div>
@@ -723,33 +1005,114 @@ export const AdminOcrReviewPage: React.FC = () => {
                   </table>
                 </div>
 
+                {/* HĐ3: các mục còn thiếu khi kiểm tra tự động */}
+                {missingFields.length > 0 && (
+                  <div className="rounded-lg border border-[#9A3412]/40 bg-[#FDF0EA] p-4 text-[14px] text-[#9A3412]">
+                    <p className="font-bold">Hồ sơ còn thiếu {missingFields.length} mục:</p>
+                    <ul className="mt-1 list-disc pl-5">
+                      {missingFields.map((f) => (
+                        <li key={f}>{f}</li>
+                      ))}
+                    </ul>
+                    <p className="mt-1.5">Không thể xác minh khi hồ sơ còn thiếu — hãy chọn “Cần bổ sung”.</p>
+                  </div>
+                )}
+
+                {/* HĐ2: bằng cấp, chứng chỉ, thẻ sinh viên... */}
+                <div>
+                  <h3 className="text-[16px] font-bold text-[#0F241D]">Tài liệu chứng minh ({tutorDocuments.length})</h3>
+                  {tutorDocuments.length === 0 ? (
+                    <p className="mt-1 text-[14px] text-[#51605A]">Gia sư chưa tải lên tài liệu nào.</p>
+                  ) : (
+                    <ul className="mt-2 divide-y divide-[#D8DFDC] rounded-lg border border-[#D8DFDC]">
+                      {tutorDocuments.map((doc) => (
+                        <li key={doc.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-[14px]">
+                          <div>
+                            <p className="font-semibold text-[#0F241D]">
+                              {doc.docType} · {doc.title}
+                            </p>
+                            <p className="font-mono-tabular text-[13px] text-[#51605A]">
+                              {doc.fileName} · {formatBytes(doc.sizeBytes)} · {formatDateTimeVi(doc.uploadedAt)}
+                            </p>
+                          </div>
+                          <a
+                            href={fileUrl(doc.id)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#0F241D] px-3 text-[14px] font-semibold text-[#0F241D] hover:bg-[#ECEFED]"
+                          >
+                            <FileText className="h-4 w-4" aria-hidden="true" />
+                            Mở tài liệu
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                {/* Lịch sử xác minh qua các lần nộp */}
+                <div>
+                  <h3 className="text-[16px] font-bold text-[#0F241D]">Lịch sử xác minh</h3>
+                  {verificationHistory.length === 0 ? (
+                    <p className="mt-1 text-[14px] text-[#51605A]">Chưa có lịch sử xác minh.</p>
+                  ) : (
+                    <ol className="mt-2 max-h-[260px] space-y-2 overflow-y-auto border-l-2 border-[#D8DFDC] pl-4 text-[14px]">
+                      {verificationHistory.map((ev, idx) => (
+                        <li key={`${ev.at}-${idx}`}>
+                          <p className="font-semibold text-[#0F241D]">
+                            {ev.step}: {ev.result}{' '}
+                            <span className="font-normal text-[#51605A]">· lần nộp #{ev.submissionNo}</span>
+                          </p>
+                          {ev.note && <p className="text-[#51605A]">{ev.note}</p>}
+                          <p className="font-mono-tabular text-[12px] text-[#51605A]">
+                            {ev.actor} · {formatDateTimeVi(ev.at)}
+                          </p>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </div>
+
+                {activeTutor.rejectionReason && (
+                  <div className="rounded-lg border border-[#C22E2E]/40 bg-[#FDECEC] p-3 text-[14px] text-[#C22E2E]">
+                    <strong>Lý do từ chối gần nhất:</strong> {activeTutor.rejectionReason}
+                  </div>
+                )}
+
+                {!canReview && (
+                  <p className="rounded-lg bg-[#ECEFED] p-3 text-[14px] text-[#51605A]">
+                    Hồ sơ đang ở trạng thái “{activeTutor.ocrStatus}”. Chỉ hồ sơ “Chờ thẩm định” hoặc “Chuyển kiểm duyệt thủ công” mới có thể ra quyết định.
+                  </p>
+                )}
+
+                {modalMode === null && <InlineError message={actionErr} />}
+
                 <div className="flex flex-wrap gap-3 pt-2">
                   <button
                     type="button"
+                    disabled={!canReview || pending}
                     onClick={() =>
-                      reviewOcrProfile(
-                        activeTutor.id,
-                        'Đã xác minh',
-                        'Quản trị viên đã đối chiếu thủ công khớp với ảnh căn cước.'
-                      )
+                      runReview('Đã xác minh', 'Quản trị viên đã thẩm định hồ sơ và đối chiếu khớp với ảnh căn cước.')
                     }
-                    className="tt-press min-h-[44px] rounded-lg bg-[#0F241D] px-6 text-[14px] font-semibold text-white hover:bg-[#1B5E4A]"
+                    className="tt-press min-h-[44px] rounded-lg bg-[#0F241D] px-6 text-[14px] font-semibold text-white hover:bg-[#1B5E4A] disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    Duyệt xác minh
+                    {pending && modalMode === null ? 'Đang xử lý...' : 'Đã xác minh'}
                   </button>
                   <button
                     type="button"
-                    onClick={() => setModalMode('Cần bổ sung')}
-                    className="tt-press min-h-[44px] rounded-lg border border-[#0F241D] px-5 text-[14px] font-semibold text-[#0F241D] hover:bg-[#ECEFED]"
+                    disabled={!canReview || pending}
+                    onClick={() => openReviewModal('Cần bổ sung')}
+                    className="tt-press min-h-[44px] rounded-lg border border-[#0F241D] px-5 text-[14px] font-semibold text-[#0F241D] hover:bg-[#ECEFED] disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    Yêu cầu bổ sung ảnh
+                    Cần bổ sung
                   </button>
                   <button
                     type="button"
-                    onClick={() => setModalMode('Từ chối')}
-                    className="tt-press min-h-[44px] rounded-lg border border-[#C22E2E] px-5 text-[14px] font-semibold text-[#C22E2E] hover:bg-[#FDECEC]"
+                    disabled={!canReview || pending}
+                    onClick={() => openReviewModal('Từ chối')}
+                    className="tt-press min-h-[44px] rounded-lg border border-[#C22E2E] px-5 text-[14px] font-semibold text-[#C22E2E] hover:bg-[#FDECEC] disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    Từ chối hồ sơ
+                    Từ chối
                   </button>
                 </div>
               </div>
@@ -760,19 +1123,25 @@ export const AdminOcrReviewPage: React.FC = () => {
 
       <ConfirmModal
         open={modalMode !== null}
-        title={modalMode === 'Cần bổ sung' ? 'Yêu cầu bổ sung ảnh căn cước' : 'Từ chối xác minh hồ sơ'}
-        consequence="Gia sư sẽ nhận thông báo kèm hướng dẫn cụ thể để thực hiện lại quy trình xác minh."
-        confirmLabel="Xác nhận gửi"
+        title={modalMode === 'Cần bổ sung' ? 'Yêu cầu gia sư bổ sung hồ sơ' : 'Từ chối xác minh hồ sơ'}
+        consequence="Gia sư sẽ nhận thông báo kèm lý do cụ thể để chỉnh sửa hồ sơ và nộp lại."
+        confirmLabel={pending ? 'Đang gửi...' : 'Xác nhận gửi'}
         danger={modalMode === 'Từ chối'}
+        disableConfirm={pending}
         requireReason
-        reasonLabel="Lý do / hướng dẫn chi tiết"
-        onCancel={() => setModalMode(null)}
-        onConfirm={(note) => {
-          if (!activeTutor || !modalMode) return;
-          reviewOcrProfile(activeTutor.id, modalMode, note);
+        reasonLabel="Lý do / hướng dẫn chi tiết (bắt buộc)"
+        onCancel={() => {
+          if (pending) return;
           setModalMode(null);
+          setActionErr('');
         }}
-      />
+        onConfirm={(note) => {
+          if (!modalMode) return;
+          void runReview(modalMode, note);
+        }}
+      >
+        {actionErr ? <InlineError message={actionErr} /> : null}
+      </ConfirmModal>
     </div>
   );
 };
@@ -780,6 +1149,17 @@ export const AdminOcrReviewPage: React.FC = () => {
 /* ============================================================================
  * PG-27 · XỬ LÝ LỚP SAU DẠY THỬ
  * ========================================================================== */
+const SETTLEMENT_OUTCOMES: readonly SettlementOutcome[] = [
+  'Hoàn tiền',
+  'Không hoàn tiền',
+  'Hủy lớp',
+  'Mở lại lớp',
+  'Kết thúc sau dạy thử',
+  'Tiếp tục dạy chính thức',
+];
+
+const REFUND_MODES: readonly RefundMode[] = ['Hoàn 100%', 'Hoàn một phần', 'Giữ phí', 'Không áp dụng'];
+
 export const AdminPostTrialSettlePage: React.FC = () => {
   const { state, settlePostTrialClass } = useTikTeach();
   const isSettleLoading = usePerceivedLoading([], 180);
@@ -789,19 +1169,106 @@ export const AdminPostTrialSettlePage: React.FC = () => {
   const [selectedId, setSelectedId] = useState<string>(
     () => candidates.find((c) => c.status === 'Chờ xử lý')?.id || candidates[0]?.id || ''
   );
-  const [outcome, setOutcome] = useState<'Hoàn tiền' | 'Không hoàn tiền' | 'Hủy lớp' | 'Mở lại lớp'>('Hoàn tiền');
+  const [outcome, setOutcome] = useState<SettlementOutcome>('Hoàn tiền');
+  const [refundMode, setRefundMode] = useState<RefundMode>('Hoàn 100%');
+  const [refundAmount, setRefundAmount] = useState('');
+  const [atFault, setAtFault] = useState<'parent' | 'tutor' | 'none'>('none');
+  const [penaltyLevel, setPenaltyLevel] = useState<AccountRestriction | ''>('');
+  const [authenticity, setAuthenticity] = useState('');
   const [note, setNote] = useState('');
   const [over14Exception, setOver14Exception] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [formErr, setFormErr] = useState('');
+  const [pending, setPending] = useState(false);
+  const [actionErr, setActionErr] = useState('');
 
   const activeClass = candidates.find((c) => c.id === selectedId) || candidates[0];
-  const schedule = activeClass
-    ? state.trialSchedules.find((s) => s.classId === activeClass.id)
+  const classSchedules = activeClass ? state.trialSchedules.filter((s) => s.classId === activeClass.id) : [];
+  const schedule = classSchedules.find((s) => !s.superseded) || classSchedules[0];
+  const classTxs = activeClass ? state.transactions.filter((t) => t.classId === activeClass.id) : [];
+  const tx = classTxs.find((t) => t.status === 'Thành công' || t.status === 'Đang hoàn tiền') || classTxs[0];
+  const caseDispute = activeClass
+    ? state.disputes.find((d) => d.id === activeClass.caseId) ||
+      state.disputes.find((d) => d.classId === activeClass.id && d.caseType === 'Sau dạy thử')
     : undefined;
-  const tx = activeClass
-    ? state.transactions.find((t) => t.classId === activeClass.id)
-    : undefined;
+
+  // HĐ20–HĐ21: gộp minh chứng của hai bên và hồ sơ xử lý, loại trùng theo id tệp
+  const evidenceFiles: FileLinkItem[] = [];
+  if (activeClass) {
+    const seen = new Set<string>();
+    const labelOf = buildEvidenceLabeler(state);
+    const pushFiles = (ids: string[] | undefined, prefix: string) => {
+      (ids || []).forEach((id) => {
+        if (seen.has(id)) return;
+        seen.add(id);
+        evidenceFiles.push({ id, label: `${prefix}: ${labelOf(id, `tệp ${evidenceFiles.length + 1}`)}` });
+      });
+    };
+    pushFiles(activeClass.parentConfirmation.evidenceFileIds, 'Phụ huynh');
+    pushFiles(activeClass.tutorConfirmation.evidenceFileIds, 'Gia sư');
+    pushFiles(caseDispute?.evidenceFileIds, 'Hồ sơ xử lý');
+  }
+
+  /** Máy chủ ép hình thức hoàn theo hướng xử lý Hoàn tiền / Không hoàn tiền */
+  const effectiveRefundMode: RefundMode =
+    outcome === 'Hoàn tiền' ? 'Hoàn 100%' : outcome === 'Không hoàn tiền' ? 'Giữ phí' : refundMode;
+  const refundModeLocked = outcome === 'Hoàn tiền' || outcome === 'Không hoàn tiền';
+  const isRefunding = effectiveRefundMode === 'Hoàn 100%' || effectiveRefundMode === 'Hoàn một phần';
+  const canSettle = activeClass?.status === 'Chờ xử lý';
+
+  const resetSettleForm = () => {
+    setOutcome('Hoàn tiền');
+    setRefundMode('Hoàn 100%');
+    setRefundAmount('');
+    setAtFault('none');
+    setPenaltyLevel('');
+    setAuthenticity('');
+    setNote('');
+    setOver14Exception(false);
+    setFormErr('');
+    setActionErr('');
+  };
+
+  const handleOutcomeChange = (next: SettlementOutcome) => {
+    setOutcome(next);
+    if (next === 'Tiếp tục dạy chính thức') setRefundMode('Không áp dụng');
+    else if (refundMode === 'Không áp dụng') setRefundMode('Hoàn 100%');
+  };
+
+  const validateSettlement = (): string => {
+    if (note.trim().length < 5) return 'Vui lòng nhập biên bản / ghi chú căn cứ quyết định tối thiểu 5 ký tự.';
+    if (effectiveRefundMode === 'Hoàn một phần') {
+      const amount = Number(refundAmount);
+      if (!tx) return 'Lớp không có giao dịch hợp lệ để hoàn một phần.';
+      if (!Number.isFinite(amount) || amount <= 0 || amount >= tx.amount) {
+        return `Số tiền hoàn một phần phải lớn hơn 0 và nhỏ hơn ${formatVnd(tx.amount)}.`;
+      }
+    }
+    if (schedule?.isOver14Days && isRefunding && !over14Exception) {
+      return 'Cần tích xác nhận ngoại lệ quá 14 ngày theo POL25 trước khi hoàn tiền.';
+    }
+    return '';
+  };
+
+  const submitSettlement = async () => {
+    if (!activeClass || pending) return;
+    setPending(true);
+    setActionErr('');
+    const res = await settlePostTrialClass(activeClass.id, outcome, note.trim(), over14Exception, {
+      refundMode: effectiveRefundMode,
+      refundAmount: effectiveRefundMode === 'Hoàn một phần' ? Math.round(Number(refundAmount)) : undefined,
+      atFault,
+      penaltyLevel: atFault !== 'none' && penaltyLevel ? penaltyLevel : undefined,
+      authenticity: authenticity.trim() || undefined,
+    });
+    setPending(false);
+    if (!res.ok) {
+      setActionErr(res.error || 'Không thể lưu quyết định, vui lòng thử lại.');
+      return;
+    }
+    resetSettleForm();
+    setConfirmOpen(false);
+  };
 
   return (
     <div className="space-y-6">
@@ -828,7 +1295,11 @@ export const AdminPostTrialSettlePage: React.FC = () => {
                   <button
                     key={cls.id}
                     type="button"
-                    onClick={() => setSelectedId(cls.id)}
+                    onClick={() => {
+                      setSelectedId(cls.id);
+                      setFormErr('');
+                      setActionErr('');
+                    }}
                     className={`w-full rounded-lg px-3 py-3 text-left ${
                       activeClass?.id === cls.id ? 'bg-[#E8F2EE]/60' : 'hover:bg-[#ECEFED]'
                     }`}
@@ -904,6 +1375,11 @@ export const AdminPostTrialSettlePage: React.FC = () => {
                         {activeClass.tutorConfirmation.evidenceNote && (
                           <p>Ghi chú: {activeClass.tutorConfirmation.evidenceNote}</p>
                         )}
+                        {activeClass.tutorConfirmation.evidenceFileName && (
+                          <p className="font-mono-tabular text-[#1B5E4A]">
+                            Minh chứng: {activeClass.tutorConfirmation.evidenceFileName}
+                          </p>
+                        )}
                       </div>
                     ) : (
                       <p className="mt-2 text-[14px] text-[#51605A]">Chưa gửi xác nhận.</p>
@@ -917,44 +1393,82 @@ export const AdminPostTrialSettlePage: React.FC = () => {
                   </div>
                 )}
 
-                {activeClass.settlementDecision ? (
+                {/* HĐ16–HĐ22: hồ sơ xử lý, minh chứng và tiến trình */}
+                <div className="space-y-4 rounded-lg border border-[#D8DFDC] p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <h3 className="text-[15px] font-bold text-[#0F241D]">Hồ sơ xử lý &amp; minh chứng</h3>
+                    {caseDispute && (
+                      <span className="rounded-md border border-[#D8DFDC] bg-[#ECEFED] px-2 py-0.5 text-[12px] font-semibold text-[#0F241D]">
+                        {caseDispute.caseType || 'Khác'} · {caseDispute.status}
+                      </span>
+                    )}
+                  </div>
+                  {caseDispute?.reasonCategory && (
+                    <p className="text-[14px] text-[#51605A]">
+                      Nhóm lý do: <strong className="text-[#0F241D]">{caseDispute.reasonCategory}</strong>
+                    </p>
+                  )}
+                  {caseDispute?.requiresEvidence && caseDispute.evidenceDeadline && (
+                    <p className="text-[14px] text-[#9A3412]">
+                      Đang chờ minh chứng · <DeadlineText deadlineIso={caseDispute.evidenceDeadline} prefix="Hạn: " />
+                    </p>
+                  )}
+                  <div>
+                    <p className="text-[14px] font-semibold text-[#0F241D]">Tệp minh chứng ({evidenceFiles.length})</p>
+                    <FileLinkList files={evidenceFiles} emptyText="Chưa có tệp minh chứng nào được tải lên." />
+                  </div>
+                  <div>
+                    <p className="text-[14px] font-semibold text-[#0F241D]">Tiến trình hồ sơ</p>
+                    <TimelineList items={caseDispute?.timeline || []} />
+                  </div>
+                </div>
+
+                {activeClass.settlementDecision && (
                   <div className="rounded-lg border border-[#235699] bg-[#EBF2FB] p-4 text-[15px] text-[#235699]">
                     <p className="font-bold">
-                      Đã quyết định: {activeClass.settlementDecision.outcome}
+                      {canSettle ? 'Quyết định trước đó' : 'Đã quyết định'}: {activeClass.settlementDecision.outcome}
+                      {activeClass.settlementDecision.refundMode && ` · ${activeClass.settlementDecision.refundMode}`}
+                      {activeClass.settlementDecision.refundAmount
+                        ? ` (${formatVnd(activeClass.settlementDecision.refundAmount)})`
+                        : ''}
                     </p>
                     <p className="mt-1">Ghi chú: {activeClass.settlementDecision.note}</p>
+                    {activeClass.settlementDecision.atFault && activeClass.settlementDecision.atFault !== 'none' && (
+                      <p className="mt-1 text-[14px]">
+                        Bên có lỗi: {activeClass.settlementDecision.atFault === 'parent' ? 'Phụ huynh' : 'Gia sư'}
+                        {activeClass.settlementDecision.penaltyLevel
+                          ? ` · Mức xử lý: ${activeClass.settlementDecision.penaltyLevel}`
+                          : ' · Ghi nhận vi phạm (không đổi trạng thái tài khoản)'}
+                      </p>
+                    )}
+                    {activeClass.settlementDecision.authenticity && (
+                      <p className="mt-1 text-[14px]">Đánh giá minh chứng: {activeClass.settlementDecision.authenticity}</p>
+                    )}
                     <p className="mt-1 text-[14px]">
                       Người quyết định: {activeClass.settlementDecision.decidedBy} ·{' '}
                       {formatDateTimeVi(activeClass.settlementDecision.decidedAt)}
                     </p>
                   </div>
-                ) : (
+                )}
+
+                {canSettle && (
                   <form
                     onSubmit={(e) => {
                       e.preventDefault();
-                      setFormErr('');
-                      if (note.trim().length < 5) {
-                        setFormErr('Vui lòng nhập ghi chú căn cứ quyết định tối thiểu 5 ký tự.');
-                        return;
-                      }
-                      if (schedule?.isOver14Days && outcome === 'Hoàn tiền' && !over14Exception) {
-                        setFormErr('Cần tích xác nhận ngoại lệ quá 14 ngày theo POL25 trước khi hoàn tiền.');
-                        return;
-                      }
+                      const msg = validateSettlement();
+                      setFormErr(msg);
+                      if (msg) return;
+                      setActionErr('');
                       setConfirmOpen(true);
                     }}
                     className="space-y-4 border-t border-[#D8DFDC] pt-4"
                   >
                     <h3 className="text-[18px] font-bold text-[#0F241D]">Ra quyết định xử lý</h3>
 
-                    {formErr && (
-                      <div role="alert" className="rounded-lg border border-[#C22E2E] bg-[#FDECEC] p-3 text-[14px] font-semibold text-[#C22E2E]">
-                        {formErr}
-                      </div>
-                    )}
+                    <InlineError message={formErr || (confirmOpen ? '' : actionErr)} />
 
                     <div className="grid gap-3 sm:grid-cols-2">
-                      {(['Hoàn tiền', 'Không hoàn tiền', 'Hủy lớp', 'Mở lại lớp'] as const).map((opt) => (
+                      {SETTLEMENT_OUTCOMES.map((opt) => (
                         <label
                           key={opt}
                           className={`tt-press flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border px-4 py-2 text-[15px] font-semibold ${
@@ -967,14 +1481,109 @@ export const AdminPostTrialSettlePage: React.FC = () => {
                             type="radio"
                             name="settle-outcome"
                             checked={outcome === opt}
-                            onChange={() => setOutcome(opt)}
+                            onChange={() => handleOutcomeChange(opt)}
                           />
                           <span>{opt}</span>
                         </label>
                       ))}
                     </div>
 
-                    {schedule?.isOver14Days && outcome === 'Hoàn tiền' && (
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <label htmlFor="settle-refund-mode" className="block text-[14px] font-semibold text-[#0F241D]">
+                          Xử lý phí nhận lớp
+                        </label>
+                        <select
+                          id="settle-refund-mode"
+                          value={effectiveRefundMode}
+                          disabled={refundModeLocked}
+                          onChange={(e) => setRefundMode(e.target.value as RefundMode)}
+                          className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#D8DFDC] bg-white px-3 text-[15px] disabled:bg-[#ECEFED]"
+                        >
+                          {REFUND_MODES.map((m) => (
+                            <option key={m} value={m}>
+                              {m}
+                            </option>
+                          ))}
+                        </select>
+                        {refundModeLocked && (
+                          <p className="mt-1 text-[13px] text-[#51605A]">
+                            Hướng “{outcome}” luôn áp dụng “{effectiveRefundMode}”.
+                          </p>
+                        )}
+                      </div>
+                      {effectiveRefundMode === 'Hoàn một phần' && (
+                        <div>
+                          <label htmlFor="settle-refund-amount" className="block text-[14px] font-semibold text-[#0F241D]">
+                            Số tiền hoàn (VNĐ)
+                          </label>
+                          <input
+                            id="settle-refund-amount"
+                            type="number"
+                            min={1}
+                            max={tx ? tx.amount - 1 : undefined}
+                            step={1000}
+                            value={refundAmount}
+                            onChange={(e) => setRefundAmount(e.target.value)}
+                            className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#D8DFDC] px-3 font-mono-tabular text-[15px]"
+                          />
+                          {tx && (
+                            <p className="mt-1 text-[13px] text-[#51605A]">Đã thanh toán: {formatVnd(tx.amount)}</p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <label htmlFor="settle-fault" className="block text-[14px] font-semibold text-[#0F241D]">
+                          Bên có lỗi
+                        </label>
+                        <select
+                          id="settle-fault"
+                          value={atFault}
+                          onChange={(e) => setAtFault(e.target.value as 'parent' | 'tutor' | 'none')}
+                          className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#D8DFDC] bg-white px-3 text-[15px]"
+                        >
+                          <option value="none">Không xác định lỗi</option>
+                          <option value="parent">Phụ huynh</option>
+                          <option value="tutor">Gia sư</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="settle-penalty" className="block text-[14px] font-semibold text-[#0F241D]">
+                          Mức xử lý bên có lỗi
+                        </label>
+                        <select
+                          id="settle-penalty"
+                          value={penaltyLevel}
+                          disabled={atFault === 'none'}
+                          onChange={(e) => setPenaltyLevel(e.target.value as AccountRestriction | '')}
+                          className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#D8DFDC] bg-white px-3 text-[15px] disabled:bg-[#ECEFED]"
+                        >
+                          <option value="">Chỉ ghi nhận vi phạm</option>
+                          <option value="Cảnh báo">Cảnh báo</option>
+                          <option value="Tạm hạn chế">Tạm hạn chế</option>
+                          <option value="Chặn">Chặn</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label htmlFor="settle-authenticity" className="block text-[14px] font-semibold text-[#0F241D]">
+                        Đánh giá tính xác thực của minh chứng
+                      </label>
+                      <textarea
+                        id="settle-authenticity"
+                        rows={2}
+                        value={authenticity}
+                        onChange={(e) => setAuthenticity(e.target.value)}
+                        placeholder="VD: Ảnh chụp tin nhắn khớp thời gian, nhật ký buổi học được hai bên xác nhận..."
+                        className="mt-1.5 w-full rounded-lg border border-[#D8DFDC] px-3 py-2 text-[15px]"
+                      />
+                    </div>
+
+                    {schedule?.isOver14Days && isRefunding && (
                       <label className="flex items-start gap-2.5 rounded-lg border border-[#9A3412]/40 bg-[#FDF0EA] p-3 text-[14px] text-[#9A3412]">
                         <input
                           type="checkbox"
@@ -1004,7 +1613,8 @@ export const AdminPostTrialSettlePage: React.FC = () => {
 
                     <button
                       type="submit"
-                      className="tt-press min-h-[44px] rounded-lg bg-[#0F241D] px-6 text-[15px] font-semibold text-white hover:bg-[#1B5E4A]"
+                      disabled={pending}
+                      className="tt-press min-h-[44px] rounded-lg bg-[#0F241D] px-6 text-[15px] font-semibold text-white hover:bg-[#1B5E4A] disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       Lưu quyết định cuối cùng
                     </button>
@@ -1019,18 +1629,22 @@ export const AdminPostTrialSettlePage: React.FC = () => {
       <ConfirmModal
         open={confirmOpen}
         title={`Xác nhận quyết định: ${outcome}`}
-        consequence={`Quyết định "${outcome}" sẽ cập nhật trạng thái lớp ${activeClass?.code || ''}, trạng thái giao dịch liên quan và lưu vào nhật ký hệ thống.`}
-        confirmLabel="Xác nhận lưu quyết định"
-        danger={outcome === 'Hủy lớp'}
-        onCancel={() => setConfirmOpen(false)}
-        onConfirm={() => {
-          if (!activeClass) return;
-          settlePostTrialClass(activeClass.id, outcome, note.trim(), over14Exception);
-          setNote('');
-          setOver14Exception(false);
+        consequence={`Quyết định "${outcome} · ${effectiveRefundMode}${
+          effectiveRefundMode === 'Hoàn một phần' && refundAmount ? ` ${formatVnd(Number(refundAmount))}` : ''
+        }" sẽ cập nhật trạng thái lớp ${activeClass?.code || ''}, giao dịch liên quan, thông báo cho hai bên và lưu vào nhật ký hệ thống.`}
+        confirmLabel={pending ? 'Đang lưu...' : 'Xác nhận lưu quyết định'}
+        danger={outcome === 'Hủy lớp' || penaltyLevel === 'Chặn'}
+        disableConfirm={pending}
+        onCancel={() => {
+          if (pending) return;
           setConfirmOpen(false);
         }}
-      />
+        onConfirm={() => {
+          void submitSettlement();
+        }}
+      >
+        {actionErr ? <InlineError message={actionErr} /> : null}
+      </ConfirmModal>
     </div>
   );
 };
@@ -1308,20 +1922,51 @@ export const AdminDisputesPage: React.FC = () => {
   const [selectedId, setSelectedId] = useState<string>(state.disputes[0]?.id || '');
   const [authenticity, setAuthenticity] = useState('Đủ căn cứ xác thực');
   const [verdict, setVerdict] = useState('');
+  const [moreInfo, setMoreInfo] = useState('');
   const [err, setErr] = useState('');
+  const [moreInfoErr, setMoreInfoErr] = useState('');
+  const [pending, setPending] = useState<null | 'resolve' | 'request'>(null);
 
   const active = state.disputes.find((d) => d.id === selectedId) || state.disputes[0];
+  const labelEvidence = buildEvidenceLabeler(state);
+  const activeEvidenceFiles: FileLinkItem[] = (active?.evidenceFileIds || []).map((id, idx) => ({
+    id,
+    label: labelEvidence(id, `Tệp minh chứng ${idx + 1}`),
+  }));
 
-  const handleResolve = (e: React.FormEvent) => {
+  const handleResolve = async (e: React.FormEvent) => {
     e.preventDefault();
     setErr('');
-    if (!active) return;
+    if (!active || pending) return;
     if (verdict.trim().length < 8) {
       setErr('Vui lòng nhập kết luận giải quyết chi tiết tối thiểu 8 ký tự.');
       return;
     }
-    resolveDispute(active.id, authenticity, verdict.trim());
+    setPending('resolve');
+    const res = await resolveDispute(active.id, authenticity, verdict.trim());
+    setPending(null);
+    if (!res.ok) {
+      setErr(res.error || 'Không thể lưu kết luận, vui lòng thử lại.');
+      return;
+    }
     setVerdict('');
+  };
+
+  const handleRequestMoreInfo = async () => {
+    setMoreInfoErr('');
+    if (!active || pending) return;
+    if (moreInfo.trim().length < 8) {
+      setMoreInfoErr('Vui lòng mô tả minh chứng cần bổ sung tối thiểu 8 ký tự.');
+      return;
+    }
+    setPending('request');
+    const res = await resolveDispute(active.id, authenticity, '', moreInfo.trim());
+    setPending(null);
+    if (!res.ok) {
+      setMoreInfoErr(res.error || 'Không thể gửi yêu cầu bổ sung, vui lòng thử lại.');
+      return;
+    }
+    setMoreInfo('');
   };
 
   return (
@@ -1348,7 +1993,11 @@ export const AdminDisputesPage: React.FC = () => {
                 <button
                   key={dsp.id}
                   type="button"
-                  onClick={() => setSelectedId(dsp.id)}
+                  onClick={() => {
+                    setSelectedId(dsp.id);
+                    setErr('');
+                    setMoreInfoErr('');
+                  }}
                   className={`w-full rounded-lg px-3 py-3 text-left ${
                     active?.id === dsp.id ? 'bg-[#E8F2EE]/60' : 'hover:bg-[#ECEFED]'
                   }`}
@@ -1366,7 +2015,9 @@ export const AdminDisputesPage: React.FC = () => {
                     </span>
                   </div>
                   <p className="mt-1 text-[14px] font-semibold text-[#1B5E4A]">{dsp.category}</p>
-                  <p className="text-[14px] text-[#51605A]">Người gửi: {dsp.reporterName}</p>
+                  <p className="text-[14px] text-[#51605A]">
+                    {dsp.caseType ? `${dsp.caseType} · ` : ''}Người gửi: {dsp.reporterName}
+                  </p>
                 </button>
               ))}
             </div>
@@ -1383,25 +2034,64 @@ export const AdminDisputesPage: React.FC = () => {
                   <p className="mt-1 text-[14px] text-[#51605A]">
                     Người gửi: <strong>{active.reporterName}</strong> ({active.reporterRole === 'parent' ? 'Phụ huynh' : 'Gia sư'})
                   </p>
+                  <div className="mt-2 flex flex-wrap gap-2 text-[13px]">
+                    <span className="rounded-md border border-[#D8DFDC] bg-[#ECEFED] px-2 py-0.5 font-semibold text-[#0F241D]">
+                      Loại hồ sơ: {active.caseType || 'Khác'}
+                    </span>
+                    {active.reasonCategory && (
+                      <span className="rounded-md border border-[#D8DFDC] bg-[#ECEFED] px-2 py-0.5 font-semibold text-[#0F241D]">
+                        Nhóm lý do: {active.reasonCategory}
+                      </span>
+                    )}
+                    <span className="rounded-md border border-[#9A3412] bg-[#FDF0EA] px-2 py-0.5 font-semibold text-[#9A3412]">
+                      {active.status}
+                    </span>
+                  </div>
                 </div>
+
+                {active.caseType === 'Sau dạy thử' && active.status !== 'Đã giải quyết' && (
+                  <p className="rounded-lg bg-[#ECEFED] p-3 text-[14px] text-[#51605A]">
+                    Hồ sơ sau dạy thử nên được kết luận tại trang “Xử lý lớp sau dạy thử” để đồng thời cập nhật lớp, giao dịch và vi phạm.
+                  </p>
+                )}
 
                 <div>
                   <h3 className="text-[14px] font-bold text-[#0F241D]">Mô tả sự việc</h3>
                   <p className="mt-1 text-[15px] text-[#0F241D]">{active.description}</p>
                 </div>
 
+                {active.requiresEvidence && active.evidenceDeadline && active.status !== 'Đã giải quyết' && (
+                  <div className="rounded-lg border border-[#9A3412]/40 bg-[#FDF0EA] p-3 text-[14px] text-[#9A3412]">
+                    <strong>Đang chờ minh chứng</strong> ·{' '}
+                    <DeadlineText deadlineIso={active.evidenceDeadline} prefix="Hạn gửi: " /> (
+                    {formatDateTimeVi(active.evidenceDeadline)})
+                  </div>
+                )}
+
+                {active.adminRequestNote && (
+                  <div className="rounded-lg border border-[#D8DFDC] bg-[#ECEFED] p-3 text-[14px] text-[#0F241D]">
+                    <strong>Yêu cầu bổ sung gần nhất của QTV:</strong> {active.adminRequestNote}
+                  </div>
+                )}
+
                 <div>
                   <h3 className="text-[14px] font-bold text-[#0F241D]">Tệp minh chứng đính kèm</h3>
-                  <ul className="mt-2 flex flex-wrap gap-2">
-                    {active.evidenceFiles.map((file) => (
-                      <li
-                        key={file}
-                        className="rounded-lg border border-[#D8DFDC] bg-[#ECEFED] px-3 py-1.5 font-mono-tabular text-[14px] text-[#0F241D]"
-                      >
-                        {file}
-                      </li>
-                    ))}
-                  </ul>
+                  {active.evidenceFiles.length > 0 && (
+                    <ul className="mt-2 flex flex-wrap gap-2">
+                      {active.evidenceFiles.map((file, idx) => (
+                        <li
+                          key={`${file}-${idx}`}
+                          className="rounded-lg border border-[#D8DFDC] bg-[#ECEFED] px-3 py-1.5 font-mono-tabular text-[14px] text-[#0F241D]"
+                        >
+                          {file}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <FileLinkList
+                    files={activeEvidenceFiles}
+                    emptyText={active.evidenceFiles.length > 0 ? 'Không có tệp tải lên để mở trực tiếp.' : 'Chưa có tệp minh chứng.'}
+                  />
                 </div>
 
                 {active.supplementNote && (
@@ -1409,6 +2099,11 @@ export const AdminDisputesPage: React.FC = () => {
                     <strong>Thông tin bổ sung từ người gửi:</strong> {active.supplementNote}
                   </div>
                 )}
+
+                <div>
+                  <h3 className="text-[14px] font-bold text-[#0F241D]">Tiến trình xử lý</h3>
+                  <TimelineList items={active.timeline || []} />
+                </div>
 
                 {active.resolution ? (
                   <div className="rounded-lg border border-[#235699] bg-[#EBF2FB] p-4 text-[15px] text-[#235699]">
@@ -1419,13 +2114,40 @@ export const AdminDisputesPage: React.FC = () => {
                     </p>
                   </div>
                 ) : (
+                  <div className="space-y-6">
+                  {/* HĐ20: yêu cầu bổ sung minh chứng */}
+                  <div className="space-y-3 border-t border-[#D8DFDC] pt-4">
+                    <h3 className="text-[18px] font-bold text-[#0F241D]">Yêu cầu bổ sung minh chứng</h3>
+                    <p className="text-[14px] text-[#51605A]">
+                      Các bên liên quan nhận thông báo và có {state.config.evidenceDeadlineHours ?? CONFIG_DEFAULTS.evidenceDeadlineHours} giờ để gửi minh chứng.
+                    </p>
+                    <InlineError message={moreInfoErr} />
+                    <div>
+                      <label htmlFor="dsp-more-info" className="block text-[14px] font-semibold text-[#0F241D]">
+                        Nội dung cần bổ sung
+                      </label>
+                      <textarea
+                        id="dsp-more-info"
+                        rows={2}
+                        value={moreInfo}
+                        onChange={(e) => setMoreInfo(e.target.value)}
+                        placeholder="VD: Cung cấp ảnh chụp tin nhắn hẹn lịch và nhật ký buổi dạy thử..."
+                        className="mt-1.5 w-full rounded-lg border border-[#D8DFDC] px-3 py-2 text-[15px]"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      disabled={pending !== null}
+                      onClick={() => void handleRequestMoreInfo()}
+                      className="tt-press min-h-[44px] rounded-lg border border-[#0F241D] px-5 text-[15px] font-semibold text-[#0F241D] hover:bg-[#ECEFED] disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {pending === 'request' ? 'Đang gửi...' : 'Yêu cầu bổ sung minh chứng'}
+                    </button>
+                  </div>
+
                   <form onSubmit={handleResolve} className="space-y-4 border-t border-[#D8DFDC] pt-4">
                     <h3 className="text-[18px] font-bold text-[#0F241D]">Đánh giá &amp; Kết luận khiếu nại</h3>
-                    {err && (
-                      <div role="alert" className="rounded-lg border border-[#C22E2E] bg-[#FDECEC] p-3 text-[14px] font-semibold text-[#C22E2E]">
-                        {err}
-                      </div>
-                    )}
+                    <InlineError message={err} />
                     <div>
                       <label htmlFor="dsp-auth" className="block text-[14px] font-semibold text-[#0F241D]">
                         Mức độ xác thực minh chứng
@@ -1456,11 +2178,13 @@ export const AdminDisputesPage: React.FC = () => {
                     </div>
                     <button
                       type="submit"
-                      className="tt-press min-h-[44px] rounded-lg bg-[#0F241D] px-6 text-[15px] font-semibold text-white hover:bg-[#1B5E4A]"
+                      disabled={pending !== null}
+                      className="tt-press min-h-[44px] rounded-lg bg-[#0F241D] px-6 text-[15px] font-semibold text-white hover:bg-[#1B5E4A] disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      Lưu kết luận giải quyết
+                      {pending === 'resolve' ? 'Đang lưu...' : 'Lưu kết luận giải quyết'}
                     </button>
                   </form>
+                  </div>
                 )}
               </div>
             )}
@@ -1485,6 +2209,7 @@ export const AdminAccountsPage: React.FC = () => {
   const [confirmStep, setConfirmStep] = useState<0 | 1 | 2>(0);
   const [permanentConfirmText, setPermanentConfirmText] = useState('');
   const [err, setErr] = useState('');
+  const [pending, setPending] = useState(false);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -1510,6 +2235,21 @@ export const AdminAccountsPage: React.FC = () => {
     }
     setPermanentConfirmText('');
     setConfirmStep(1);
+  };
+
+  const applyRestriction = async (level: AccountRestriction) => {
+    if (!activeAcc || pending) return;
+    setPending(true);
+    setErr('');
+    const res = await updateAccountRestriction(activeAcc.id, level, reason.trim(), repDelta);
+    setPending(false);
+    if (!res.ok) {
+      setErr(res.error || 'Không thể cập nhật trạng thái tài khoản, vui lòng thử lại.');
+      return;
+    }
+    setReason('');
+    setPermanentConfirmText('');
+    setConfirmStep(0);
   };
 
   return (
@@ -1694,7 +2434,8 @@ export const AdminAccountsPage: React.FC = () => {
                   </div>
                   <button
                     type="submit"
-                    className={`tt-press min-h-[44px] rounded-lg px-6 text-[15px] font-semibold text-white ${
+                    disabled={pending}
+                    className={`tt-press min-h-[44px] rounded-lg px-6 text-[15px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50 ${
                       targetLevel === 'Chặn'
                         ? 'bg-[#C22E2E] hover:opacity-90'
                         : 'bg-[#0F241D] hover:bg-[#1B5E4A]'
@@ -1718,39 +2459,45 @@ export const AdminAccountsPage: React.FC = () => {
             ? `Tài khoản ${activeAcc?.fullName || ''} sẽ bị chặn đăng nhập và toàn bộ thao tác ứng tuyển/đăng bài. Vì đây là hành động chặn vĩnh viễn, bạn cần xác nhận thêm bước thứ 2.`
             : `Hệ thống sẽ cập nhật trạng thái tài khoản ${activeAcc?.fullName || ''} sang "${targetLevel}" và ghi nhật ký kiểm toán.`
         }
-        confirmLabel={targetLevel === 'Chặn' ? 'Tiếp tục bước xác nhận 2/2' : 'Xác nhận áp dụng'}
+        confirmLabel={
+          targetLevel === 'Chặn' ? 'Tiếp tục bước xác nhận 2/2' : pending ? 'Đang áp dụng...' : 'Xác nhận áp dụng'
+        }
         danger={targetLevel === 'Chặn' || targetLevel === 'Tạm hạn chế'}
-        onCancel={() => setConfirmStep(0)}
+        disableConfirm={pending}
+        onCancel={() => {
+          if (!pending) setConfirmStep(0);
+        }}
         onConfirm={() => {
           if (!activeAcc) return;
           if (targetLevel === 'Chặn') {
+            setErr('');
             setConfirmStep(2);
             return;
           }
-          updateAccountRestriction(activeAcc.id, targetLevel, reason.trim(), repDelta);
-          setReason('');
-          setConfirmStep(0);
+          void applyRestriction(targetLevel);
         }}
-      />
+      >
+        {err ? <InlineError message={err} /> : null}
+      </ConfirmModal>
 
       {/* Step 2 Confirmation Modal for Permanent Block */}
       <ConfirmModal
         open={confirmStep === 2}
         title="Xác nhận lần 2: Chặn vĩnh viễn tài khoản"
         consequence={`Hành động này sẽ khóa quyền truy cập của ${activeAcc?.fullName || ''} theo POL34. Nhập chính xác chữ CHAN để hoàn tất.`}
-        confirmLabel="Khóa vĩnh viễn tài khoản"
+        confirmLabel={pending ? 'Đang khóa...' : 'Khóa vĩnh viễn tài khoản'}
         danger
-        disableConfirm={permanentConfirmText.trim().toUpperCase() !== 'CHAN'}
-        onCancel={() => setConfirmStep(0)}
+        disableConfirm={pending || permanentConfirmText.trim().toUpperCase() !== 'CHAN'}
+        onCancel={() => {
+          if (!pending) setConfirmStep(0);
+        }}
         onConfirm={() => {
-          if (!activeAcc) return;
-          updateAccountRestriction(activeAcc.id, 'Chặn', reason.trim(), repDelta);
-          setReason('');
-          setPermanentConfirmText('');
-          setConfirmStep(0);
+          void applyRestriction('Chặn');
         }}
       >
-        <div>
+        <div className="space-y-3">
+          <InlineError message={err} />
+          <div>
           <label htmlFor="block-confirm-word" className="block text-[14px] font-semibold text-[#0F241D]">
             Gõ <span className="font-mono-tabular font-bold text-[#C22E2E]">CHAN</span> để xác nhận
           </label>
@@ -1762,6 +2509,7 @@ export const AdminAccountsPage: React.FC = () => {
             placeholder="CHAN"
             className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#D8DFDC] px-3 font-mono-tabular text-[15px]"
           />
+          </div>
         </div>
       </ConfirmModal>
     </div>
@@ -2117,66 +2865,217 @@ export const AdminAuditLogsPage: React.FC = () => {
 /* ============================================================================
  * PG-33 · CẤU HÌNH THAM SỐ HỆ THỐNG
  * ========================================================================== */
+type ModerationKeyword = NonNullable<SystemConfig['moderationKeywords']>[number];
+type KeywordCategory = ModerationKeyword['category'];
+
+const KEYWORD_CATEGORIES: readonly { id: KeywordCategory; label: string }[] = [
+  { id: 'spam', label: 'Spam / quảng cáo' },
+  { id: 'nhạy cảm', label: 'Nội dung nhạy cảm' },
+  { id: 'lừa đảo', label: 'Dấu hiệu lừa đảo' },
+];
+
+type KeywordTextMap = Record<KeywordCategory, string>;
+
+const normalizeConfig = (c: SystemConfig): SystemConfig => ({
+  ...c,
+  placementFeeRate: c.placementFeeRate ?? CONFIG_DEFAULTS.placementFeeRate,
+  maxApplicants: c.maxApplicants ?? CONFIG_DEFAULTS.maxApplicants,
+  applicationWindowHours: c.applicationWindowHours ?? CONFIG_DEFAULTS.applicationWindowHours,
+  offerResponseHours: c.offerResponseHours ?? CONFIG_DEFAULTS.offerResponseHours,
+  evidenceDeadlineHours: c.evidenceDeadlineHours ?? CONFIG_DEFAULTS.evidenceDeadlineHours,
+  rankWeightMatch: c.rankWeightMatch ?? CONFIG_DEFAULTS.rankWeightMatch,
+});
+
+const keywordsToText = (list: ModerationKeyword[] | undefined): KeywordTextMap => {
+  const out: KeywordTextMap = { spam: '', 'nhạy cảm': '', 'lừa đảo': '' };
+  for (const cat of KEYWORD_CATEGORIES) {
+    out[cat.id] = (list || [])
+      .filter((k) => k.category === cat.id)
+      .map((k) => k.keyword)
+      .join(', ');
+  }
+  return out;
+};
+
+/** Tách từ khóa theo dấu phẩy hoặc xuống dòng, bỏ trùng (không phân biệt hoa thường) */
+const parseKeywordText = (text: string): string[] => {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of text.split(/[,\n]/)) {
+    const kw = raw.trim();
+    const key = kw.toLowerCase();
+    if (!kw || seen.has(key)) continue;
+    seen.add(key);
+    out.push(kw);
+  }
+  return out;
+};
+
+const formatPct = (rate: number) => `${Math.round(rate * 10000) / 100}%`;
+
+const isPositiveInt = (n: number | undefined) => typeof n === 'number' && Number.isInteger(n) && n >= 1;
+
+const validateConfig = (c: SystemConfig): string[] => {
+  const errors: string[] = [];
+  if (!Number.isFinite(c.placementFee) || c.placementFee < 0) errors.push('Phí nhận lớp tối thiểu không hợp lệ.');
+  const rate = Number(c.placementFeeRate);
+  if (!(rate >= 0.3 && rate <= 0.35)) errors.push('Tỷ lệ phí nhận lớp phải trong khoảng 30–35% (BR01).');
+  const maxApp = Number(c.maxApplicants);
+  if (!Number.isInteger(maxApp) || maxApp < 1 || maxApp > 5) errors.push('Số ứng viên tối đa phải là số nguyên từ 1 đến 5 (BR03).');
+  const w = Number(c.rankWeightMatch);
+  if (!(w >= 0 && w <= 1)) errors.push('Trọng số xếp hạng phải trong khoảng 0–1 (BR04).');
+  if (!(c.paymentDeadlineHours > 0)) errors.push('Thời hạn thanh toán phải lớn hơn 0.');
+  if (!(c.trialWarningDays > 0)) errors.push('Ngưỡng cảnh báo lịch dạy thử phải lớn hơn 0.');
+  if (!(c.maxUploadMb > 0)) errors.push('Dung lượng tệp tải lên phải lớn hơn 0.');
+  if (!isPositiveInt(c.applicationWindowHours)) errors.push('Cửa sổ ứng tuyển phải là số giờ nguyên từ 1 trở lên.');
+  if (!isPositiveInt(c.offerResponseHours)) errors.push('Hạn gia sư phản hồi phải là số giờ nguyên từ 1 trở lên.');
+  if (!isPositiveInt(c.evidenceDeadlineHours)) errors.push('Hạn gửi minh chứng phải là số giờ nguyên từ 1 trở lên.');
+  return errors;
+};
+
+const NumberField: React.FC<{
+  id: string;
+  label: string;
+  value: number | undefined;
+  onChange: (n: number) => void;
+  min?: number;
+  max?: number;
+  step?: number;
+  hint?: string;
+}> = ({ id, label, value, onChange, min, max, step, hint }) => (
+  <div>
+    <label htmlFor={id} className="block text-[14px] font-semibold text-[#0F241D]">
+      {label}
+    </label>
+    <input
+      id={id}
+      type="number"
+      min={min}
+      max={max}
+      step={step}
+      value={value === undefined || Number.isNaN(value) ? '' : value}
+      onChange={(e) => onChange(e.target.value === '' ? Number.NaN : Number(e.target.value))}
+      className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#D8DFDC] px-3 font-mono-tabular text-[15px]"
+    />
+    {hint && <p className="mt-1 text-[13px] text-[#51605A]">{hint}</p>}
+  </div>
+);
+
 export const AdminConfigPage: React.FC = () => {
   const { state, updateSystemConfig } = useTikTeach();
-  const [draft, setDraft] = useState<SystemConfig>(() => structuredClone(state.config));
+  const [draft, setDraft] = useState<SystemConfig>(() => normalizeConfig(structuredClone(state.config)));
+  const [keywordText, setKeywordText] = useState<KeywordTextMap>(() =>
+    keywordsToText(state.config.moderationKeywords)
+  );
   const [newParentReason, setNewParentReason] = useState('');
   const [newTutorReason, setNewTutorReason] = useState('');
   const [previewOpen, setPreviewOpen] = useState(false);
   const [savedNotice, setSavedNotice] = useState('');
+  const [pending, setPending] = useState(false);
+  const [saveErr, setSaveErr] = useState('');
+
+  const baseline = useMemo(() => normalizeConfig(state.config), [state.config]);
+
+  /** Để trống cả ba ô → giữ nguyên danh sách hiện hành (hoặc mặc định hệ thống) */
+  const parsedKeywords = useMemo<ModerationKeyword[] | undefined>(() => {
+    const list = KEYWORD_CATEGORIES.flatMap((cat) =>
+      parseKeywordText(keywordText[cat.id]).map((keyword) => ({ keyword, category: cat.id }))
+    );
+    return list.length > 0 ? list : state.config.moderationKeywords;
+  }, [keywordText, state.config.moderationKeywords]);
+
+  const nextConfig = useMemo<SystemConfig>(
+    () => ({ ...draft, moderationKeywords: parsedKeywords }),
+    [draft, parsedKeywords]
+  );
+
+  const validationErrors = useMemo(() => validateConfig(nextConfig), [nextConfig]);
 
   const changesDiff = useMemo(() => {
     const diffs: { field: string; oldVal: string; newVal: string }[] = [];
-    if (draft.placementFee !== state.config.placementFee) {
-      diffs.push({
-        field: 'Phí nhận lớp cố định',
-        oldVal: formatVnd(state.config.placementFee),
-        newVal: formatVnd(draft.placementFee),
-      });
-    }
-    if (draft.paymentDeadlineHours !== state.config.paymentDeadlineHours) {
-      diffs.push({
-        field: 'Thời hạn thanh toán (giờ)',
-        oldVal: `${state.config.paymentDeadlineHours} giờ`,
-        newVal: `${draft.paymentDeadlineHours} giờ`,
-      });
-    }
-    if (draft.trialWarningDays !== state.config.trialWarningDays) {
-      diffs.push({
-        field: 'Ngưỡng cảnh báo lịch dạy thử (POL14)',
-        oldVal: `${state.config.trialWarningDays} ngày`,
-        newVal: `${draft.trialWarningDays} ngày`,
-      });
-    }
-    if (draft.maxUploadMb !== state.config.maxUploadMb) {
-      diffs.push({
-        field: 'Dung lượng tệp tải lên tối đa',
-        oldVal: `${state.config.maxUploadMb} MB`,
-        newVal: `${draft.maxUploadMb} MB`,
-      });
-    }
-    if (
-      JSON.stringify(draft.parentRejectReasons) !==
-      JSON.stringify(state.config.parentRejectReasons)
-    ) {
-      diffs.push({
-        field: 'Danh mục lý do không tiếp tục (Phụ huynh)',
-        oldVal: `${state.config.parentRejectReasons.length} mục`,
-        newVal: `${draft.parentRejectReasons.length} mục`,
-      });
-    }
-    if (
-      JSON.stringify(draft.tutorRejectReasons) !==
-      JSON.stringify(state.config.tutorRejectReasons)
-    ) {
-      diffs.push({
-        field: 'Danh mục lý do không tiếp tục (Gia sư)',
-        oldVal: `${state.config.tutorRejectReasons.length} mục`,
-        newVal: `${draft.tutorRejectReasons.length} mục`,
-      });
-    }
+    const pushIf = (changed: boolean, field: string, oldVal: string, newVal: string) => {
+      if (changed) diffs.push({ field, oldVal, newVal });
+    };
+    pushIf(
+      nextConfig.placementFeeRate !== baseline.placementFeeRate,
+      'Tỷ lệ phí nhận lớp (BR01)',
+      formatPct(baseline.placementFeeRate ?? 0),
+      formatPct(nextConfig.placementFeeRate ?? 0)
+    );
+    pushIf(
+      nextConfig.placementFee !== baseline.placementFee,
+      'Phí nhận lớp tối thiểu',
+      formatVnd(baseline.placementFee),
+      formatVnd(nextConfig.placementFee)
+    );
+    pushIf(
+      nextConfig.maxApplicants !== baseline.maxApplicants,
+      'Số ứng viên tối đa mỗi lớp (BR03)',
+      `${baseline.maxApplicants} ứng viên`,
+      `${nextConfig.maxApplicants} ứng viên`
+    );
+    pushIf(
+      nextConfig.applicationWindowHours !== baseline.applicationWindowHours,
+      'Cửa sổ ứng tuyển sau khi duyệt',
+      `${baseline.applicationWindowHours} giờ`,
+      `${nextConfig.applicationWindowHours} giờ`
+    );
+    pushIf(
+      nextConfig.offerResponseHours !== baseline.offerResponseHours,
+      'Hạn gia sư phản hồi yêu cầu nhận lớp',
+      `${baseline.offerResponseHours} giờ`,
+      `${nextConfig.offerResponseHours} giờ`
+    );
+    pushIf(
+      nextConfig.paymentDeadlineHours !== baseline.paymentDeadlineHours,
+      'Thời hạn thanh toán (giờ)',
+      `${baseline.paymentDeadlineHours} giờ`,
+      `${nextConfig.paymentDeadlineHours} giờ`
+    );
+    pushIf(
+      nextConfig.evidenceDeadlineHours !== baseline.evidenceDeadlineHours,
+      'Hạn gửi minh chứng',
+      `${baseline.evidenceDeadlineHours} giờ`,
+      `${nextConfig.evidenceDeadlineHours} giờ`
+    );
+    pushIf(
+      nextConfig.trialWarningDays !== baseline.trialWarningDays,
+      'Ngưỡng cảnh báo lịch dạy thử (POL14)',
+      `${baseline.trialWarningDays} ngày`,
+      `${nextConfig.trialWarningDays} ngày`
+    );
+    pushIf(
+      nextConfig.rankWeightMatch !== baseline.rankWeightMatch,
+      'Trọng số độ phù hợp khi xếp hạng (BR04)',
+      String(baseline.rankWeightMatch),
+      String(nextConfig.rankWeightMatch)
+    );
+    pushIf(
+      nextConfig.maxUploadMb !== baseline.maxUploadMb,
+      'Dung lượng tệp tải lên tối đa',
+      `${baseline.maxUploadMb} MB`,
+      `${nextConfig.maxUploadMb} MB`
+    );
+    pushIf(
+      JSON.stringify(nextConfig.moderationKeywords ?? null) !== JSON.stringify(state.config.moderationKeywords ?? null),
+      'Từ khóa kiểm duyệt tự động',
+      state.config.moderationKeywords ? `${state.config.moderationKeywords.length} từ khóa` : 'Mặc định hệ thống',
+      nextConfig.moderationKeywords ? `${nextConfig.moderationKeywords.length} từ khóa` : 'Mặc định hệ thống'
+    );
+    pushIf(
+      JSON.stringify(nextConfig.parentRejectReasons) !== JSON.stringify(baseline.parentRejectReasons),
+      'Danh mục lý do không tiếp tục (Phụ huynh)',
+      `${baseline.parentRejectReasons.length} mục`,
+      `${nextConfig.parentRejectReasons.length} mục`
+    );
+    pushIf(
+      JSON.stringify(nextConfig.tutorRejectReasons) !== JSON.stringify(baseline.tutorRejectReasons),
+      'Danh mục lý do không tiếp tục (Gia sư)',
+      `${baseline.tutorRejectReasons.length} mục`,
+      `${nextConfig.tutorRejectReasons.length} mục`
+    );
     return diffs;
-  }, [draft, state.config]);
+  }, [nextConfig, baseline, state.config.moderationKeywords]);
 
   const addReason = (side: 'parent' | 'tutor') => {
     const text = (side === 'parent' ? newParentReason : newTutorReason).trim();
@@ -2185,21 +3084,47 @@ export const AdminConfigPage: React.FC = () => {
       ...prev,
       ...(side === 'parent'
         ? {
-            parentRejectReasons: [
-              ...prev.parentRejectReasons,
-              { label: text, involvesOtherParty: false },
-            ],
+            parentRejectReasons: [...prev.parentRejectReasons, { label: text, involvesOtherParty: false }],
           }
         : {
-            tutorRejectReasons: [
-              ...prev.tutorRejectReasons,
-              { label: text, involvesOtherParty: false },
-            ],
+            tutorRejectReasons: [...prev.tutorRejectReasons, { label: text, involvesOtherParty: false }],
           }),
     }));
     if (side === 'parent') setNewParentReason('');
     else setNewTutorReason('');
   };
+
+  const setField = <K extends keyof SystemConfig>(key: K) => (value: SystemConfig[K]) => {
+    setSavedNotice('');
+    setDraft((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const handleReset = () => {
+    setDraft(normalizeConfig(structuredClone(state.config)));
+    setKeywordText(keywordsToText(state.config.moderationKeywords));
+    setSaveErr('');
+    setSavedNotice('');
+  };
+
+  const handleSave = async () => {
+    if (pending || validationErrors.length > 0) return;
+    setPending(true);
+    setSaveErr('');
+    const res = await updateSystemConfig(structuredClone(nextConfig));
+    setPending(false);
+    if (!res.ok) {
+      setSaveErr(res.error || 'Không thể lưu cấu hình, vui lòng thử lại.');
+      return;
+    }
+    setPreviewOpen(false);
+    setSavedNotice('Đã lưu cấu hình mới và ghi nhận vào nhật ký kiểm toán.');
+  };
+
+  const feeRatePct =
+    draft.placementFeeRate === undefined || Number.isNaN(draft.placementFeeRate)
+      ? undefined
+      : Math.round(draft.placementFeeRate * 10000) / 100;
+  const keywordCount = KEYWORD_CATEGORIES.reduce((sum, cat) => sum + parseKeywordText(keywordText[cat.id]).length, 0);
 
   return (
     <div className="space-y-6">
@@ -2218,68 +3143,139 @@ export const AdminConfigPage: React.FC = () => {
 
       <div className="grid gap-6 lg:grid-cols-12">
         <div className="space-y-5 rounded-xl border border-[#D8DFDC] bg-white p-6 shadow-[var(--shadow-surface)] lg:col-span-6">
-          <h2 className="text-[20px] font-bold text-[#0F241D]">Tham số tài chính &amp; thời hạn</h2>
-          <div>
-            <label htmlFor="cfg-fee" className="block text-[14px] font-semibold text-[#0F241D]">
-              Phí nhận lớp (VNĐ)
-            </label>
-            <input
-              id="cfg-fee"
-              type="number"
-              step={10000}
-              min={50000}
-              value={draft.placementFee}
-              onChange={(e) => setDraft((p) => ({ ...p, placementFee: Number(e.target.value) }))}
-              className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#D8DFDC] px-3 font-mono-tabular text-[15px]"
-            />
-          </div>
-          <div>
-            <label htmlFor="cfg-hours" className="block text-[14px] font-semibold text-[#0F241D]">
-              Thời hạn thanh toán sau khi được chọn (giờ)
-            </label>
-            <input
-              id="cfg-hours"
-              type="number"
-              min={1}
-              max={72}
-              value={draft.paymentDeadlineHours}
-              onChange={(e) => setDraft((p) => ({ ...p, paymentDeadlineHours: Number(e.target.value) }))}
-              className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#D8DFDC] px-3 font-mono-tabular text-[15px]"
-            />
-          </div>
-          <div>
-            <label htmlFor="cfg-days" className="block text-[14px] font-semibold text-[#0F241D]">
-              Ngưỡng cảnh báo lịch dạy thử (ngày — POL14)
-            </label>
-            <input
-              id="cfg-days"
-              type="number"
-              min={3}
-              max={30}
-              value={draft.trialWarningDays}
-              onChange={(e) => setDraft((p) => ({ ...p, trialWarningDays: Number(e.target.value) }))}
-              className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#D8DFDC] px-3 font-mono-tabular text-[15px]"
-            />
-          </div>
-          <div>
-            <label htmlFor="cfg-mb" className="block text-[14px] font-semibold text-[#0F241D]">
-              Dung lượng tệp tải lên tối đa (MB)
-            </label>
-            <input
-              id="cfg-mb"
-              type="number"
-              min={1}
-              max={25}
-              value={draft.maxUploadMb}
-              onChange={(e) => setDraft((p) => ({ ...p, maxUploadMb: Number(e.target.value) }))}
-              className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#D8DFDC] px-3 font-mono-tabular text-[15px]"
-            />
-          </div>
+          <h2 className="text-[20px] font-bold text-[#0F241D]">Phí nhận lớp &amp; tuyển chọn</h2>
+          <NumberField
+            id="cfg-fee-rate"
+            label="Tỷ lệ phí nhận lớp trên học phí tháng đầu (%) — BR01"
+            value={feeRatePct}
+            min={30}
+            max={35}
+            step={0.5}
+            onChange={(pct) => setField('placementFeeRate')(Number.isNaN(pct) ? Number.NaN : pct / 100)}
+            hint="Cho phép từ 30% đến 35%."
+          />
+          <NumberField
+            id="cfg-fee"
+            label="Phí nhận lớp tối thiểu (VNĐ)"
+            value={draft.placementFee}
+            min={0}
+            step={10000}
+            onChange={setField('placementFee')}
+            hint="Chặn dưới khi học phí tháng đầu quá thấp."
+          />
+          <NumberField
+            id="cfg-max-applicants"
+            label="Số ứng viên tối đa mỗi lớp — BR03"
+            value={draft.maxApplicants}
+            min={1}
+            max={5}
+            step={1}
+            onChange={setField('maxApplicants')}
+            hint="Số nguyên từ 1 đến 5."
+          />
+          <NumberField
+            id="cfg-rank-weight"
+            label="Trọng số độ phù hợp khi xếp hạng — BR04"
+            value={draft.rankWeightMatch}
+            min={0}
+            max={1}
+            step={0.05}
+            onChange={setField('rankWeightMatch')}
+            hint={
+              draft.rankWeightMatch !== undefined && !Number.isNaN(draft.rankWeightMatch)
+                ? `Điểm xếp hạng = ${draft.rankWeightMatch} × độ phù hợp + ${Math.round((1 - draft.rankWeightMatch) * 100) / 100} × uy tín.`
+                : 'Giá trị từ 0 đến 1.'
+            }
+          />
+          <NumberField
+            id="cfg-mb"
+            label="Dung lượng tệp tải lên tối đa (MB)"
+            value={draft.maxUploadMb}
+            min={1}
+            max={25}
+            onChange={setField('maxUploadMb')}
+          />
         </div>
 
-        <div className="space-y-6 rounded-xl border border-[#D8DFDC] bg-white p-6 shadow-[var(--shadow-surface)] lg:col-span-6">
-          <h2 className="text-[20px] font-bold text-[#0F241D]">Danh mục lý do sau dạy thử (tách 2 vai trò)</h2>
+        <div className="space-y-5 rounded-xl border border-[#D8DFDC] bg-white p-6 shadow-[var(--shadow-surface)] lg:col-span-6">
+          <h2 className="text-[20px] font-bold text-[#0F241D]">Thời hạn quy trình</h2>
+          <NumberField
+            id="cfg-app-window"
+            label="Cửa sổ ứng tuyển tính từ lúc duyệt bài (giờ)"
+            value={draft.applicationWindowHours}
+            min={1}
+            step={1}
+            onChange={setField('applicationWindowHours')}
+          />
+          <NumberField
+            id="cfg-offer-hours"
+            label="Hạn gia sư phản hồi yêu cầu nhận lớp (giờ)"
+            value={draft.offerResponseHours}
+            min={1}
+            step={1}
+            onChange={setField('offerResponseHours')}
+          />
+          <NumberField
+            id="cfg-hours"
+            label="Thời hạn thanh toán sau khi nhận lời (giờ)"
+            value={draft.paymentDeadlineHours}
+            min={1}
+            max={72}
+            onChange={setField('paymentDeadlineHours')}
+          />
+          <NumberField
+            id="cfg-evidence-hours"
+            label="Hạn gửi minh chứng khi QTV yêu cầu (giờ)"
+            value={draft.evidenceDeadlineHours}
+            min={1}
+            step={1}
+            onChange={setField('evidenceDeadlineHours')}
+          />
+          <NumberField
+            id="cfg-days"
+            label="Ngưỡng cảnh báo lịch dạy thử (ngày — POL14)"
+            value={draft.trialWarningDays}
+            min={3}
+            max={30}
+            onChange={setField('trialWarningDays')}
+          />
+        </div>
+      </div>
 
+      {/* HĐ7 (2.2.1): từ khóa kiểm duyệt tự động */}
+      <div className="space-y-4 rounded-xl border border-[#D8DFDC] bg-white p-6 shadow-[var(--shadow-surface)]">
+        <div>
+          <h2 className="text-[20px] font-bold text-[#0F241D]">Từ khóa kiểm duyệt tự động ({keywordCount})</h2>
+          <p className="mt-1 text-[14px] text-[#51605A]">
+            Phân tách bằng dấu phẩy hoặc xuống dòng. Để trống cả ba ô sẽ giữ nguyên danh sách hiện hành
+            {state.config.moderationKeywords ? '' : ' (đang dùng danh sách mặc định của hệ thống)'}.
+          </p>
+        </div>
+        <div className="grid gap-4 md:grid-cols-3">
+          {KEYWORD_CATEGORIES.map((cat) => (
+            <div key={cat.id}>
+              <label htmlFor={`cfg-kw-${cat.id}`} className="block text-[14px] font-semibold text-[#0F241D]">
+                {cat.label} ({parseKeywordText(keywordText[cat.id]).length})
+              </label>
+              <textarea
+                id={`cfg-kw-${cat.id}`}
+                rows={4}
+                value={keywordText[cat.id]}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setSavedNotice('');
+                  setKeywordText((prev) => ({ ...prev, [cat.id]: value }));
+                }}
+                className="mt-1.5 w-full rounded-lg border border-[#D8DFDC] px-3 py-2 text-[14px]"
+              />
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="space-y-6 rounded-xl border border-[#D8DFDC] bg-white p-6 shadow-[var(--shadow-surface)]">
+        <h2 className="text-[20px] font-bold text-[#0F241D]">Danh mục lý do sau dạy thử (tách 2 vai trò)</h2>
+        <div className="grid gap-6 md:grid-cols-2">
           {/* Parent reasons */}
           <div>
             <h3 className="text-[15px] font-bold text-[#0F241D]">Lý do dành cho Phụ huynh</h3>
@@ -2325,7 +3321,7 @@ export const AdminConfigPage: React.FC = () => {
           </div>
 
           {/* Tutor reasons */}
-          <div className="border-t border-[#D8DFDC] pt-4">
+          <div>
             <h3 className="text-[15px] font-bold text-[#0F241D]">Lý do dành cho Gia sư</h3>
             <ul className="mt-2 space-y-2">
               {draft.tutorRejectReasons.map((r, idx) => (
@@ -2370,6 +3366,19 @@ export const AdminConfigPage: React.FC = () => {
         </div>
       </div>
 
+      {validationErrors.length > 0 && (
+        <div role="alert" className="rounded-xl border border-[#C22E2E] bg-[#FDECEC] p-4 text-[14px] text-[#C22E2E]">
+          <p className="font-bold">Cần sửa trước khi lưu:</p>
+          <ul className="mt-1 list-disc pl-5">
+            {validationErrors.map((e) => (
+              <li key={e}>{e}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {!previewOpen && <InlineError message={saveErr} />}
+
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#D8DFDC] bg-white p-5 shadow-[var(--shadow-surface)]">
         <p className="text-[15px] text-[#51605A]">
           {changesDiff.length > 0
@@ -2379,16 +3388,20 @@ export const AdminConfigPage: React.FC = () => {
         <div className="flex gap-3">
           <button
             type="button"
-            onClick={() => setDraft(structuredClone(state.config))}
-            className="tt-press min-h-[44px] rounded-lg border border-[#0F241D] px-5 text-[14px] font-semibold text-[#0F241D] hover:bg-[#ECEFED]"
+            disabled={pending}
+            onClick={handleReset}
+            className="tt-press min-h-[44px] rounded-lg border border-[#0F241D] px-5 text-[14px] font-semibold text-[#0F241D] hover:bg-[#ECEFED] disabled:opacity-50"
           >
             Hoàn tác
           </button>
           <button
             type="button"
-            disabled={changesDiff.length === 0}
-            onClick={() => setPreviewOpen(true)}
-            className="tt-press min-h-[44px] rounded-lg bg-[#0F241D] px-6 text-[14px] font-semibold text-white hover:bg-[#1B5E4A] disabled:opacity-50"
+            disabled={changesDiff.length === 0 || validationErrors.length > 0 || pending}
+            onClick={() => {
+              setSaveErr('');
+              setPreviewOpen(true);
+            }}
+            className="tt-press min-h-[44px] rounded-lg bg-[#0F241D] px-6 text-[14px] font-semibold text-white hover:bg-[#1B5E4A] disabled:cursor-not-allowed disabled:opacity-50"
           >
             Xem trước thay đổi &amp; Lưu
           </button>
@@ -2399,33 +3412,37 @@ export const AdminConfigPage: React.FC = () => {
         open={previewOpen}
         title="Xem trước đối chiếu cấu hình trước khi áp dụng"
         consequence="Các thay đổi dưới đây sẽ có hiệu lực ngay với giao dịch và lớp học mới, đồng thời được ghi vào nhật ký hệ thống."
-        confirmLabel="Xác nhận lưu cấu hình"
-        onCancel={() => setPreviewOpen(false)}
+        confirmLabel={pending ? 'Đang lưu...' : 'Xác nhận lưu cấu hình'}
+        disableConfirm={pending || validationErrors.length > 0}
+        onCancel={() => {
+          if (!pending) setPreviewOpen(false);
+        }}
         onConfirm={() => {
-          updateSystemConfig(structuredClone(draft));
-          setPreviewOpen(false);
-          setSavedNotice('Đã lưu cấu hình mới và ghi nhận vào nhật ký kiểm toán.');
+          void handleSave();
         }}
       >
-        <div className="overflow-x-auto rounded-lg border border-[#D8DFDC]">
-          <table className="w-full border-collapse text-left text-[14px]">
-            <thead className="border-b border-[#D8DFDC] bg-[#ECEFED]">
-              <tr>
-                <th className="px-3 py-2 font-bold text-[#0F241D]">Tham số</th>
-                <th className="px-3 py-2 font-bold text-[#51605A]">Giá trị cũ</th>
-                <th className="px-3 py-2 font-bold text-[#0F241D]">Giá trị mới</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#D8DFDC]">
-              {changesDiff.map((d) => (
-                <tr key={d.field}>
-                  <td className="px-3 py-2 font-semibold text-[#0F241D]">{d.field}</td>
-                  <td className="px-3 py-2 font-mono-tabular text-[#51605A]">{d.oldVal}</td>
-                  <td className="px-3 py-2 font-mono-tabular font-bold text-[#235699]">{d.newVal}</td>
+        <div className="space-y-3">
+          <InlineError message={saveErr} />
+          <div className="overflow-x-auto rounded-lg border border-[#D8DFDC]">
+            <table className="w-full border-collapse text-left text-[14px]">
+              <thead className="border-b border-[#D8DFDC] bg-[#ECEFED]">
+                <tr>
+                  <th className="px-3 py-2 font-bold text-[#0F241D]">Tham số</th>
+                  <th className="px-3 py-2 font-bold text-[#51605A]">Giá trị cũ</th>
+                  <th className="px-3 py-2 font-bold text-[#0F241D]">Giá trị mới</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-[#D8DFDC]">
+                {changesDiff.map((d) => (
+                  <tr key={d.field}>
+                    <td className="px-3 py-2 font-semibold text-[#0F241D]">{d.field}</td>
+                    <td className="px-3 py-2 font-mono-tabular text-[#51605A]">{d.oldVal}</td>
+                    <td className="px-3 py-2 font-mono-tabular font-bold text-[#235699]">{d.newVal}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       </ConfirmModal>
     </div>

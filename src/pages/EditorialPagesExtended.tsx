@@ -566,9 +566,9 @@ const PROCESS_STEPS = [
   },
   {
     code: '03',
-    title: 'Xếp hạng phù hợp & Chọn tối đa 3 ứng viên ưu tiên',
+    title: 'Xếp hạng phù hợp & Chọn 1 gia sư',
     detail:
-      'Thay vì tự lọc hàng chục tin nhắn rời rạc, phụ huynh xem bảng điểm phù hợp (trên thang 100) kèm lý do từng tiêu chí và chốt thứ tự ưu tiên 1, 2, 3.',
+      'Thay vì tự lọc hàng chục tin nhắn rời rạc, phụ huynh xem bảng xếp hạng (70% điểm phù hợp trên thang 100 + 30% uy tín) kèm lý do từng tiêu chí và chọn 1 gia sư.',
     rule: 'Khóa chốt duy nhất 1 gia sư cho mỗi lớp',
     img: IMAGE_ASSETS.tutorAvatar,
   },

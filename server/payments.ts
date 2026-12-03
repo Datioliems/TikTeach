@@ -17,9 +17,37 @@ export interface PaymentIntent {
   qrPayload: string;
   qrDataUrl: string;
   confirmationOtp: string;
-  status: 'pending' | 'paid' | 'expired';
+  status: 'pending' | 'paid' | 'failed' | 'expired';
   createdAt: string;
   expiresAt: string;
+  /** HĐ10 (2.2.3): gắn với lời mời nhận lớp; khóa idempotency = id phiên */
+  offerId?: string;
+  failureReason?: string;
+  gatewayTxnId?: string;
+}
+
+export interface PaymentWebhookEvent {
+  eventId: string;
+  intentId?: string;
+  transferCode?: string;
+  status: 'PAID' | 'FAILED';
+  amount: number;
+  gatewayTxnId?: string;
+  receivedAt: string;
+  result: 'applied' | 'duplicate' | 'rejected';
+  note?: string;
+}
+
+/** Chữ ký HMAC-SHA256 của cổng thanh toán (sandbox dùng PAYMENT_WEBHOOK_SECRET) */
+export function signWebhookPayload(rawBody: string, secret: string): string {
+  return crypto.createHmac('sha256', secret).update(rawBody, 'utf8').digest('hex');
+}
+
+export function verifyWebhookSignature(rawBody: string, signature: string | undefined, secret: string): boolean {
+  if (!signature) return false;
+  const expected = Buffer.from(signWebhookPayload(rawBody, secret), 'hex');
+  const given = Buffer.from(signature, 'hex');
+  return expected.length === given.length && crypto.timingSafeEqual(expected, given);
 }
 
 /**
@@ -80,6 +108,7 @@ export async function createPaymentIntentRecord(params: {
   amount: number;
   method: PaymentMethod;
   deadlineIso?: string;
+  offerId?: string;
 }): Promise<PaymentIntent> {
   const shortHex = crypto.randomBytes(2).toString('hex').toUpperCase();
   const cleanCode = params.classCode.replace(/[^A-Z0-9]/gi, '').slice(-6);
@@ -127,5 +156,6 @@ export async function createPaymentIntentRecord(params: {
     status: 'pending',
     createdAt: new Date().toISOString(),
     expiresAt,
+    offerId: params.offerId,
   };
 }

@@ -5,8 +5,14 @@ import {
   AppNotification,
   ClassMessage,
   ClassPosting,
+  DisputeRecord,
+  OfficialScheduleSlot,
+  RefundMode,
+  ReviewRecord,
+  SettlementOutcome,
   SystemConfig,
   TikTeachState,
+  TutorDocument,
   UserRole,
   ViewSimMode,
 } from '../types/tikteach';
@@ -31,6 +37,15 @@ export interface PaymentIntentPreview {
   qrDataUrl: string;
   expiresAt: string;
   sandboxOtpPreview?: string;
+  /** BR01: tỷ lệ phí và học phí tháng đầu dùng để tính */
+  feeRate?: number;
+  monthlyFeeBase?: number;
+}
+
+/** Kết quả chung của một thao tác ghi dữ liệu */
+export interface ActionResult {
+  ok: boolean;
+  error?: string;
 }
 
 interface TikTeachContextValue {
@@ -94,23 +109,31 @@ interface TikTeachContextValue {
     notifySms: boolean;
     notifyInApp: boolean;
   }) => Promise<{ ok: boolean; error?: string }>;
-  // Parent Class Flows (PG-08..11)
+  // Parent Class Flows (PG-08..11) — mọi thao tác đều chờ server xác nhận
   updateDraftPost: (patch: Partial<TikTeachState['draftPost']>) => void;
-  submitNewClass: () => ClassPosting;
-  resubmitClass: (classId: string, patch: Partial<ClassPosting>) => void;
-  closeClassPost: (classId: string, reason: string) => void;
-  selectTutorsForClass: (
-    classId: string,
-    orderedTutorIds: string[]
-  ) => { ok: boolean; error?: string };
+  submitNewClass: () => Promise<ActionResult & { createdClass?: ClassPosting }>;
+  resubmitClass: (classId: string, patch: Partial<ClassPosting>) => Promise<ActionResult>;
+  closeClassPost: (classId: string, reason: string) => Promise<ActionResult>;
+  /** 2.2.3 HĐ6: chọn MỘT gia sư (mảng giữ để tương thích, chỉ dùng phần tử đầu) */
+  selectTutorsForClass: (classId: string, orderedTutorIds: string[]) => Promise<ActionResult>;
+  /** 2.2.4 HĐ5: phụ huynh hoặc gia sư phản hồi lịch dạy thử */
   respondTrialSchedule: (
     classId: string,
     decision: 'Đã xác nhận' | 'Từ chối',
     rejectReason?: string,
-    parentRiskAck?: boolean
-  ) => void;
+    riskAck?: boolean
+  ) => Promise<ActionResult>;
   // Tutor Flows (PG-13..19)
-  updateTutorProfile: (patch: Partial<TikTeachState['tutors'][0]>) => void;
+  updateTutorProfile: (patch: Partial<TikTeachState['tutors'][0]>) => Promise<ActionResult>;
+  uploadTutorDocument: (payload: {
+    docType: TutorDocument['docType'];
+    title: string;
+    fileName: string;
+    dataUrl: string;
+  }) => Promise<ActionResult>;
+  deleteTutorDocument: (documentId: string) => Promise<ActionResult>;
+  /** Ảnh đại diện: tải lên server, trả URL công khai */
+  uploadTutorAvatar: (fileName: string, dataUrl: string) => Promise<ActionResult>;
   submitOcrVerification: (payload: {
     frontImage: string;
     backImage?: string;
@@ -122,18 +145,22 @@ interface TikTeachContextValue {
     code?: string;
     error?: string;
     canSubmitManualReview?: boolean;
+    missingFields?: string[];
   }>;
   submitManualOcrReview: (payload: {
     frontImage?: string;
     backImage?: string;
     declaredDob?: string;
     declaredCccd?: string;
-  }) => Promise<{ ok: boolean; error?: string }>;
+  }) => Promise<{ ok: boolean; error?: string; missingFields?: string[] }>;
   applyToClass: (
     classId: string,
     intro: string,
-    availableSlots: string[]
-  ) => { ok: boolean; error?: string };
+    availableSlots: string[],
+    proposedFee?: number
+  ) => Promise<ActionResult>;
+  /** 2.2.3 HĐ8 */
+  respondClassOffer: (offerId: string, decision: 'accept' | 'decline', reason?: string) => Promise<ActionResult>;
   createPaymentIntent: (
     classId: string,
     method: 'Chuyển khoản VietQR' | 'Ví điện tử' | 'Thẻ nội địa'
@@ -142,6 +169,7 @@ interface TikTeachContextValue {
     intentId: string,
     extra?: { otpCode?: string; cardLast4?: string }
   ) => Promise<{ ok: boolean; error?: string; unlockedPhone?: string }>;
+  /** 2.2.4 HĐ3: phụ huynh hoặc gia sư đề xuất lịch dạy thử */
   proposeTrialSchedule: (
     classId: string,
     payload: {
@@ -150,8 +178,9 @@ interface TikTeachContextValue {
       mode: 'Trực tiếp' | 'Trực tuyến';
       location: string;
       riskAck: boolean;
+      note?: string;
     }
-  ) => { ok: boolean; error?: string };
+  ) => Promise<ActionResult>;
   addTrialLog: (
     classId: string,
     payload: {
@@ -161,8 +190,37 @@ interface TikTeachContextValue {
       tutorComment: string;
       completed: boolean;
     }
-  ) => void;
-  requestRefund: (txId: string, reason: string) => void;
+  ) => Promise<ActionResult>;
+  /** 2.2.4 HĐ13–HĐ14 */
+  proposeOfficialSchedule: (
+    classId: string,
+    payload: {
+      startDate: string;
+      slots: OfficialScheduleSlot[];
+      mode: 'Trực tiếp' | 'Trực tuyến';
+      location: string;
+      note?: string;
+    }
+  ) => Promise<ActionResult>;
+  respondOfficialSchedule: (scheduleId: string, decision: 'agree' | 'reject', reason?: string) => Promise<ActionResult>;
+  /** 2.2.4 HĐ15 */
+  addLessonLog: (
+    classId: string,
+    payload: { sessionDate: string; durationMinutes: number; content: string; tutorComment: string }
+  ) => Promise<ActionResult>;
+  confirmLessonLog: (
+    logId: string,
+    decision: 'confirm' | 'issue',
+    feedback?: string,
+    escalate?: boolean
+  ) => Promise<ActionResult>;
+  /** HĐ20–HĐ21: tải minh chứng, trả id tệp để đính kèm */
+  uploadEvidence: (
+    classId: string,
+    fileName: string,
+    dataUrl: string
+  ) => Promise<ActionResult & { file?: { id: string; fileName: string; sizeBytes: number } }>;
+  requestRefund: (txId: string, reason: string) => Promise<ActionResult>;
   // Shared Workflows (PG-12, 20, 21, 22, 23)
   submitPostTrialConfirmation: (
     classId: string,
@@ -174,8 +232,9 @@ interface TikTeachContextValue {
       involvesOtherParty?: boolean;
       evidenceNote?: string;
       evidenceFileName?: string;
+      evidenceFileIds?: string[];
     }
-  ) => void;
+  ) => Promise<ActionResult & { requiresEvidence?: boolean }>;
   markNotificationRead: (notiId: string) => void;
   markAllNotificationsRead: () => void;
   requestBrowserNotificationPermission: () => Promise<void>;
@@ -192,36 +251,61 @@ interface TikTeachContextValue {
     category: string;
     description: string;
     evidenceFiles: string[];
-  }) => void;
-  supplementDispute: (disputeId: string, note: string, fileName?: string) => void;
-  submitReview: (payload: { classId: string; rating: number; comment: string }) => void;
+    evidenceFileIds?: string[];
+    caseType?: DisputeRecord['caseType'];
+  }) => Promise<ActionResult>;
+  supplementDispute: (
+    disputeId: string,
+    note: string,
+    fileName?: string,
+    evidenceFileIds?: string[]
+  ) => Promise<ActionResult>;
+  submitReview: (payload: {
+    classId: string;
+    rating: number;
+    comment: string;
+    stage?: ReviewRecord['stage'];
+  }) => Promise<ActionResult>;
   // Admin Workflows (PG-25..33)
   moderateClassPost: (
     classId: string,
-    action: 'Đã duyệt' | 'Yêu cầu sửa' | 'Từ chối' | 'Cảnh báo tài khoản',
+    action: 'Đã duyệt' | 'Yêu cầu sửa' | 'Từ chối' | 'Chặn vi phạm',
     reason: string,
     restrictionLevel?: AccountRestriction
-  ) => void;
+  ) => Promise<ActionResult>;
   reviewOcrProfile: (
     tutorId: string,
     action: 'Đã xác minh' | 'Cần bổ sung' | 'Từ chối',
     note: string
-  ) => void;
+  ) => Promise<ActionResult>;
   recordAdminIdImageView: (tutorId: string) => void;
+  /** 2.2.4 HĐ23–HĐ28 */
   settlePostTrialClass: (
     classId: string,
-    outcome: 'Hoàn tiền' | 'Không hoàn tiền' | 'Hủy lớp' | 'Mở lại lớp',
+    outcome: SettlementOutcome,
     note: string,
-    over14DayException?: boolean
-  ) => void;
-  resolveDispute: (disputeId: string, authenticity: string, verdict: string) => void;
+    over14DayException?: boolean,
+    extra?: {
+      refundMode?: RefundMode;
+      refundAmount?: number;
+      atFault?: 'parent' | 'tutor' | 'none';
+      penaltyLevel?: AccountRestriction;
+      authenticity?: string;
+    }
+  ) => Promise<ActionResult>;
+  resolveDispute: (
+    disputeId: string,
+    authenticity: string,
+    verdict: string,
+    requestMoreInfo?: string
+  ) => Promise<ActionResult>;
   updateAccountRestriction: (
     accountId: string,
     restriction: AccountRestriction,
     reason: string,
     reputationDelta?: number
-  ) => void;
-  updateSystemConfig: (nextConfig: SystemConfig) => void;
+  ) => Promise<ActionResult>;
+  updateSystemConfig: (nextConfig: SystemConfig) => Promise<ActionResult>;
 }
 
 const TikTeachContext = createContext<TikTeachContextValue | null>(null);
@@ -557,7 +641,12 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }).then((res) => {
         if (res.ok) {
           authTokenRef.current = res.token || null;
+          return;
         }
+        // Bị từ chối (ví dụ mở qua link công khai): trả lại state thật và chuyển sang đăng nhập
+        void refreshState();
+        announce(res.error || 'Không thể chuyển vai trò, vui lòng đăng nhập.');
+        navigate('/dang-nhap');
       });
       const label =
         role === 'guest'
@@ -569,15 +658,15 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           : 'Quản trị viên';
       announce(`Đã chuyển sang góc nhìn ${label}.`);
     },
-    [apiFetch, announce]
+    [apiFetch, announce, refreshState, navigate]
   );
 
   const resetDemoData = useCallback(async () => {
     authTokenRef.current = null;
     setViewSimMode('normal');
     setShortlistedClassIds(['cls-1']);
-    await apiFetch('/api/demo/reset', { method: 'POST' });
-    announce('Đã đặt lại dữ liệu hệ thống TikTeach về trạng thái ban đầu.');
+    const res = await apiFetch('/api/demo/reset', { method: 'POST' });
+    announce(res.ok ? 'Đã đặt lại dữ liệu hệ thống TikTeach về trạng thái ban đầu.' : res.error || 'Không thể đặt lại dữ liệu.');
   }, [apiFetch, announce]);
 
   const registerAccount: TikTeachContextValue['registerAccount'] = useCallback(
@@ -723,195 +812,100 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
   }, []);
 
-  const submitNewClass = useCallback(() => {
-    const nowIso = new Date().toISOString();
-    const deadline24h = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
-    const appDeadline = new Date(Date.now() + 72 * 3600 * 1000).toISOString();
-    const parentAcc =
-      stateRef.current.accounts.find((a) => a.id === stateRef.current.currentParentId) ||
-      stateRef.current.accounts[0];
-    const nextNum = stateRef.current.classes.length + 1;
-    const draft = stateRef.current.draftPost;
-    const newCls: ClassPosting = {
-      id: `cls-${Date.now()}`,
-      code: `TT-2026-${String(nextNum).padStart(2, '0')}`,
-      parentId: parentAcc.id,
-      parentName: parentAcc.fullName,
-      subject: draft.subject,
-      grade: draft.grade,
-      district: draft.district,
-      mode: draft.mode,
-      scheduleText: draft.scheduleText,
-      sessionsPerWeek: draft.sessionsPerWeek,
-      feePerSession: draft.feePerSession,
-      requirements: draft.requirements,
-      studentNote: draft.studentNote,
-      status: 'Đang tuyển',
-      moderationStatus: 'Chờ duyệt',
-      createdAt: nowIso,
-      approvalDeadline: deadline24h,
-      applicationDeadline: appDeadline,
-      selectedTutorIds: [],
-      protectedParentPhoneRef: parentAcc.phone,
-      parentConfirmation: { submitted: false },
-      tutorConfirmation: { submitted: false },
-    };
-
-    setState((prev) => ({
-      ...prev,
-      classes: [newCls, ...prev.classes],
-    }));
-
-    void apiFetch('/api/classes', {
-      method: 'POST',
-      body: JSON.stringify(draft),
-    });
-
-    announce(`Đã gửi bài đăng ${newCls.code}. Quản trị viên sẽ duyệt trong 24 giờ.`);
-    return newCls;
-  }, [apiFetch, announce]);
-
-  const resubmitClass: TikTeachContextValue['resubmitClass'] = useCallback(
-    (classId, patch) => {
-      setState((prev) => ({
-        ...prev,
-        classes: prev.classes.map((c) =>
-          c.id === classId
-            ? {
-                ...c,
-                ...patch,
-                moderationStatus: 'Chờ duyệt',
-                moderationReason: undefined,
-                approvalDeadline: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
-              }
-            : c
-        ),
-      }));
-      void apiFetch(`/api/classes/${classId}/resubmit`, {
-        method: 'PATCH',
-        body: JSON.stringify(patch),
-      });
-      announce('Đã sửa và gửi lại bài đăng để quản trị viên kiểm duyệt.');
+  /** Gọi API ghi dữ liệu: server là nguồn sự thật, lỗi nghiệp vụ được báo cho người dùng */
+  const mutate = useCallback(
+    async <T = Record<string, unknown>>(
+      path: string,
+      method: 'POST' | 'PATCH' | 'PUT' | 'DELETE',
+      body: unknown,
+      successMsg?: string
+    ): Promise<ActionResult & T> => {
+      try {
+        const res = await apiFetch<T>(path, {
+          method,
+          body: body === undefined ? undefined : JSON.stringify(body),
+        });
+        if (!res.ok) {
+          const error = res.error || 'Thao tác chưa thành công, vui lòng thử lại.';
+          announce(error);
+          return { ...res, ok: false, error };
+        }
+        if (successMsg) announce(successMsg);
+        return { ...res, ok: true };
+      } catch {
+        const error = 'Mất kết nối tới máy chủ, vui lòng thử lại.';
+        announce(error);
+        return { ok: false, error } as ActionResult & T;
+      }
     },
     [apiFetch, announce]
+  );
+
+  const submitNewClass: TikTeachContextValue['submitNewClass'] = useCallback(
+    () =>
+      mutate<{ createdClass?: ClassPosting }>(
+        '/api/classes',
+        'POST',
+        stateRef.current.draftPost,
+        'Đã gửi bài đăng. Quản trị viên sẽ duyệt trong 24 giờ.'
+      ),
+    [mutate]
+  );
+
+  const resubmitClass: TikTeachContextValue['resubmitClass'] = useCallback(
+    (classId, patch) =>
+      mutate(`/api/classes/${classId}/resubmit`, 'PATCH', patch, 'Đã sửa và gửi lại bài đăng để quản trị viên kiểm duyệt.'),
+    [mutate]
   );
 
   const closeClassPost: TikTeachContextValue['closeClassPost'] = useCallback(
-    (classId, reason) => {
-      setState((prev) => ({
-        ...prev,
-        classes: prev.classes.map((c) =>
-          c.id === classId ? { ...c, status: 'Đã hủy', cancelReason: reason } : c
-        ),
-      }));
-      void apiFetch(`/api/classes/${classId}/close`, {
-        method: 'POST',
-        body: JSON.stringify({ reason }),
-      });
-      announce('Đã đóng bài đăng lớp học.');
-    },
-    [apiFetch, announce]
+    (classId, reason) => mutate(`/api/classes/${classId}/close`, 'POST', { reason }, 'Đã đóng bài đăng lớp học.'),
+    [mutate]
   );
 
   const selectTutorsForClass: TikTeachContextValue['selectTutorsForClass'] = useCallback(
-    (classId, orderedTutorIds) => {
-      const cls = stateRef.current.classes.find((c) => c.id === classId);
-      if (!cls) return { ok: false, error: 'Không tìm thấy bài đăng.' };
-      if (orderedTutorIds.length === 0) {
-        return { ok: false, error: 'Vui lòng chọn ít nhất 1 gia sư trước khi gửi lựa chọn.' };
-      }
-      if (orderedTutorIds.length > 3) {
-        return { ok: false, error: 'Bạn chỉ có thể chọn tối đa 3 gia sư cho mỗi lớp.' };
-      }
-      if (cls.assignedTutorId) {
-        return { ok: false, error: 'Lớp này đã chốt gia sư và đang chờ thanh toán.' };
-      }
-      const primaryTutorId = orderedTutorIds[0];
-      const tutorObj = stateRef.current.tutors.find((t) => t.id === primaryTutorId);
-      if (tutorObj?.isBusyElsewhere) {
-        return {
-          ok: false,
-          error: `${tutorObj.fullName} vừa nhận lớp khác và không còn khả dụng.`,
-        };
-      }
-      const payDeadline = new Date(
-        Date.now() + stateRef.current.config.paymentDeadlineHours * 3600 * 1000
-      ).toISOString();
-
-      setState((prev) => ({
-        ...prev,
-        classes: prev.classes.map((c) =>
-          c.id === classId
-            ? {
-                ...c,
-                selectedTutorIds: orderedTutorIds,
-                assignedTutorId: primaryTutorId,
-                status: 'Được chọn',
-                paymentDeadline: payDeadline,
-              }
-            : c
-        ),
-      }));
-
-      void apiFetch(`/api/classes/${classId}/select-tutors`, {
-        method: 'POST',
-        body: JSON.stringify({ orderedTutorIds }),
-      });
-      announce(
-        `Đã chốt lựa chọn gia sư ưu tiên cho lớp ${cls.code}. Hệ thống đã mở thời hạn thanh toán.`
+    async (classId, orderedTutorIds) => {
+      const tutorId = orderedTutorIds[0];
+      if (!tutorId) return { ok: false, error: 'Vui lòng chọn 1 gia sư.' };
+      return mutate(
+        `/api/classes/${classId}/select-tutors`,
+        'POST',
+        { tutorId },
+        'Đã gửi yêu cầu nhận lớp. Gia sư cần xác nhận trước khi thanh toán phí nhận lớp.'
       );
-      return { ok: true };
     },
-    [apiFetch, announce]
+    [mutate]
   );
 
   const respondTrialSchedule: TikTeachContextValue['respondTrialSchedule'] = useCallback(
-    (classId, decision, rejectReason, parentRiskAck) => {
-      const nowIso = new Date().toISOString();
-      setState((prev) => ({
-        ...prev,
-        trialSchedules: prev.trialSchedules.map((s) =>
-          s.classId === classId
-            ? {
-                ...s,
-                parentStatus: decision,
-                rejectReason: decision === 'Từ chối' ? rejectReason : undefined,
-                parentRiskAckAt: parentRiskAck ? nowIso : s.parentRiskAckAt,
-              }
-            : s
-        ),
-        classes: prev.classes.map((c) =>
-          c.id === classId
-            ? { ...c, status: decision === 'Đã xác nhận' ? 'Chờ dạy thử' : 'Đã mở thông tin' }
-            : c
-        ),
-      }));
-      void apiFetch(`/api/classes/${classId}/trial-respond`, {
-        method: 'POST',
-        body: JSON.stringify({ decision, rejectReason, parentRiskAck }),
-      });
-      announce(
-        decision === 'Đã xác nhận'
-          ? 'Đã xác nhận lịch dạy thử.'
-          : 'Đã gửi lý do từ chối để gia sư đề xuất lại lịch mới.'
-      );
-    },
-    [apiFetch, announce]
+    (classId, decision, rejectReason, riskAck) =>
+      mutate(
+        `/api/classes/${classId}/trial-respond`,
+        'POST',
+        { decision, rejectReason, riskAck },
+        decision === 'Đã xác nhận' ? 'Đã xác nhận lịch dạy thử.' : 'Đã gửi lý do để bên kia đề xuất lịch mới.'
+      ),
+    [mutate]
   );
 
   const updateTutorProfile: TikTeachContextValue['updateTutorProfile'] = useCallback(
-    (patch) => {
-      setState((prev) => ({
-        ...prev,
-        tutors: prev.tutors.map((t) => (t.id === prev.currentTutorId ? { ...t, ...patch } : t)),
-      }));
-      void apiFetch('/api/tutors/profile', {
-        method: 'PATCH',
-        body: JSON.stringify(patch),
-      });
-      announce('Đã lưu thông tin hồ sơ gia sư.');
-    },
-    [apiFetch, announce]
+    (patch) => mutate('/api/tutors/profile', 'PATCH', patch, 'Đã lưu thông tin hồ sơ gia sư.'),
+    [mutate]
+  );
+
+  const uploadTutorDocument: TikTeachContextValue['uploadTutorDocument'] = useCallback(
+    (payload) => mutate('/api/tutors/documents', 'POST', payload, `Đã tải lên ${payload.docType.toLowerCase()}.`),
+    [mutate]
+  );
+
+  const uploadTutorAvatar: TikTeachContextValue['uploadTutorAvatar'] = useCallback(
+    (fileName, dataUrl) => mutate('/api/tutors/avatar', 'POST', { fileName, dataUrl }, 'Đã cập nhật ảnh đại diện.'),
+    [mutate]
+  );
+
+  const deleteTutorDocument: TikTeachContextValue['deleteTutorDocument'] = useCallback(
+    (documentId) => mutate(`/api/tutors/documents/${documentId}`, 'DELETE', undefined, 'Đã xóa giấy tờ.'),
+    [mutate]
   );
 
   const submitOcrVerification: TikTeachContextValue['submitOcrVerification'] = useCallback(
@@ -920,6 +914,7 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         ocrStatus?: string;
         code?: string;
         canSubmitManualReview?: boolean;
+        missingFields?: string[];
       }>('/api/ocr/verify', {
         method: 'POST',
         body: JSON.stringify(payload),
@@ -930,53 +925,58 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           code: res.code,
           error: res.error || 'Không thể phân tích ảnh căn cước.',
           canSubmitManualReview: res.canSubmitManualReview,
+          missingFields: res.missingFields,
         };
       }
-      announce('Đã hoàn tất đối chiếu căn cước OCR.');
+      announce(
+        res.ocrStatus === 'Chờ thẩm định'
+          ? 'OCR khớp thông tin. Hồ sơ đang chờ quản trị viên thẩm định.'
+          : `Kết quả đối chiếu: ${res.ocrStatus}.`
+      );
       return { ok: true, ocrStatus: res.ocrStatus };
     },
     [apiFetch, announce]
   );
 
   const submitManualOcrReview: TikTeachContextValue['submitManualOcrReview'] = useCallback(
-    async (payload) => {
-      const res = await apiFetch('/api/ocr/manual-submit', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-      if (!res.ok) {
-        return { ok: false, error: res.error || 'Không thể gửi ảnh kiểm duyệt thủ công.' };
-      }
-      announce('Đã gửi ảnh CCCD vào hàng chờ quản trị viên kiểm duyệt thủ công.');
-      return { ok: true };
-    },
-    [apiFetch, announce]
+    (payload) =>
+      mutate<{ missingFields?: string[] }>(
+        '/api/ocr/manual-submit',
+        'POST',
+        payload,
+        'Đã gửi ảnh CCCD vào hàng chờ quản trị viên kiểm duyệt thủ công.'
+      ),
+    [mutate]
   );
 
   const applyToClass: TikTeachContextValue['applyToClass'] = useCallback(
-    (classId, intro, availableSlots) => {
+    async (classId, intro, availableSlots, proposedFee) => {
       const tutor = stateRef.current.tutors.find((t) => t.id === stateRef.current.currentTutorId);
       if (!tutor) return { ok: false, error: 'Không tìm thấy hồ sơ gia sư.' };
-      if (tutor.restriction === 'Tạm hạn chế' || tutor.restriction === 'Chặn') {
-        return { ok: false, error: 'Tài khoản đang bị hạn chế nên tạm thời chưa thể ứng tuyển.' };
-      }
       if (tutor.ocrStatus !== 'Đã xác minh') {
-        return { ok: false, error: 'Cần hoàn tất xác minh căn cước OCR trước khi ứng tuyển.' };
+        return { ok: false, error: 'Hồ sơ cần được quản trị viên xác minh trước khi ứng tuyển.' };
       }
-      const already = stateRef.current.applications.some(
-        (a) => a.classId === classId && a.tutorId === tutor.id
+      return mutate(
+        '/api/tutors/apply',
+        'POST',
+        { classId, intro, availableSlots, proposedFee: proposedFee ?? tutor.expectedFee },
+        'Đã gửi hồ sơ ứng tuyển. Hệ thống đã tính điểm phù hợp và xếp hạng.'
       );
-      if (already) {
-        return { ok: false, error: 'Bạn đã gửi hồ sơ cho lớp này rồi.' };
-      }
-      void apiFetch('/api/tutors/apply', {
-        method: 'POST',
-        body: JSON.stringify({ classId, intro, availableSlots }),
-      });
-      announce('Đã gửi hồ sơ ứng tuyển thành công.');
-      return { ok: true };
     },
-    [apiFetch, announce]
+    [mutate]
+  );
+
+  const respondClassOffer: TikTeachContextValue['respondClassOffer'] = useCallback(
+    (offerId, decision, reason) =>
+      mutate(
+        `/api/offers/${offerId}/respond`,
+        'POST',
+        { decision, reason },
+        decision === 'accept'
+          ? 'Đã xác nhận nhận lớp. Vui lòng thanh toán phí nhận lớp trước hạn.'
+          : 'Đã từ chối nhận lớp. Phụ huynh sẽ chọn ứng viên khác.'
+      ),
+    [mutate]
   );
 
   const createPaymentIntent: TikTeachContextValue['createPaymentIntent'] = useCallback(
@@ -1005,14 +1005,14 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (!res.ok) {
         return { ok: false, error: res.error || 'Thanh toán chưa được xác nhận.' };
       }
-      announce('Thanh toán thành công. Số điện thoại phụ huynh đã được mở.');
+      announce('Thanh toán thành công. Phí được ký quỹ, thông tin liên hệ đã mở.');
       return { ok: true, unlockedPhone: res.unlockedPhone };
     },
     [apiFetch, announce]
   );
 
   const proposeTrialSchedule: TikTeachContextValue['proposeTrialSchedule'] = useCallback(
-    (classId, payload) => {
+    async (classId, payload) => {
       const todayYmd = new Date().toISOString().slice(0, 10);
       if (payload.date < todayYmd) {
         return { ok: false, error: 'Không thể chọn ngày dạy thử trong quá khứ.' };
@@ -1020,56 +1020,88 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const cls = stateRef.current.classes.find((c) => c.id === classId);
       const refStart = cls?.unlockedAt || new Date().toISOString();
       const diffDays = daysBetween(refStart, payload.date);
-      const isOver14 = diffDays > stateRef.current.config.trialWarningDays;
-      if (isOver14 && !payload.riskAck) {
+      const limit = stateRef.current.config.trialWarningDays;
+      if (diffDays > limit && !payload.riskAck) {
         return {
           ok: false,
-          error: `Lịch hẹn cách ngày mở thông tin ${diffDays} ngày (quá mốc ${stateRef.current.config.trialWarningDays} ngày). Vui lòng xác nhận bạn đã hiểu lưu ý hoàn tiền trước khi gửi.`,
+          error: `Lịch hẹn cách ngày mở thông tin ${diffDays} ngày (quá mốc ${limit} ngày). Vui lòng xác nhận bạn đã hiểu lưu ý hoàn tiền trước khi gửi.`,
         };
       }
-      void apiFetch(`/api/classes/${classId}/trial-schedule`, {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-      announce('Đã ghi lịch dạy thử và gửi thông báo tới phụ huynh.');
-      return { ok: true };
+      return mutate(
+        `/api/classes/${classId}/trial-schedule`,
+        'POST',
+        payload,
+        'Đã gửi đề xuất lịch dạy thử, chờ bên còn lại xác nhận.'
+      );
     },
-    [apiFetch, announce]
+    [mutate]
   );
 
   const addTrialLog: TikTeachContextValue['addTrialLog'] = useCallback(
-    (classId, payload) => {
-      void apiFetch(`/api/classes/${classId}/trial-logs`, {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-      announce('Đã lưu nhật ký buổi dạy thử.');
-    },
-    [apiFetch, announce]
+    (classId, payload) => mutate(`/api/classes/${classId}/trial-logs`, 'POST', payload, 'Đã lưu nhật ký buổi dạy thử.'),
+    [mutate]
+  );
+
+  const proposeOfficialSchedule: TikTeachContextValue['proposeOfficialSchedule'] = useCallback(
+    (classId, payload) =>
+      mutate(`/api/classes/${classId}/official-schedule`, 'POST', payload, 'Đã gửi đề xuất lịch học chính thức.'),
+    [mutate]
+  );
+
+  const respondOfficialSchedule: TikTeachContextValue['respondOfficialSchedule'] = useCallback(
+    (scheduleId, decision, reason) =>
+      mutate(
+        `/api/official-schedules/${scheduleId}/respond`,
+        'POST',
+        { decision, reason },
+        decision === 'agree' ? 'Đã chốt lịch học chính thức.' : 'Đã gửi lý do chưa đồng ý lịch học.'
+      ),
+    [mutate]
+  );
+
+  const addLessonLog: TikTeachContextValue['addLessonLog'] = useCallback(
+    (classId, payload) => mutate(`/api/classes/${classId}/lesson-logs`, 'POST', payload, 'Đã lưu nhật ký buổi học.'),
+    [mutate]
+  );
+
+  const confirmLessonLog: TikTeachContextValue['confirmLessonLog'] = useCallback(
+    (logId, decision, feedback, escalate) =>
+      mutate(
+        `/api/lesson-logs/${logId}/confirm`,
+        'POST',
+        { decision, feedback, escalate },
+        decision === 'confirm' ? 'Đã xác nhận buổi học.' : 'Đã gửi phản hồi về buổi học.'
+      ),
+    [mutate]
+  );
+
+  const uploadEvidence: TikTeachContextValue['uploadEvidence'] = useCallback(
+    (classId, fileName, dataUrl) =>
+      mutate<{ file?: { id: string; fileName: string; sizeBytes: number } }>(
+        '/api/uploads/evidence',
+        'POST',
+        { classId, fileName, dataUrl },
+        `Đã tải lên minh chứng ${fileName}.`
+      ),
+    [mutate]
   );
 
   const requestRefund: TikTeachContextValue['requestRefund'] = useCallback(
-    (txId, reason) => {
-      void apiFetch(`/api/transactions/${txId}/refund-request`, {
-        method: 'POST',
-        body: JSON.stringify({ reason }),
-      });
-      announce('Đã gửi yêu cầu hoàn tiền tới quản trị viên.');
-    },
-    [apiFetch, announce]
+    (txId, reason) =>
+      mutate(`/api/transactions/${txId}/refund-request`, 'POST', { reason }, 'Đã gửi yêu cầu hoàn tiền tới quản trị viên.'),
+    [mutate]
   );
 
-  const submitPostTrialConfirmation: TikTeachContextValue['submitPostTrialConfirmation'] =
-    useCallback(
-      (classId, _role, payload) => {
-        void apiFetch(`/api/classes/${classId}/post-trial-confirm`, {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        });
-        announce('Đã ghi nhận xác nhận sau dạy thử của bạn.');
-      },
-      [apiFetch, announce]
-    );
+  const submitPostTrialConfirmation: TikTeachContextValue['submitPostTrialConfirmation'] = useCallback(
+    (classId, _role, payload) =>
+      mutate<{ requiresEvidence?: boolean }>(
+        `/api/classes/${classId}/post-trial-confirm`,
+        'POST',
+        payload,
+        'Đã ghi nhận xác nhận sau dạy thử của bạn.'
+      ),
+    [mutate]
+  );
 
   const markNotificationRead = useCallback(
     (notiId: string) => {
@@ -1174,58 +1206,41 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const submitDispute: TikTeachContextValue['submitDispute'] = useCallback(
-    (payload) => {
-      void apiFetch('/api/disputes', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-      announce('Đã gửi khiếu nại và lưu minh chứng.');
-    },
-    [apiFetch, announce]
+    (payload) => mutate('/api/disputes', 'POST', payload, 'Đã gửi khiếu nại và lưu minh chứng.'),
+    [mutate]
   );
 
   const supplementDispute: TikTeachContextValue['supplementDispute'] = useCallback(
-    (disputeId, note, fileName) => {
-      void apiFetch(`/api/disputes/${disputeId}/supplement`, {
-        method: 'POST',
-        body: JSON.stringify({ note, fileName }),
-      });
-      announce('Đã bổ sung thông tin cho khiếu nại.');
-    },
-    [apiFetch, announce]
+    (disputeId, note, fileName, evidenceFileIds) =>
+      mutate(
+        `/api/disputes/${disputeId}/supplement`,
+        'POST',
+        { note, fileName, evidenceFileIds },
+        'Đã bổ sung minh chứng cho hồ sơ.'
+      ),
+    [mutate]
   );
 
   const submitReview: TikTeachContextValue['submitReview'] = useCallback(
-    (payload) => {
-      void apiFetch('/api/reviews', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-      announce('Đã gửi đánh giá và cập nhật hồ sơ uy tín.');
-    },
-    [apiFetch, announce]
+    (payload) => mutate('/api/reviews', 'POST', payload, 'Đã gửi đánh giá, điểm uy tín được cập nhật tự động.'),
+    [mutate]
   );
 
   const moderateClassPost: TikTeachContextValue['moderateClassPost'] = useCallback(
-    (classId, action, reason, restrictionLevel) => {
-      void apiFetch(`/api/admin/classes/${classId}/moderate`, {
-        method: 'POST',
-        body: JSON.stringify({ action, reason, restrictionLevel }),
-      });
-      announce(`Đã cập nhật trạng thái kiểm duyệt: ${action}.`);
-    },
-    [apiFetch, announce]
+    (classId, action, reason, restrictionLevel) =>
+      mutate(
+        `/api/admin/classes/${classId}/moderate`,
+        'POST',
+        { action, reason, restrictionLevel },
+        `Đã cập nhật trạng thái kiểm duyệt: ${action}.`
+      ),
+    [mutate]
   );
 
   const reviewOcrProfile: TikTeachContextValue['reviewOcrProfile'] = useCallback(
-    (tutorId, action, note) => {
-      void apiFetch(`/api/admin/tutors/${tutorId}/ocr-review`, {
-        method: 'POST',
-        body: JSON.stringify({ action, note }),
-      });
-      announce(`Đã xử lý hồ sơ OCR: ${action}.`);
-    },
-    [apiFetch, announce]
+    (tutorId, action, note) =>
+      mutate(`/api/admin/tutors/${tutorId}/ocr-review`, 'POST', { action, note }, `Đã thẩm định hồ sơ: ${action}.`),
+    [mutate]
   );
 
   const recordAdminIdImageView = useCallback(
@@ -1238,48 +1253,42 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const settlePostTrialClass: TikTeachContextValue['settlePostTrialClass'] = useCallback(
-    (classId, outcome, note, over14DayException) => {
-      void apiFetch(`/api/admin/classes/${classId}/settle`, {
-        method: 'POST',
-        body: JSON.stringify({ outcome, note, over14DayException }),
-      });
-      announce(`Đã lưu quyết định "${outcome}".`);
-    },
-    [apiFetch, announce]
+    (classId, outcome, note, over14DayException, extra) =>
+      mutate(
+        `/api/admin/classes/${classId}/settle`,
+        'POST',
+        { outcome, note, over14DayException, ...extra },
+        `Đã lưu kết luận "${outcome}" và thông báo cho hai bên.`
+      ),
+    [mutate]
   );
 
   const resolveDispute: TikTeachContextValue['resolveDispute'] = useCallback(
-    (disputeId, authenticity, verdict) => {
-      void apiFetch(`/api/admin/disputes/${disputeId}/resolve`, {
-        method: 'POST',
-        body: JSON.stringify({ authenticity, verdict }),
-      });
-      announce('Đã ghi nhận kết luận khiếu nại.');
-    },
-    [apiFetch, announce]
+    (disputeId, authenticity, verdict, requestMoreInfo) =>
+      mutate(
+        `/api/admin/disputes/${disputeId}/resolve`,
+        'POST',
+        { authenticity, verdict, requestMoreInfo },
+        requestMoreInfo ? 'Đã yêu cầu các bên bổ sung minh chứng.' : 'Đã ghi nhận kết luận khiếu nại.'
+      ),
+    [mutate]
   );
 
-  const updateAccountRestriction: TikTeachContextValue['updateAccountRestriction'] =
-    useCallback(
-      (accountId, restriction, reason, reputationDelta = 0) => {
-        void apiFetch(`/api/admin/accounts/${accountId}/restriction`, {
-          method: 'POST',
-          body: JSON.stringify({ restriction, reason, reputationDelta }),
-        });
-        announce(`Đã cập nhật trạng thái tài khoản sang ${restriction}.`);
-      },
-      [apiFetch, announce]
-    );
+  const updateAccountRestriction: TikTeachContextValue['updateAccountRestriction'] = useCallback(
+    (accountId, restriction, reason, reputationDelta = 0) =>
+      mutate(
+        `/api/admin/accounts/${accountId}/restriction`,
+        'POST',
+        { restriction, reason, reputationDelta },
+        `Đã cập nhật trạng thái tài khoản sang ${restriction}.`
+      ),
+    [mutate]
+  );
 
   const updateSystemConfig: TikTeachContextValue['updateSystemConfig'] = useCallback(
-    (nextConfig) => {
-      void apiFetch('/api/admin/config', {
-        method: 'PUT',
-        body: JSON.stringify(nextConfig),
-      });
-      announce('Đã cập nhật cấu hình tham số và ghi nhật ký hệ thống.');
-    },
-    [apiFetch, announce]
+    (nextConfig) =>
+      mutate('/api/admin/config', 'PUT', nextConfig, 'Đã cập nhật cấu hình tham số và ghi nhật ký hệ thống.'),
+    [mutate]
   );
 
   const queryParams = new URLSearchParams(urlState.search);
@@ -1325,13 +1334,22 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         selectTutorsForClass,
         respondTrialSchedule,
         updateTutorProfile,
+        uploadTutorDocument,
+        uploadTutorAvatar,
+        deleteTutorDocument,
         submitOcrVerification,
         submitManualOcrReview,
         applyToClass,
+        respondClassOffer,
         createPaymentIntent,
         confirmPaymentIntent,
         proposeTrialSchedule,
         addTrialLog,
+        proposeOfficialSchedule,
+        respondOfficialSchedule,
+        addLessonLog,
+        confirmLessonLog,
+        uploadEvidence,
         requestRefund,
         submitPostTrialConfirmation,
         markNotificationRead,

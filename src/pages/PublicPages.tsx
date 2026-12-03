@@ -125,7 +125,7 @@ export const HomePage: React.FC = () => {
             {
               num: '02',
               title: 'Không trùng lịch, khóa chốt một gia sư',
-              desc: 'Phụ huynh chọn tối đa 3 gia sư theo thứ tự ưu tiên. Hệ thống chốt đúng một gia sư cho mỗi lớp, tránh nhận chồng chéo.',
+              desc: 'Mỗi lớp nhận tối đa 5 ứng viên, được xếp hạng theo mức phù hợp và uy tín. Phụ huynh chọn 1 gia sư; gia sư xác nhận nhận lớp rồi thanh toán phí.',
             },
             {
               num: '03',
@@ -260,10 +260,10 @@ export const HomePage: React.FC = () => {
                     <span className="font-bold text-[#0F241D]">Toán Lớp 11 · Cầu Giấy</span>
                     <StatusBadge status="Đã ứng tuyển" />
                   </div>
-                  <p className="text-[14px] text-[#51605A]">4 gia sư đã xác minh OCR đang chờ bạn chọn ưu tiên.</p>
+                  <p className="text-[14px] text-[#51605A]">4 gia sư đã xác minh OCR đang chờ bạn chọn.</p>
                   <div className="flex justify-between border-t border-[#D8DFDC] pt-3 text-[14px]">
                     <span className="font-mono-tabular font-bold text-[#0F241D]">250.000 đ/buổi</span>
-                    <span className="font-semibold text-[#C84B28]">Chọn tối đa 3 gia sư</span>
+                    <span className="font-semibold text-[#C84B28]">Chọn 1 gia sư</span>
                   </div>
                 </div>
               </div>

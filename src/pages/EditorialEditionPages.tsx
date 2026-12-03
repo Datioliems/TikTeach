@@ -550,8 +550,8 @@ const LIFECYCLE_STAGES = [
   },
   {
     num: '02',
-    title: 'Xếp hạng phù hợp & Chọn tối đa 3 gia sư',
-    summary: 'Hệ thống chấm điểm mức độ khớp môn học, khu vực, lịch rảnh và uy tín thực tế để phụ huynh sắp xếp thứ tự ưu tiên 1, 2, 3.',
+    title: 'Xếp hạng phù hợp & Chọn 1 gia sư',
+    summary: 'Mỗi lớp nhận tối đa 5 hồ sơ. Hệ thống chấm điểm khớp môn học, khu vực, học phí, lịch rảnh, kinh nghiệm và cộng uy tín để xếp hạng, phụ huynh chọn 1 gia sư.',
     guarantee: 'Khóa chốt duy nhất 1 gia sư nhận lớp, không trùng lịch',
     metric: '1 đến 2 ngày ghép lớp',
     img: IMAGE_ASSETS.tutorAvatar,
@@ -793,7 +793,7 @@ export const EditorialHomePage: React.FC = () => {
                       {spotlightClass.scheduleText}
                     </p>
                     <p className="tt-caption mt-0.5 text-[12px] text-[#51605A]">
-                      Ưu tiên chọn tối đa 3 gia sư xác minh OCR
+                      Tối đa 5 ứng viên đã xác minh, chọn 1 gia sư
                     </p>
                   </div>
                 </div>
@@ -2046,7 +2046,7 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
   const activeCandidate =
     candidateTutors.find((c) => c.tutor.id === selectedTutorId) || candidateTutors[0];
 
-  const handleQuickApply = (e: React.FormEvent) => {
+  const handleQuickApply = async (e: React.FormEvent) => {
     e.preventDefault();
     if (state.currentRole === 'guest') {
       navigate(`/dang-nhap?tiepTuc=${encodeURIComponent(`/lop-hoc/${cls.id}`)}`);
@@ -2055,7 +2055,7 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
     if (state.currentRole !== 'tutor') {
       switchRole('tutor');
     }
-    const res = applyToClass(cls.id, introText, [cls.scheduleText]);
+    const res = await applyToClass(cls.id, introText, [cls.scheduleText], cls.feePerSession);
     if (!res.ok) {
       setApplyNotice(res.error || 'Vui lòng hoàn thiện hồ sơ gia sư trước khi ứng tuyển.');
       return;
@@ -2314,7 +2314,7 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
                 onClick={() => navigate(`/phu-huynh/bai-dang/${cls.id}`)}
                 className="tt-press min-h-[48px] flex-1 rounded-lg bg-[#0F241D] px-5 text-[15px] font-semibold text-white hover:bg-[#1B5E4A]"
               >
-                Chọn tối đa 3 gia sư
+                Xem ứng viên &amp; chọn gia sư
               </button>
             ) : (
               <button

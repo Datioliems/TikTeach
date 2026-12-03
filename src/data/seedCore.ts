@@ -841,7 +841,7 @@ export function createSeedStateCore(): TikTeachState {
         targetRole: 'parent',
         title: 'Lớp TT-2026-01 đã có 4 gia sư ứng tuyển',
         actor: 'Hệ thống ghép lớp TikTeach',
-        actionRequired: 'Chọn tối đa 3 gia sư và xếp thứ tự ưu tiên',
+        actionRequired: 'Xem bảng xếp hạng và chọn 1 gia sư',
         deadlineText: 'Còn 48 giờ',
         linkTo: '/phu-huynh/bai-dang/cls-1',
         read: false,
