@@ -81,11 +81,11 @@ const TikTeachRouter: React.FC = () => {
       : 'public';
 
   const resolveRoute = (): RouteMatch => {
-    // ED-01..ED-03: Tuyến đường trực tiếp cho Ấn phẩm Biên tập (DESIGN.md)
+    // ED-01..ED-03: Tuyến đường trực tiếp
     if (currentPath === '/an-pham') {
       return {
         shell: 'public',
-        pageTitle: 'Trang chủ Biên tập',
+        pageTitle: 'Trang chủ',
         node: <EditorialHomePage />,
         isEditorial: true,
       };
@@ -93,7 +93,7 @@ const TikTeachRouter: React.FC = () => {
     if (currentPath === '/an-pham/lop-hoc') {
       return {
         shell: 'public',
-        pageTitle: 'Tuyển chọn lớp học',
+        pageTitle: 'Tìm lớp học',
         node: <EditorialClassCatalogPage />,
         isEditorial: true,
       };
@@ -108,11 +108,11 @@ const TikTeachRouter: React.FC = () => {
       };
     }
 
-    // ED-04..ED-07: Các trang Biên tập mở rộng (Đội ngũ Gia sư, Quy trình, Tạp chí, Văn phòng)
+    // ED-04..ED-07: Các trang mở rộng
     if (currentPath === '/doi-ngu-gia-su' || currentPath === '/an-pham/gia-su') {
       return {
         shell: 'public',
-        pageTitle: 'Đội ngũ gia sư xác minh',
+        pageTitle: 'Danh sách gia sư',
         node: <EditorialTutorsDirectoryPage />,
         isEditorial: true,
       };
@@ -128,7 +128,7 @@ const TikTeachRouter: React.FC = () => {
     if (currentPath === '/tap-chi' || currentPath === '/an-pham/tap-chi') {
       return {
         shell: 'public',
-        pageTitle: 'Tạp chí Giáo dục Hà Nội',
+        pageTitle: 'Kinh nghiệm dạy & học',
         node: <EditorialJournalPage />,
         isEditorial: true,
       };
@@ -136,7 +136,7 @@ const TikTeachRouter: React.FC = () => {
     if (currentPath === '/van-phong' || currentPath === '/an-pham/van-phong') {
       return {
         shell: 'public',
-        pageTitle: 'Văn phòng Điều phối & Liên hệ',
+        pageTitle: 'Hỗ trợ & Liên hệ',
         node: <EditorialContactPage />,
         isEditorial: true,
       };
@@ -159,7 +159,7 @@ const TikTeachRouter: React.FC = () => {
       if (webEdition === 'editorial') {
         return {
           shell: state.currentRole === 'tutor' ? 'tutor' : 'public',
-          pageTitle: 'Tuyển chọn lớp học',
+          pageTitle: 'Tìm lớp học',
           node: <EditorialClassCatalogPage />,
           isEditorial: true,
         };

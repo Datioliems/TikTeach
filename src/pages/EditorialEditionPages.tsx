@@ -152,7 +152,7 @@ export const EditorialShell: React.FC<{ children: React.ReactNode }> = ({ childr
           </a>
 
           {/* Zone 2: 5 Single-line Webpage Links */}
-          <nav aria-label="Điều hướng ấn phẩm TikTeach" className="hidden items-center gap-5 md:flex lg:gap-6">
+          <nav aria-label="Điều hướng TikTeach" className="hidden items-center gap-5 md:flex lg:gap-6">
             <a
               href="/"
               onClick={(e) => {
@@ -201,7 +201,7 @@ export const EditorialShell: React.FC<{ children: React.ReactNode }> = ({ childr
               }}
               className={navLinkClass('/tap-chi')}
             >
-              Tạp chí
+              Cẩm nang
             </a>
           </nav>
 
@@ -288,11 +288,11 @@ export const EditorialShell: React.FC<{ children: React.ReactNode }> = ({ childr
             <nav aria-label="Menu di động" className="flex flex-col gap-1.5">
               {[
                 { to: '/', label: 'Trang chủ' },
-                { to: '/lop-hoc', label: 'Tuyển chọn lớp học' },
-                { to: '/doi-ngu-gia-su', label: 'Đội ngũ gia sư' },
+                { to: '/lop-hoc', label: 'Tìm lớp học' },
+                { to: '/doi-ngu-gia-su', label: 'Danh sách gia sư' },
                 { to: '/quy-trinh', label: 'Quy trình & Xác minh OCR' },
-                { to: '/tap-chi', label: 'Tạp chí Nhịp học' },
-                { to: '/van-phong', label: 'Văn phòng & Liên hệ Hà Nội' },
+                { to: '/tap-chi', label: 'Kinh nghiệm dạy & học' },
+                { to: '/van-phong', label: 'Hỗ trợ & Liên hệ' },
                 { to: '/phu-huynh/bai-dang', label: 'Cổng Phụ huynh' },
                 { to: '/gia-su/lop-cua-toi', label: 'Cổng Gia sư' },
                 { to: '/quan-tri', label: 'Quản trị hệ thống' },
@@ -490,7 +490,7 @@ export const EditorialShell: React.FC<{ children: React.ReactNode }> = ({ childr
                     }}
                     className="text-left font-semibold text-[#E0633C] underline underline-offset-4 hover:text-white"
                   >
-                    Mở Bản Hệ thống chuẩn
+                    Chuyển giao diện quản lý
                   </button>
                 </li>
                 <li>
@@ -522,8 +522,8 @@ export const EditorialShell: React.FC<{ children: React.ReactNode }> = ({ childr
           </div>
 
           <div className="mt-10 flex flex-wrap items-center justify-between gap-4 border-t border-white/15 pt-6 text-[13px] text-[#BAC4C0]">
-            <span>© 2026 TikTeach. Ấn phẩm Kết nối Gia sư &amp; Quản lý Lớp học Minh bạch.</span>
-            <span className="font-mono-tabular">Hà Nội, Ấn phẩm TikTeach 2026</span>
+            <span>© 2026 TikTeach. Nền tảng Kết nối Gia sư &amp; Quản lý Lớp học Minh bạch.</span>
+            <span className="font-mono-tabular">Hà Nội, TikTeach 2026</span>
           </div>
         </div>
       </footer>
@@ -555,7 +555,7 @@ const LIFECYCLE_STAGES = [
     guarantee: 'Khóa chốt duy nhất 1 gia sư nhận lớp, không trùng lịch',
     metric: '1 đến 2 ngày ghép lớp',
     img: IMAGE_ASSETS.tutorAvatar,
-    alt: 'Chân dung gia sư tiêu biểu tại Hà Nội',
+    alt: 'Chân dung gia sư tại Hà Nội',
     ctaLabel: 'Xem hồ sơ gia sư mẫu',
     ctaTo: '/gia-su/tutor-1',
   },
@@ -567,7 +567,7 @@ const LIFECYCLE_STAGES = [
     metric: 'Minh bạch biên lai',
     img: IMAGE_ASSETS.onlineTutor,
     alt: 'Gia sư trao đổi giáo án trực tuyến sau khi mở thông tin lớp',
-    ctaLabel: 'Khám phá danh mục lớp',
+    ctaLabel: 'Xem danh sách lớp học',
     ctaTo: '/lop-hoc',
   },
   {
@@ -635,10 +635,7 @@ export const EditorialHomePage: React.FC = () => {
         <div className="mx-auto max-w-[1280px] px-4 py-12 sm:px-6 lg:py-18">
           <div className="grid items-center gap-10 lg:grid-cols-12">
             <div data-gsap="hero-scroll-text" className="lg:col-span-7">
-              <p data-gsap="hero-kicker" className="tt-kicker text-[#C84B28]">
-                Ấn phẩm Tuyển chọn Hà Nội
-              </p>
-              <h1 className="mt-4 text-[42px] font-extrabold leading-[1.06] tracking-tight text-[#0F241D] sm:text-[58px]">
+              <h1 className="text-[42px] font-extrabold leading-[1.06] tracking-tight text-[#0F241D] sm:text-[58px]">
                 <span data-gsap="hero-title" data-gsap-split="words" className="block">
                   Kết nối gia sư{' '}
                   <span className="font-display italic font-normal text-[#C84B28]">xứng tầm</span>,
@@ -823,9 +820,8 @@ export const EditorialHomePage: React.FC = () => {
       <section className="mx-auto max-w-[1280px] px-4 py-16 sm:px-6">
         <div data-gsap="reveal-up" className="flex flex-wrap items-end justify-between gap-4 pb-5">
           <div>
-            <p className="tt-kicker text-[#C84B28]">Tuyển chọn lớp học</p>
-            <h2 className="tt-section-heading mt-2 text-[#0F241D]">
-              Lớp học nổi bật vừa được kiểm duyệt
+            <h2 className="tt-section-heading text-[#0F241D]">
+              Lớp học đang tuyển gia sư
             </h2>
           </div>
           <a
@@ -960,9 +956,8 @@ export const EditorialHomePage: React.FC = () => {
         <div className="mx-auto max-w-[1280px] px-4 sm:px-6">
           <div data-gsap="reveal-up" className="flex flex-wrap items-end justify-between gap-4">
             <div>
-              <p className="tt-kicker text-[#C84B28]">Kiến trúc bảo vệ 4 chặng</p>
-              <h2 className="tt-section-heading mt-2 text-[#0F241D]">
-                Từ lúc duyệt bài đến buổi dạy chính thức
+              <h2 className="tt-section-heading text-[#0F241D]">
+                Hệ thống minh bạch và rõ ràng cho cả phụ huynh và gia sư
               </h2>
             </div>
           </div>
@@ -1026,7 +1021,7 @@ export const EditorialHomePage: React.FC = () => {
                   />
                   <div className="flex items-center justify-between border-t border-[#D8DFDC] bg-[#F6F8F7] px-5 py-2.5 text-[13px]">
                     <span className="font-mono-tabular font-semibold text-[#C84B28]">
-                      Chặng {activeStage.num} / 04
+                      Bước {activeStage.num} / 04
                     </span>
                     <span className="font-medium text-[#51605A]">{activeStage.metric}</span>
                   </div>
@@ -1060,7 +1055,7 @@ export const EditorialHomePage: React.FC = () => {
                     </a>
                     <span className="flex items-center gap-1.5 text-[13px] font-medium text-[#51605A]">
                       <Layers className="h-4 w-4 text-[#C84B28]" aria-hidden="true" />
-                      <span>Quy trình chuẩn hóa</span>
+                      <span>Quy trình minh bạch</span>
                     </span>
                   </div>
                 </div>
@@ -1088,9 +1083,8 @@ export const EditorialHomePage: React.FC = () => {
             </div>
 
             <div data-gsap="reveal-up" className="lg:col-span-5">
-              <p className="tt-kicker text-[#C84B28]">Trung tâm vận hành</p>
-              <h2 className="mt-2 font-display text-[30px] font-bold leading-tight text-[#0F241D]">
-                Văn phòng Kiểm duyệt Hà Nội
+              <h2 className="font-display text-[30px] font-bold leading-tight text-[#0F241D]">
+                Văn phòng hỗ trợ tại Hà Nội
               </h2>
 
               <div className="mt-6 space-y-3 border-t border-[#D8DFDC] pt-5 text-[14px]">
@@ -1150,9 +1144,8 @@ export const EditorialHomePage: React.FC = () => {
           </div>
 
           <div data-gsap="reveal-up" className="lg:col-span-6">
-            <p className="tt-kicker text-[#C84B28]">Chuẩn xác minh &amp; đồng hành</p>
-            <h2 className="tt-section-heading mt-2 text-[#0F241D]">
-              Công nghệ đối chiếu kết hợp con người kiểm tra
+            <h2 className="tt-section-heading text-[#0F241D]">
+              Xác minh danh tính gia sư rõ ràng, an toàn
             </h2>
 
             {featuredTutor && (
@@ -1187,7 +1180,7 @@ export const EditorialHomePage: React.FC = () => {
                     }}
                     className="mt-2 inline-block text-[14px] font-semibold text-[#1B5E4A] underline underline-offset-4 hover:text-[#C84B28]"
                   >
-                    Xem hồ sơ gia sư tiêu biểu
+                    Xem hồ sơ gia sư
                   </a>
                 </div>
               </div>
@@ -1202,9 +1195,8 @@ export const EditorialHomePage: React.FC = () => {
           <div className="grid gap-10 lg:grid-cols-12 lg:items-start">
             {/* Parent Testimonials */}
             <div data-gsap="reveal-up" className="lg:col-span-6">
-              <p className="tt-kicker text-[#C84B28]">Phản hồi từ gia đình</p>
-              <h2 className="mt-2 font-display text-[30px] font-bold text-[#0F241D]">
-                Đánh giá thực tế sau giai đoạn dạy thử
+              <h2 className="font-display text-[30px] font-bold text-[#0F241D]">
+                Đánh giá từ phụ huynh sau dạy thử
               </h2>
 
               <div className="mt-6 space-y-4">
@@ -1250,9 +1242,8 @@ export const EditorialHomePage: React.FC = () => {
             {/* Interactive 14-Day Trial Log Preview */}
             {activeTrialLog && (
               <div data-gsap="reveal-up" className="lg:col-span-6">
-                <p className="tt-kicker text-[#235699]">Minh bạch từng buổi học</p>
-                <h2 className="mt-2 font-display text-[30px] font-bold text-[#0F241D]">
-                  Mẫu nhật ký dạy thử 14 ngày
+                <h2 className="font-display text-[30px] font-bold text-[#0F241D]">
+                  Theo dõi nhật ký dạy thử
                 </h2>
 
                 <div className="tt-surface-elevated mt-6 overflow-hidden">
@@ -1338,14 +1329,10 @@ export const EditorialHomePage: React.FC = () => {
         <div className="mx-auto max-w-[1280px] px-4 sm:px-6">
           <div data-gsap="reveal-up" className="flex flex-wrap items-end justify-between gap-4">
             <div>
-              <p className="tt-kicker text-[#C84B28]">Nhịp học Hà Nội</p>
-              <h2 className="mt-2 font-display text-[28px] font-bold text-[#0F241D]">
-                Ghi nhận thực tế từ lớp học và quy trình xác minh
+              <h2 className="font-display text-[28px] font-bold text-[#0F241D]">
+                Hoạt động dạy học và xác minh hồ sơ
               </h2>
             </div>
-            <span className="font-mono-tabular text-[14px] font-semibold text-[#51605A]">
-              @tikteach.vn
-            </span>
           </div>
 
           <div data-gsap="stagger-group" className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
@@ -1370,7 +1357,7 @@ export const EditorialHomePage: React.FC = () => {
               },
               {
                 img: IMAGE_ASSETS.tutorAvatar,
-                alt: 'Chân dung gia sư tiêu biểu tại Hà Nội',
+                alt: 'Chân dung gia sư tại Hà Nội',
                 caption: 'Đội ngũ gia sư từ các trường đại học trọng điểm.',
                 to: '/gia-su/tutor-1',
               },
@@ -1615,16 +1602,15 @@ export const EditorialClassCatalogPage: React.FC = () => {
     <div ref={catalogRef} className="mx-auto max-w-[1280px] px-4 py-10 sm:px-6">
       {/* Collection Header */}
       <div className="border-b border-[#D8DFDC] pb-6">
-        <p data-gsap="hero-kicker" className="tt-kicker text-[#C84B28]">Danh mục lớp học</p>
-        <h1 data-gsap="hero-title" className="mt-2 text-[36px] font-bold leading-tight text-[#0F241D]">
-          Tuyển chọn Lớp học Đang tuyển Gia sư
+        <h1 data-gsap="hero-title" className="text-[36px] font-bold leading-tight text-[#0F241D]">
+          Danh sách lớp học đang tuyển gia sư
         </h1>
       </div>
 
       {/* Multi-tier Filter Toolbar + Sort + Search */}
-      <div className="mt-6 space-y-3 rounded-xl border border-[#D8DFDC] bg-[#F6F8F7] p-4">
+      <div className="mt-6 space-y-3.5 rounded-xl border border-[#D8DFDC] bg-[#F6F8F7] p-4 sm:p-5">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Lọc theo môn học">
+          <div className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-1 sm:flex-wrap" role="group" aria-label="Lọc theo môn học">
             {categories.map((cat) => (
               <button
                 key={cat}
@@ -1633,7 +1619,7 @@ export const EditorialClassCatalogPage: React.FC = () => {
                   captureFlip();
                   setActiveCategory(cat);
                 }}
-                className={`tt-press min-h-[38px] rounded-lg px-3.5 text-[14px] font-semibold ${
+                className={`tt-press shrink-0 min-h-[42px] rounded-lg px-4 text-[14px] font-semibold ${
                   activeCategory === cat
                     ? 'bg-[#0F241D] text-white'
                     : 'border border-[#D8DFDC] bg-white text-[#0F241D] hover:bg-[#ECEFED]'
@@ -1656,7 +1642,7 @@ export const EditorialClassCatalogPage: React.FC = () => {
                 }}
                 placeholder="Tìm quận, mã lớp..."
                 aria-label="Tìm kiếm theo từ khóa"
-                className="min-h-[40px] w-full rounded-lg border border-[#D8DFDC] bg-white pl-9 pr-3 text-[14px]"
+                className="min-h-[44px] w-full rounded-lg border border-[#D8DFDC] bg-white pl-9 pr-3 text-[15px]"
               />
             </div>
 
@@ -1670,7 +1656,7 @@ export const EditorialClassCatalogPage: React.FC = () => {
                   return next;
                 });
               }}
-              className={`tt-press inline-flex min-h-[40px] items-center gap-2 rounded-lg border px-3.5 text-[14px] font-semibold ${
+              className={`tt-press inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-3.5 text-[14px] font-semibold ${
                 showDistanceMap
                   ? 'border-[#1B5E4A] bg-[#E8F2EE] text-[#1B5E4A]'
                   : 'border-[#D8DFDC] bg-white text-[#0F241D] hover:bg-[#ECEFED]'
@@ -1690,7 +1676,7 @@ export const EditorialClassCatalogPage: React.FC = () => {
                   return next;
                 });
               }}
-              className={`tt-press inline-flex min-h-[40px] items-center gap-2 rounded-lg border px-3.5 text-[14px] font-semibold ${
+              className={`tt-press inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-3.5 text-[14px] font-semibold ${
                 showEstimator
                   ? 'border-[#C84B28] bg-[#FDF0EA] text-[#C84B28]'
                   : 'border-[#D8DFDC] bg-white text-[#0F241D] hover:bg-[#ECEFED]'
@@ -1711,7 +1697,7 @@ export const EditorialClassCatalogPage: React.FC = () => {
               setOriginDistrict(e.target.value);
             }}
             aria-label="Điểm xuất phát tính khoảng cách"
-            className="min-h-[40px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[14px] font-semibold text-[#0F241D]"
+            className="min-h-[44px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[15px] font-semibold text-[#0F241D]"
           >
             {HANOI_GEO_POINTS.map((p) => (
               <option key={p.id} value={p.id}>
@@ -1727,7 +1713,7 @@ export const EditorialClassCatalogPage: React.FC = () => {
               setDistrictFilter(e.target.value);
             }}
             aria-label="Lọc theo quận Hà Nội"
-            className="min-h-[40px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[14px] font-semibold text-[#0F241D]"
+            className="min-h-[44px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[15px] font-semibold text-[#0F241D]"
           >
             {districts.map((d) => (
               <option key={d} value={d}>
@@ -1743,7 +1729,7 @@ export const EditorialClassCatalogPage: React.FC = () => {
               setModeFilter(e.target.value as typeof modeFilter);
             }}
             aria-label="Lọc theo hình thức dạy"
-            className="min-h-[40px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[14px] font-semibold text-[#0F241D]"
+            className="min-h-[44px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[15px] font-semibold text-[#0F241D]"
           >
             <option value="Tất cả">Mọi hình thức dạy</option>
             <option value="Trực tiếp">Dạy trực tiếp tại nhà</option>
@@ -1757,7 +1743,7 @@ export const EditorialClassCatalogPage: React.FC = () => {
               setFeeRangeFilter(e.target.value as typeof feeRangeFilter);
             }}
             aria-label="Lọc theo mức học phí"
-            className="min-h-[40px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[14px] font-semibold text-[#0F241D]"
+            className="min-h-[44px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[15px] font-semibold text-[#0F241D]"
           >
             <option value="Tất cả">Mọi mức học phí</option>
             <option value="duoi250">Dưới 250.000 đ / buổi</option>
@@ -1772,7 +1758,7 @@ export const EditorialClassCatalogPage: React.FC = () => {
               setSortBy(e.target.value as typeof sortBy);
             }}
             aria-label="Sắp xếp danh sách lớp"
-            className="min-h-[40px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[14px] font-semibold text-[#0F241D]"
+            className="min-h-[44px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[15px] font-semibold text-[#0F241D]"
           >
             <option value="newest">Sắp xếp: Mới nhất</option>
             <option value="distance">Gần vị trí nhất</option>
@@ -1780,6 +1766,33 @@ export const EditorialClassCatalogPage: React.FC = () => {
             <option value="fee-asc">Học phí: Thấp đến cao</option>
             <option value="apps">Nhiều ứng viên nhất</option>
           </select>
+        </div>
+
+        {/* Mobile-First Quick Distance Radius Bar */}
+        <div className="flex flex-wrap items-center gap-2 border-t border-[#D8DFDC] pt-3" role="group" aria-label="Bán kính di chuyển">
+          <span className="text-[14px] font-semibold text-[#51605A]">Khoảng cách từ {originDistrict}:</span>
+          {[
+            { label: 'Mọi khoảng cách', value: null },
+            { label: '≤ 3 km', value: 3 },
+            { label: '≤ 5 km', value: 5 },
+            { label: '≤ 8 km', value: 8 },
+          ].map((opt) => (
+            <button
+              key={opt.label}
+              type="button"
+              onClick={() => {
+                captureFlip();
+                setMaxDistanceKm(opt.value);
+              }}
+              className={`tt-press min-h-[38px] rounded-lg px-3.5 text-[14px] font-semibold ${
+                maxDistanceKm === opt.value
+                  ? 'bg-[#1B5E4A] text-white'
+                  : 'border border-[#D8DFDC] bg-white text-[#0F241D] hover:bg-[#ECEFED]'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
         </div>
 
         {/* Removable Active Filter Chips */}
@@ -1917,19 +1930,19 @@ export const EditorialClassCatalogPage: React.FC = () => {
                         </span>
                       </div>
 
-                      <p className="mt-1 text-[14px] text-[#51605A]">
+                      <p className="mt-1.5 text-[15px] text-[#51605A]">
                         {cls.district}, {cls.scheduleText}
                       </p>
 
                       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                         <StatusBadge status={cls.status} />
                         {cls.mode === 'Trực tuyến' ? (
-                          <span className="font-mono-tabular text-[12px] font-semibold text-[#235699]">
+                          <span className="font-mono-tabular text-[13px] font-semibold text-[#235699]">
                             Học trực tuyến
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 font-mono-tabular text-[12px] font-semibold text-[#1B5E4A]">
-                            <MapPin className="h-3.5 w-3.5 text-[#C84B28]" aria-hidden="true" />
+                          <span className="inline-flex items-center gap-1 font-mono-tabular text-[13px] font-semibold text-[#1B5E4A]">
+                            <MapPin className="h-4 w-4 text-[#C84B28]" aria-hidden="true" />
                             <span>
                               {commute.km} km · ~{commute.minutes} phút
                             </span>
@@ -1942,13 +1955,13 @@ export const EditorialClassCatalogPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => toggleShortlistClass(cls.id, !saved)}
-                        className={`tt-press inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-3.5 text-[13px] font-semibold ${
+                        className={`tt-press inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border px-3.5 text-[14px] font-semibold ${
                           saved
                             ? 'border-[#235699] bg-[#EBF2FB] text-[#235699]'
                             : 'border-[#D8DFDC] bg-white text-[#0F241D] hover:border-[#0F241D] hover:bg-[#ECEFED]'
                         }`}
                       >
-                        {saved ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />}
+                        {saved ? <Check className="h-4 w-4" aria-hidden="true" /> : <Bookmark className="h-4 w-4" aria-hidden="true" />}
                         <span>{saved ? 'Đã lưu' : 'Lưu chọn'}</span>
                       </button>
                       <a
@@ -1957,7 +1970,7 @@ export const EditorialClassCatalogPage: React.FC = () => {
                           e.preventDefault();
                           navigate(`/lop-hoc/${cls.id}`);
                         }}
-                        className="tt-press inline-flex min-h-[40px] items-center rounded-lg bg-[#0F241D] px-4 text-[13px] font-semibold text-white hover:bg-[#1B5E4A]"
+                        className="tt-press inline-flex min-h-[44px] items-center rounded-lg bg-[#0F241D] px-4 text-[14px] font-semibold text-white hover:bg-[#1B5E4A]"
                       >
                         Chi tiết lớp
                       </a>
@@ -2080,7 +2093,7 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
           }}
           className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#1B5E4A] hover:text-[#C84B28]"
         >
-          <span>← Quay lại Tuyển chọn lớp</span>
+          <span>← Quay lại Danh sách lớp</span>
         </a>
         <span className="font-mono-tabular text-[13px] font-medium text-[#51605A]">
           Đăng ngày {formatDateVi(cls.createdAt)}
@@ -2138,9 +2151,8 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
 
           {/* Student & Class Context Block */}
           <section className="tt-surface-secondary p-6">
-            <p className="tt-kicker text-[#C84B28]">Hồ sơ lớp học</p>
-            <h2 className="mt-2 font-display text-[24px] font-bold text-[#0F241D]">
-              Mục tiêu và bối cảnh học tập
+            <h2 className="font-display text-[24px] font-bold text-[#0F241D]">
+              Thông tin và yêu cầu lớp học
             </h2>
             <p className="mt-3 text-[16px] leading-relaxed text-[#0F241D]">{cls.requirements}</p>
 
@@ -2215,7 +2227,7 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
           <div className="mt-5">
             <div className="flex items-center justify-between">
               <p className="text-[14px] font-bold text-[#0F241D]">
-                Ứng viên tiêu biểu ({candidateTutors.length})
+                Gia sư ứng tuyển ({candidateTutors.length})
               </p>
               {activeCandidate && (
                 <span className="font-mono-tabular text-[13px] font-bold text-[#C84B28]">

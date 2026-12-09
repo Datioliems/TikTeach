@@ -4,13 +4,13 @@ import { useTikTeach } from '../store/TikTeachContext';
 import { UserRole, ViewSimMode } from '../types/tikteach';
 
 const PAGE_DIRECTORY: { code: string; name: string; path: string; role?: UserRole }[] = [
-  { code: 'ED-01', name: 'Trang chủ Biên tập (DESIGN.md)', path: '/an-pham' },
-  { code: 'ED-02', name: 'Bộ sưu tập Lớp (DESIGN.md)', path: '/an-pham/lop-hoc' },
-  { code: 'ED-03', name: 'Chi tiết 60/40 (DESIGN.md)', path: '/an-pham/lop/cls-1' },
-  { code: 'ED-04', name: 'Đội ngũ Gia sư (Biên tập)', path: '/doi-ngu-gia-su' },
-  { code: 'ED-05', name: 'Quy trình kiểm duyệt (Biên tập)', path: '/quy-trinh' },
-  { code: 'ED-06', name: 'Tạp chí Giáo dục (Biên tập)', path: '/tap-chi' },
-  { code: 'ED-07', name: 'Văn phòng & Liên hệ (Biên tập)', path: '/van-phong' },
+  { code: 'ED-01', name: 'Trang chủ', path: '/an-pham' },
+  { code: 'ED-02', name: 'Danh sách lớp học', path: '/an-pham/lop-hoc' },
+  { code: 'ED-03', name: 'Chi tiết lớp học', path: '/an-pham/lop/cls-1' },
+  { code: 'ED-04', name: 'Danh sách gia sư', path: '/doi-ngu-gia-su' },
+  { code: 'ED-05', name: 'Quy trình & xác minh', path: '/quy-trinh' },
+  { code: 'ED-06', name: 'Kinh nghiệm dạy & học', path: '/tap-chi' },
+  { code: 'ED-07', name: 'Hỗ trợ & Liên hệ', path: '/van-phong' },
   { code: 'PG-01', name: 'Trang chủ (Marketing)', path: '/' },
   { code: 'PG-02', name: 'Tìm kiếm & danh sách lớp', path: '/lop-hoc' },
   { code: 'PG-03', name: 'Hồ sơ công khai gia sư', path: '/gia-su/tutor-1' },
@@ -120,7 +120,7 @@ export const TestingToolbar: React.FC = () => {
                       : 'border-[#D8DFDC] bg-white text-[#0F241D] hover:bg-[#ECEFED]'
                   }`}
                 >
-                  Biên tập (DESIGN.md)
+                  Giao diện chính
                 </button>
                 <button
                   type="button"
@@ -141,7 +141,7 @@ export const TestingToolbar: React.FC = () => {
                       : 'border-[#D8DFDC] bg-white text-[#0F241D] hover:bg-[#ECEFED]'
                   }`}
                 >
-                  Hệ thống (34 trang)
+                  Giao diện quản lý
                 </button>
               </div>
             </div>
