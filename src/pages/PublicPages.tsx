@@ -112,7 +112,7 @@ export const HomePage: React.FC = () => {
       {/* Horizontal-Ruled Benefits */}
       <section className="mx-auto max-w-[1280px] px-4 py-16 sm:px-6">
         <h2 data-gsap="reveal-up" className="tt-section-heading text-[#0F241D]">
-          Bốn nguyên tắc vận hành minh bạch cho cả gia đình và gia sư
+          Hệ thống minh bạch và rõ ràng cho cả phụ huynh và gia sư
         </h2>
         <div data-gsap="line-draw" className="mt-10 h-px w-full bg-[#D8DFDC]" />
         <div data-gsap="stagger-group" className="divide-y divide-[#D8DFDC] border-b border-[#D8DFDC]">
@@ -233,8 +233,7 @@ export const HomePage: React.FC = () => {
       <section className="mx-auto max-w-[1280px] px-4 py-16 sm:px-6">
         <div className="grid gap-10 lg:grid-cols-12 lg:items-center">
           <div data-gsap="reveal-up" className="lg:col-span-5">
-            <p className="tt-kicker text-[#C84B28]">Quản lý vòng đời lớp học</p>
-            <h2 className="tt-section-heading mt-2 text-[#0F241D]">
+            <h2 className="tt-section-heading text-[#0F241D]">
               Rõ ràng trên máy tính, thao tác gọn trên điện thoại
             </h2>
             <p className="mt-4 text-[16px] text-[#51605A]">
@@ -331,9 +330,8 @@ export const HomePage: React.FC = () => {
             </div>
           </div>
           <div className="p-6 sm:p-8 lg:col-span-5">
-            <p className="tt-kicker text-[#C84B28]">Vận hành &amp; kiểm duyệt</p>
-            <h2 className="font-display mt-2 text-[25px] font-bold leading-snug text-[#0F241D]">
-              Đội ngũ kiểm duyệt và hỗ trợ xử lý trong 24 giờ
+            <h2 className="font-display text-[25px] font-bold leading-snug text-[#0F241D]">
+              Đội ngũ kiểm duyệt và hỗ trợ phụ huynh, gia sư
             </h2>
             <p className="mt-3 text-[16px] text-[#51605A]">
               Mọi bài đăng, hồ sơ căn cước cần đối chiếu lại và yêu cầu hoàn tiền đều có người thật kiểm tra và lưu nhật ký minh bạch.
@@ -476,7 +474,7 @@ export const ClassSearchPage: React.FC = () => {
         <button
           type="button"
           onClick={() => setShowDistanceMap((v) => !v)}
-          className={`tt-press inline-flex min-h-[42px] items-center gap-2 rounded-lg border px-4 text-[14px] font-semibold ${
+          className={`tt-press inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg border px-4 text-[14px] font-semibold sm:w-auto ${
             showDistanceMap
               ? 'border-[#1B5E4A] bg-[#E8F2EE] text-[#1B5E4A]'
               : 'border-[#D8DFDC] bg-white text-[#0F241D] hover:bg-[#ECEFED]'
@@ -635,6 +633,41 @@ export const ClassSearchPage: React.FC = () => {
           </div>
         </div>
 
+        {/* Mobile-First Quick Radius Filter */}
+        <div
+          className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#D8DFDC] pt-4"
+          role="group"
+          aria-label="Lọc nhanh theo bán kính"
+        >
+          <span className="text-[14px] font-semibold text-[#51605A]">
+            Bán kính từ {originDistrict}:
+          </span>
+          {[
+            { label: 'Mọi khoảng cách', value: '' },
+            { label: '≤ 3 km', value: '3' },
+            { label: '≤ 5 km', value: '5' },
+            { label: '≤ 8 km', value: '8' },
+          ].map((opt) => {
+            const active =
+              (opt.value === '' && maxDistanceKm === null) ||
+              (opt.value !== '' && maxDistanceKm === Number(opt.value));
+            return (
+              <button
+                key={opt.label}
+                type="button"
+                onClick={() => updateFilter('banKinh', opt.value)}
+                className={`tt-press min-h-[40px] rounded-lg px-3.5 text-[14px] font-semibold ${
+                  active
+                    ? 'bg-[#1B5E4A] text-white'
+                    : 'border border-[#D8DFDC] bg-white text-[#0F241D] hover:bg-[#ECEFED]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+
         {/* Active filter chips */}
         {activeChips.length > 0 && (
           <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#D8DFDC] pt-4">
@@ -644,7 +677,7 @@ export const ClassSearchPage: React.FC = () => {
                 key={chip.key}
                 type="button"
                 onClick={() => updateFilter(chip.key, '')}
-                className="tt-press inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#F0C4B4] bg-[#FDF0EA] px-3 text-[14px] font-semibold text-[#9A3412] hover:bg-[#FDF0EA]"
+                className="tt-press inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#F0C4B4] bg-[#FDF0EA] px-3 text-[14px] font-semibold text-[#9A3412] hover:bg-[#FDF0EA]"
               >
                 <span>{chip.label}</span>
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -653,7 +686,7 @@ export const ClassSearchPage: React.FC = () => {
             <button
               type="button"
               onClick={clearAllFilters}
-              className="tt-press min-h-[36px] rounded-lg px-3 text-[14px] font-semibold text-[#1B5E4A] underline underline-offset-4 hover:text-[#C84B28]"
+              className="tt-press min-h-[38px] rounded-lg px-3 text-[14px] font-semibold text-[#1B5E4A] underline underline-offset-4 hover:text-[#C84B28]"
             >
               Xóa bộ lọc
             </button>
@@ -708,10 +741,21 @@ export const ClassSearchPage: React.FC = () => {
                       </span>
                       <span className="text-[#51605A]">{cls.scheduleText}</span>
                       {cls.mode !== 'Trực tuyến' && (
-                        <span className="inline-flex items-center gap-1 font-mono-tabular font-semibold text-[#1B5E4A]">
-                          <MapPin className="h-3.5 w-3.5 text-[#C84B28]" aria-hidden="true" />
+                        <span className="inline-flex flex-wrap items-center gap-1.5 font-mono-tabular font-semibold text-[#1B5E4A]">
+                          <MapPin className="h-4 w-4 text-[#C84B28]" aria-hidden="true" />
                           <span>
                             {commute.km} km · ~{commute.minutes} phút
+                          </span>
+                          <span
+                            className={`rounded px-2 py-0.5 text-[12px] font-bold ${
+                              commute.band === 'Rất gần'
+                                ? 'bg-[#E8F2EE] text-[#1B5E4A]'
+                                : commute.band === 'Thuận tiện'
+                                ? 'bg-[#EBF2FB] text-[#235699]'
+                                : 'bg-[#FDF0EA] text-[#9A3412]'
+                            }`}
+                          >
+                            {commute.band}
                           </span>
                         </span>
                       )}
@@ -721,14 +765,14 @@ export const ClassSearchPage: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="mt-5 flex items-center justify-between gap-3">
+                  <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <a
                       href={`/lop-hoc/${cls.id}`}
                       onClick={(e) => {
                         e.preventDefault();
                         navigate(`/lop-hoc/${cls.id}`);
                       }}
-                      className="text-[14px] font-semibold text-[#1B5E4A] underline-offset-4 hover:text-[#C84B28] hover:underline"
+                      className="inline-flex min-h-[42px] items-center text-[15px] font-semibold text-[#1B5E4A] underline-offset-4 hover:text-[#C84B28] hover:underline"
                     >
                       Xem chi tiết lớp
                     </a>
@@ -745,7 +789,7 @@ export const ClassSearchPage: React.FC = () => {
                           }
                           navigate(`/lop-hoc/${cls.id}`);
                         }}
-                        className="tt-press min-h-[44px] rounded-lg bg-[#0F241D] px-5 text-[14px] font-semibold text-white hover:bg-[#1B5E4A]"
+                        className="tt-press min-h-[46px] w-full rounded-lg bg-[#0F241D] px-5 text-[15px] font-semibold text-white hover:bg-[#1B5E4A] sm:w-auto"
                       >
                         Ứng tuyển
                       </button>
@@ -1041,8 +1085,7 @@ export const RegisterPage: React.FC = () => {
     return (
       <div className="mx-auto max-w-[600px] px-4 py-10 sm:px-6">
         <div className="rounded-xl border border-[#D8DFDC] bg-white p-6 shadow-[var(--shadow-surface)] sm:p-8">
-          <p className="tt-kicker text-[#1B5E4A]">Xác thực tài khoản mới</p>
-          <h1 className="mt-2 text-[28px] font-bold text-[#0F241D]">Nhập mã xác thực email (6 số)</h1>
+          <h1 className="text-[28px] font-bold text-[#0F241D]">Nhập mã xác thực email (6 số)</h1>
           <p className="mt-2 text-[15px] text-[#51605A]">
             Tài khoản <strong className="text-[#0F241D]">{email}</strong> đã được tạo với mật khẩu mã hóa. Hãy nhập mã OTP 6 chữ số để kích hoạt trạng thái email đã xác thực.
           </p>

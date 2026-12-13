@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  MapPin,
   ShieldCheck,
   Smartphone,
 } from 'lucide-react';
@@ -31,6 +32,7 @@ import {
   formatDateVi,
   formatVnd,
 } from '../utils/format';
+import { HANOI_GEO_POINTS, calculateHanoiCommute, findHanoiPoint } from '../utils/hanoiMap';
 
 /* ============================================================================
  * PG-08 · ĐĂNG BÀI TÌM GIA SƯ (3 BƯỚC)
@@ -128,15 +130,17 @@ export const ParentCreatePostPage: React.FC = () => {
   }
 
   return (
-    <div className="mx-auto max-w-[1200px] px-4 py-8 sm:px-6">
+    <div className="mx-auto max-w-[1200px] px-4 py-6 sm:px-6 sm:py-8">
       <div className="border-b border-[#D8DFDC] pb-5">
         <p className="tt-kicker text-[#C84B28]">Bước {step}/3</p>
-        <h1 className="mt-1 text-[32px] font-bold text-[#0F241D]">Đăng bài tìm gia sư</h1>
-        <div className="mt-4 flex flex-wrap gap-2">
+        <h1 className="mt-1 text-[28px] font-bold leading-tight text-[#0F241D] sm:text-[32px]">
+          Đăng bài tìm gia sư
+        </h1>
+        <div className="mt-4 grid grid-cols-3 gap-2 sm:flex sm:flex-wrap">
           {[
-            { num: 1, label: 'Bước 1/3: Thông tin lớp' },
-            { num: 2, label: 'Bước 2/3: Lịch và học phí' },
-            { num: 3, label: 'Bước 3/3: Xác nhận' },
+            { num: 1, short: '1. Lớp học', label: 'Bước 1/3: Thông tin lớp' },
+            { num: 2, short: '2. Lịch & phí', label: 'Bước 2/3: Lịch và học phí' },
+            { num: 3, short: '3. Xác nhận', label: 'Bước 3/3: Xác nhận' },
           ].map((s) => (
             <button
               key={s.num}
@@ -144,7 +148,7 @@ export const ParentCreatePostPage: React.FC = () => {
               onClick={() => {
                 if (s.num < step) setStep(s.num);
               }}
-              className={`tt-press min-h-[40px] rounded-lg border px-4 text-[14px] font-semibold ${
+              className={`tt-press min-h-[44px] rounded-lg border px-2.5 text-[13px] font-semibold sm:px-4 sm:text-[14px] ${
                 step === s.num
                   ? 'border-[#0F241D] bg-[#0F241D] text-white'
                   : step > s.num
@@ -152,7 +156,8 @@ export const ParentCreatePostPage: React.FC = () => {
                   : 'border-[#D8DFDC] bg-white text-[#51605A]'
               }`}
             >
-              {s.label}
+              <span className="sm:hidden">{s.short}</span>
+              <span className="hidden sm:inline">{s.label}</span>
             </button>
           ))}
         </div>
@@ -224,26 +229,24 @@ export const ParentCreatePostPage: React.FC = () => {
 
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
-                    <label htmlFor="p-district" className="block text-[14px] font-semibold text-[#0F241D]">
+                    <label htmlFor="p-district" className="block text-[15px] font-semibold text-[#0F241D]">
                       Khu vực (Hà Nội)
                     </label>
                     <select
                       id="p-district"
                       value={draft.district}
                       onChange={(e) => handleFieldChange({ district: e.target.value })}
-                      className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#D8DFDC] bg-white px-3 text-[16px]"
+                      className="mt-1.5 min-h-[48px] w-full rounded-lg border border-[#D8DFDC] bg-white px-3 text-[16px]"
                     >
-                      {['Cầu Giấy', 'Đống Đa', 'Ba Đình', 'Thanh Xuân', 'Hai Bà Trưng', 'Hoàn Kiếm'].map(
-                        (d) => (
-                          <option key={d} value={d}>
-                            {d}
-                          </option>
-                        )
-                      )}
+                      {HANOI_GEO_POINTS.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.id}
+                        </option>
+                      ))}
                     </select>
                   </div>
                   <div>
-                    <label htmlFor="p-mode" className="block text-[14px] font-semibold text-[#0F241D]">
+                    <label htmlFor="p-mode" className="block text-[15px] font-semibold text-[#0F241D]">
                       Hình thức học
                     </label>
                     <select
@@ -252,7 +255,7 @@ export const ParentCreatePostPage: React.FC = () => {
                       onChange={(e) =>
                         handleFieldChange({ mode: e.target.value as 'Trực tiếp' | 'Trực tuyến' })
                       }
-                      className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#D8DFDC] bg-white px-3 text-[16px]"
+                      className="mt-1.5 min-h-[48px] w-full rounded-lg border border-[#D8DFDC] bg-white px-3 text-[16px]"
                     >
                       <option value="Trực tiếp">Trực tiếp tại nhà</option>
                       <option value="Trực tuyến">Trực tuyến (Online)</option>
@@ -273,7 +276,7 @@ export const ParentCreatePostPage: React.FC = () => {
                       setStep(2);
                       updateDraftPost({ step: 2 });
                     }}
-                    className="tt-press min-h-[44px] rounded-lg bg-[#0F241D] px-6 text-[15px] font-semibold text-white hover:bg-[#1B5E4A]"
+                    className="tt-press min-h-[48px] w-full rounded-lg bg-[#0F241D] px-6 text-[16px] font-semibold text-white hover:bg-[#1B5E4A] sm:w-auto"
                   >
                     Sang bước Lịch và học phí
                   </button>
@@ -467,6 +470,25 @@ export const ParentCreatePostPage: React.FC = () => {
 
         {/* Right Preview & Guidelines Column */}
         <aside className="space-y-4 lg:col-span-5">
+          {(() => {
+            const originGeo = findHanoiPoint(draft.district);
+            const nearbyTutors = state.tutors.filter((t) => {
+              const dist = calculateHanoiCommute(originGeo, t.homeDistrict || t.districts[0] || 'Cầu Giấy');
+              return dist.km <= 5;
+            });
+            return (
+              <div className="rounded-xl border border-[#D8DFDC] bg-[#F6F8F7] p-5">
+                <div className="flex items-center gap-2 text-[15px] font-bold text-[#1B5E4A]">
+                  <MapPin className="h-4 w-4 text-[#C84B28]" aria-hidden="true" />
+                  <span>Phạm vi gia sư quanh {draft.district}</span>
+                </div>
+                <p className="mt-1.5 text-[15px] text-[#0F241D]">
+                  Hiện có <strong className="font-mono-tabular">{nearbyTutors.length} gia sư</strong> di chuyển thuận tiện trong bán kính <strong>≤ 5 km</strong> (khoảng 6–13 phút đi xe).
+                </p>
+              </div>
+            );
+          })()}
+
           <div className="rounded-xl border border-[#D8DFDC] bg-white p-5 shadow-[var(--shadow-surface)]">
             <div className="flex items-center justify-between gap-2 border-b border-[#D8DFDC] pb-3">
               <p className="text-[14px] font-bold text-[#1B5E4A]">Xem trước bài đăng công khai</p>
@@ -475,10 +497,10 @@ export const ParentCreatePostPage: React.FC = () => {
             <h3 className="mt-3 text-[20px] font-bold text-[#0F241D]">
               {draft.subject} — {draft.grade} ({draft.district})
             </h3>
-            <p className="mt-1 text-[14px] text-[#51605A]">
+            <p className="mt-1 text-[15px] text-[#51605A]">
               {draft.mode} · {draft.scheduleText}
             </p>
-            <p className="mt-3 text-[15px] text-[#0F241D]">{draft.requirements}</p>
+            <p className="mt-3 text-[15px] leading-relaxed text-[#0F241D]">{draft.requirements}</p>
             <p className="font-mono-tabular mt-4 text-[18px] font-bold text-[#0F241D]">
               {formatVnd(draft.feePerSession || 0)}/buổi
             </p>
@@ -487,14 +509,14 @@ export const ParentCreatePostPage: React.FC = () => {
           <div className="space-y-3 rounded-xl border border-[#D8DFDC] bg-[#E8F2EE]/45 p-5">
             <div className="flex items-start gap-2.5">
               <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#1B5E4A]" aria-hidden="true" />
-              <p className="text-[14px] text-[#0F241D]">
+              <p className="text-[15px] text-[#0F241D]">
                 <strong className="block">Duyệt bài trong 24 giờ</strong>
                 Quản trị viên kiểm tra đủ thông tin lớp và không lộ liên hệ cá nhân trước khi mở tuyển.
               </p>
             </div>
             <div className="flex items-start gap-2.5">
               <Smartphone className="mt-0.5 h-5 w-5 shrink-0 text-[#1B5E4A]" aria-hidden="true" />
-              <p className="text-[14px] text-[#0F241D]">
+              <p className="text-[15px] text-[#0F241D]">
                 <strong className="block">Bảo vệ số điện thoại phụ huynh</strong>
                 Số điện thoại chỉ được mở cho đúng 1 gia sư bạn chọn sau khi gia sư hoàn tất phí nhận lớp.
               </p>
@@ -586,12 +608,12 @@ export const ParentMyPostsPage: React.FC = () => {
   };
 
   return (
-    <div className="mx-auto max-w-[1200px] px-4 py-8 sm:px-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#D8DFDC] pb-5">
+    <div className="mx-auto max-w-[1200px] px-4 py-6 sm:px-6 sm:py-8">
+      <div className="flex flex-col gap-4 border-b border-[#D8DFDC] pb-5 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-[32px] font-bold text-[#0F241D]">Bài đăng của tôi</h1>
+          <h1 className="text-[28px] font-bold text-[#0F241D] sm:text-[32px]">Bài đăng của tôi</h1>
           <p className="mt-1 text-[16px] text-[#51605A]">
-            Theo dõi trạng thái từng lớp học và thực hiện đúng việc cần làm tiếp theo.
+            Theo dõi trạng thái từng lớp học và thao tác nhanh trên điện thoại.
           </p>
         </div>
         <a
@@ -600,14 +622,18 @@ export const ParentMyPostsPage: React.FC = () => {
             e.preventDefault();
             navigate('/phu-huynh/dang-bai');
           }}
-          className="tt-press inline-flex min-h-[44px] items-center rounded-lg bg-[#0F241D] px-6 text-[15px] font-semibold text-white hover:bg-[#1B5E4A]"
+          className="tt-press inline-flex min-h-[46px] w-full items-center justify-center rounded-lg bg-[#0F241D] px-6 text-[15px] font-semibold text-white hover:bg-[#1B5E4A] sm:w-auto"
         >
           Đăng nhu cầu mới
         </a>
       </div>
 
-      {/* URL-synced Tabs */}
-      <div role="tablist" aria-label="Lọc bài đăng theo trạng thái" className="mt-5 flex flex-wrap gap-2">
+      {/* URL-synced Mobile Horizontal Tabs */}
+      <div
+        role="tablist"
+        aria-label="Lọc bài đăng theo trạng thái"
+        className="mt-5 flex flex-nowrap gap-2 overflow-x-auto pb-1.5 sm:flex-wrap"
+      >
         {tabs.map((t) => (
           <button
             key={t.id}
@@ -615,7 +641,7 @@ export const ParentMyPostsPage: React.FC = () => {
             type="button"
             aria-selected={activeTab === t.id}
             onClick={() => setTab(t.id)}
-            className={`tt-press min-h-[42px] rounded-lg px-4 text-[14px] font-semibold ${
+            className={`tt-press shrink-0 min-h-[44px] rounded-lg px-4 text-[14px] font-semibold ${
               activeTab === t.id
                 ? 'bg-[#0F241D] text-white'
                 : 'border border-[#D8DFDC] bg-white text-[#0F241D] hover:border-[#0F241D]/40 hover:bg-[#ECEFED]'
@@ -636,7 +662,7 @@ export const ParentMyPostsPage: React.FC = () => {
           emptyActionLabel="Đăng nhu cầu"
           onEmptyAction={() => navigate('/phu-huynh/dang-bai')}
         >
-          <div className="space-y-4">
+          <div className="space-y-5">
             {filteredPosts.map((post) => {
               const appCount = appCountByClass.get(post.id) || 0;
 
@@ -678,8 +704,8 @@ export const ParentMyPostsPage: React.FC = () => {
               }
 
               return (
-                <article key={post.id} className="tt-surface-card p-5">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
+                <article key={post.id} className="tt-surface-card p-5 sm:p-6">
+                  <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2.5">
                         <span className="font-mono-tabular text-[14px] font-bold text-[#1B5E4A]">
@@ -690,10 +716,10 @@ export const ParentMyPostsPage: React.FC = () => {
                           <ModerationBadge status={post.moderationStatus} />
                         )}
                       </div>
-                      <h2 className="mt-2 text-[20px] font-bold text-[#0F241D]">
+                      <h2 className="mt-2.5 text-[20px] font-bold leading-snug text-[#0F241D]">
                         {post.subject} — {post.grade} ({post.district} · {post.mode})
                       </h2>
-                      <p className="mt-1 text-[15px] text-[#51605A]">
+                      <p className="mt-1.5 text-[15px] text-[#51605A]">
                         {post.scheduleText} ·{' '}
                         <span className="font-mono-tabular font-semibold text-[#0F241D]">
                           {formatVnd(post.feePerSession)}/buổi
@@ -702,7 +728,7 @@ export const ParentMyPostsPage: React.FC = () => {
                       </p>
                     </div>
 
-                    <div className="flex flex-col items-end gap-2">
+                    <div className="flex flex-col items-start gap-2 sm:items-end">
                       {post.moderationStatus === 'Chờ duyệt' && (
                         <DeadlineText deadlineIso={post.approvalDeadline} prefix="Hạn duyệt" />
                       )}
@@ -713,13 +739,13 @@ export const ParentMyPostsPage: React.FC = () => {
                   </div>
 
                   {post.moderationReason && (
-                    <div className="mt-3 rounded-lg border border-[#9A3412]/40 bg-[#FDF0EA] p-3 text-[14px] text-[#9A3412]">
+                    <div className="mt-3.5 rounded-lg border border-[#9A3412]/40 bg-[#FDF0EA] p-3.5 text-[15px] text-[#9A3412]">
                       <strong>Phản hồi từ quản trị viên:</strong> {post.moderationReason}
                     </div>
                   )}
 
-                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#D8DFDC] pt-4">
-                    <div className="flex flex-wrap items-center gap-4 text-[14px]">
+                  <div className="mt-4 flex flex-col gap-3 border-t border-[#D8DFDC] pt-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex flex-wrap items-center gap-4 text-[15px]">
                       {['Đã mở thông tin', 'Chờ dạy thử', 'Dạy chính thức'].includes(post.status) && (
                         <a
                           href={`/lop/${post.id}/tin-nhan`}
@@ -761,7 +787,7 @@ export const ParentMyPostsPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={primaryAction.onClick}
-                      className="tt-press min-h-[44px] rounded-lg bg-[#0F241D] px-5 text-[14px] font-semibold text-white hover:bg-[#1B5E4A]"
+                      className="tt-press min-h-[46px] w-full rounded-lg bg-[#0F241D] px-5 text-[15px] font-semibold text-white hover:bg-[#1B5E4A] sm:w-auto"
                     >
                       {primaryAction.label}
                     </button>
@@ -1185,6 +1211,8 @@ export const ParentPostDetailPage: React.FC<{ classId: string }> = ({ classId })
   const isCandidatesLoading = usePerceivedLoading([classId], 180);
   const [summaryOpen, setSummaryOpen] = useState(true);
   const [pickedTutorId, setPickedTutorId] = useState('');
+  const [sortBy, setSortBy] = useState<'rank' | 'distance'>('rank');
+  const [maxDistanceKm, setMaxDistanceKm] = useState<number | null>(null);
   const [submitError, setSubmitError] = useState('');
   const [pending, setPending] = useState(false);
 
@@ -1204,6 +1232,29 @@ export const ParentPostDetailPage: React.FC<{ classId: string }> = ({ classId })
       (a, b) =>
         (a.rankNo ?? Number.MAX_SAFE_INTEGER) - (b.rankNo ?? Number.MAX_SAFE_INTEGER) ||
         (b.rankScore ?? b.matchScore) - (a.rankScore ?? a.matchScore)
+    );
+  const classGeo = findHanoiPoint(cls.district);
+  const enrichedApps = apps
+    .map((app) => {
+      const tutor = state.tutors.find((t) => t.id === app.tutorId);
+      if (!tutor) return null;
+      const homeDist = tutor.homeDistrict || tutor.districts[0] || cls.district;
+      const commute =
+        cls.mode === 'Trực tuyến'
+          ? { km: 0, minutes: 0, band: 'Rất gần' as const }
+          : calculateHanoiCommute(classGeo, homeDist);
+      return { app, tutor, homeDist, commute };
+    })
+    .filter((candidate): candidate is NonNullable<typeof candidate> => Boolean(candidate))
+    .filter(
+      ({ commute }) =>
+        maxDistanceKm === null || cls.mode === 'Trực tuyến' || commute.km <= maxDistanceKm
+    )
+    .sort((a, b) =>
+      sortBy === 'distance'
+        ? a.commute.km - b.commute.km
+        : (a.app.rankNo ?? Number.MAX_SAFE_INTEGER) - (b.app.rankNo ?? Number.MAX_SAFE_INTEGER) ||
+          (b.app.rankScore ?? b.app.matchScore) - (a.app.rankScore ?? a.app.matchScore)
     );
   const classOffers = (state.offers || [])
     .filter((o) => o.classId === cls.id)
@@ -1253,15 +1304,15 @@ export const ParentPostDetailPage: React.FC<{ classId: string }> = ({ classId })
   };
 
   return (
-    <div className="mx-auto max-w-[1200px] px-4 py-8 sm:px-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="mx-auto max-w-[1200px] px-4 py-6 pb-28 sm:px-6 sm:py-8 lg:pb-12">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
             <span className="font-mono-tabular text-[14px] font-bold text-[#1B5E4A]">{cls.code}</span>
             <StatusBadge status={cls.status} />
             {cls.moderationStatus !== 'Đã duyệt' && <ModerationBadge status={cls.moderationStatus} />}
           </div>
-          <h1 className="mt-2 text-[32px] font-bold text-[#0F241D]">
+          <h1 className="mt-2 text-[28px] font-bold leading-tight text-[#0F241D] sm:text-[32px]">
             {cls.subject} — {cls.grade} ({cls.district})
           </h1>
         </div>
@@ -1269,7 +1320,7 @@ export const ParentPostDetailPage: React.FC<{ classId: string }> = ({ classId })
           type="button"
           onClick={() => setSummaryOpen((v) => !v)}
           aria-expanded={summaryOpen}
-          className="tt-press min-h-[42px] rounded-lg border border-[#D8DFDC] bg-white px-4 text-[14px] font-semibold text-[#0F241D] hover:border-[#0F241D] hover:bg-[#ECEFED]"
+          className="tt-press min-h-[44px] w-full rounded-lg border border-[#D8DFDC] bg-white px-4 text-[14px] font-semibold text-[#0F241D] hover:border-[#0F241D] hover:bg-[#ECEFED] sm:w-auto"
         >
           {summaryOpen ? 'Thu gọn tóm tắt lớp' : 'Mở tóm tắt lớp'}
         </button>
@@ -1277,7 +1328,7 @@ export const ParentPostDetailPage: React.FC<{ classId: string }> = ({ classId })
 
       {summaryOpen && (
         <section className="mt-4 rounded-xl border border-[#D8DFDC] bg-white p-5 shadow-[var(--shadow-surface)]">
-          <p className="text-[15px] text-[#0F241D]">
+          <p className="text-[15px] leading-relaxed text-[#0F241D]">
             <strong>Hình thức &amp; lịch học:</strong> {cls.mode} · {cls.scheduleText} ·{' '}
             <span className="font-mono-tabular font-bold">{formatVnd(cls.feePerSession)}/buổi</span>
           </p>
@@ -1307,6 +1358,51 @@ export const ParentPostDetailPage: React.FC<{ classId: string }> = ({ classId })
         />
       )}
 
+      {apps.length > 0 && (
+        <div className="mt-5 flex flex-col gap-3 rounded-xl border border-[#D8DFDC] bg-[#F6F8F7] p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[14px] font-semibold text-[#51605A]">Sắp xếp:</span>
+            <button
+              type="button"
+              onClick={() => setSortBy('rank')}
+              className={`tt-press min-h-[40px] rounded-lg px-3.5 text-[14px] font-semibold ${
+                sortBy === 'rank'
+                  ? 'bg-[#0F241D] text-white'
+                  : 'border border-[#D8DFDC] bg-white text-[#0F241D]'
+              }`}
+            >
+              Theo xếp hạng
+            </button>
+            <button
+              type="button"
+              onClick={() => setSortBy('distance')}
+              className={`tt-press min-h-[40px] rounded-lg px-3.5 text-[14px] font-semibold ${
+                sortBy === 'distance'
+                  ? 'bg-[#0F241D] text-white'
+                  : 'border border-[#D8DFDC] bg-white text-[#0F241D]'
+              }`}
+            >
+              Gần nhất
+            </button>
+          </div>
+          <label className="flex items-center gap-2 text-[14px] font-semibold text-[#51605A]">
+            Khoảng cách tối đa
+            <select
+              value={maxDistanceKm ?? ''}
+              onChange={(event) =>
+                setMaxDistanceKm(event.target.value ? Number(event.target.value) : null)
+              }
+              className="min-h-[40px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[14px] text-[#0F241D]"
+            >
+              <option value="">Tất cả</option>
+              <option value="3">≤ 3 km</option>
+              <option value="5">≤ 5 km</option>
+              <option value="10">≤ 10 km</option>
+            </select>
+          </label>
+        </div>
+      )}
+
       {cls.moderationStatus === 'Đã duyệt' && (
         <div className="mt-6 grid gap-8 lg:grid-cols-12">
           <div className="lg:col-span-8">
@@ -1314,14 +1410,18 @@ export const ParentPostDetailPage: React.FC<{ classId: string }> = ({ classId })
               isLoading={isCandidatesLoading}
               loadingVariant="list"
               skeletonCount={3}
-              isEmpty={apps.length === 0}
-              emptyTitle="Chưa có gia sư ứng tuyển. Chúng tôi sẽ báo khi có."
+              isEmpty={enrichedApps.length === 0}
+              emptyTitle={
+                apps.length > 0
+                  ? 'Không có gia sư nào trong khoảng cách đã chọn.'
+                  : 'Chưa có gia sư ứng tuyển. Chúng tôi sẽ báo khi có.'
+              }
+              emptyActionLabel={apps.length > 0 ? 'Xóa bộ lọc khoảng cách' : undefined}
+              onEmptyAction={apps.length > 0 ? () => setMaxDistanceKm(null) : undefined}
             >
               <fieldset className="space-y-4">
                 <legend className="sr-only">Chọn một gia sư cho lớp {cls.code}</legend>
-                {apps.map((app) => {
-                  const tutor = tutorById.get(app.tutorId);
-                  if (!tutor) return null;
+                {enrichedApps.map(({ app, tutor, homeDist, commute }) => {
                   const selectable = selectableIds.has(tutor.id);
                   const isPicked = effectivePick === tutor.id;
                   const appStatus = app.status ?? 'Đã nộp';
@@ -1382,6 +1482,24 @@ export const ParentPostDetailPage: React.FC<{ classId: string }> = ({ classId })
                           )}
 
                           <p className="mt-3 text-[15px] text-[#0F241D]">{app.intro}</p>
+
+                          <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-[#D8DFDC] bg-[#F6F8F7] px-3.5 py-2.5 text-[14px]">
+                            {cls.mode === 'Trực tuyến' ? (
+                              <span className="font-semibold text-[#235699]">
+                                Dạy trực tuyến · Không cần di chuyển
+                              </span>
+                            ) : (
+                              <>
+                                <MapPin className="h-4 w-4 shrink-0 text-[#C84B28]" aria-hidden="true" />
+                                <span className="text-[#0F241D]">
+                                  Từ <strong>{homeDist}</strong> đến {cls.district}:{' '}
+                                  <strong className="font-mono-tabular text-[#1B5E4A]">
+                                    ~{commute.km} km (~{commute.minutes} phút)
+                                  </strong>
+                                </span>
+                              </>
+                            )}
+                          </div>
 
                           <div className="mt-3 border-t border-[#D8DFDC] pt-3">
                             <p className="text-[14px] font-semibold text-[#0F241D]">Tiêu chí đánh giá độ phù hợp:</p>
@@ -2179,6 +2297,17 @@ export const ParentTrialSchedulePage: React.FC<{ classId: string }> = ({ classId
 
   // Lịch hiện hành luôn ở đầu mảng; bỏ qua lịch đã bị thay thế
   const schedule = state.trialSchedules.find((s) => s.classId === cls.id && !s.superseded);
+  const assignedTutor = state.tutors.find((t) => t.id === cls.assignedTutorId);
+  const tutorCommute =
+    assignedTutor && (schedule?.mode ?? cls.mode) !== 'Trực tuyến'
+      ? {
+          origin: assignedTutor.homeDistrict || assignedTutor.districts[0] || 'Cầu Giấy',
+          ...calculateHanoiCommute(
+            findHanoiPoint(assignedTutor.homeDistrict || assignedTutor.districts[0] || 'Cầu Giấy'),
+            cls.district
+          ),
+        }
+      : null;
   const classLogs = state.trialLogs.filter((l) => l.classId === cls.id);
   const trialDone = classLogs.some((l) => (l.sessionType || 'Dạy thử') === 'Dạy thử' && l.completed);
   const lessonLogs = classLogs
@@ -2224,7 +2353,7 @@ export const ParentTrialSchedulePage: React.FC<{ classId: string }> = ({ classId
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#D8DFDC] pb-5">
         <div>
           <span className="font-mono-tabular text-[14px] font-bold text-[#1B5E4A]">{cls.code}</span>
-          <h1 className="mt-1 text-[32px] font-bold text-[#0F241D]">
+          <h1 className="mt-1 text-[28px] font-bold leading-snug text-[#0F241D] sm:text-[32px]">
             {isOfficialPhase ? 'Lịch học' : 'Lịch dạy thử'} — {cls.subject} {cls.grade}
           </h1>
         </div>
@@ -2263,7 +2392,7 @@ export const ParentTrialSchedulePage: React.FC<{ classId: string }> = ({ classId
                 </div>
               )}
 
-              <div className="rounded-xl border border-[#D8DFDC] bg-white p-6 shadow-[var(--shadow-surface)]">
+              <div className="rounded-xl border border-[#D8DFDC] bg-white p-5 shadow-[var(--shadow-surface)] sm:p-6">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#D8DFDC] pb-4">
                   <div>
                     <h2 className="text-[20px] font-bold text-[#0F241D]">Buổi dạy thử</h2>
@@ -2282,6 +2411,21 @@ export const ParentTrialSchedulePage: React.FC<{ classId: string }> = ({ classId
                     {statusLabel}
                   </span>
                 </div>
+
+                {tutorCommute && assignedTutor && (
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#D8DFDC] bg-[#F6F8F7] px-4 py-3 text-[14px]">
+                    <span className="text-[#51605A]">
+                      Gia sư <strong className="text-[#0F241D]">{assignedTutor.fullName}</strong> xuất phát từ{' '}
+                      <strong className="text-[#0F241D]">{tutorCommute.origin}</strong>
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 font-mono-tabular font-bold text-[#1B5E4A]">
+                      <MapPin className="h-4 w-4 text-[#C84B28]" aria-hidden="true" />
+                      <span>
+                        {tutorCommute.km} km · ~{tutorCommute.minutes} phút ({tutorCommute.band})
+                      </span>
+                    </span>
+                  </div>
+                )}
 
                 <dl className="mt-4 grid gap-4 text-[15px] sm:grid-cols-2">
                   <div>
@@ -2340,7 +2484,7 @@ export const ParentTrialSchedulePage: React.FC<{ classId: string }> = ({ classId
 
                 {!rejectOpen && !riskOpen && <InlineError message={respondError} />}
 
-                <div className="mt-6 flex flex-wrap items-center gap-3">
+                <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
                   {schedule.parentStatus === 'Chờ phản hồi' && !scheduleRejected && (
                     <>
                       <button
