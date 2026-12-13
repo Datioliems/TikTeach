@@ -24,6 +24,15 @@ Server trên Render không lưu gì trên ổ đĩa của nó, nên ngủ, khở
    - Để trống cả hai thì web không gửi mail; mã OTP quên mật khẩu khi đó **không** hiện trên web công khai,
      nên người dùng không tự đặt lại mật khẩu được.
 
+4. Đăng nhập bằng Google: dán `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` từ `.env`.
+   Vào <https://console.cloud.google.com/apis/credentials> → mở OAuth client → **Authorized redirect URIs**, thêm:
+   - `http://localhost:3000/api/auth/google/callback` (chạy trên máy)
+   - `https://tikteach.onrender.com/api/auth/google/callback` (đổi đúng link Render của bạn)
+
+   Nếu OAuth consent screen đang ở chế độ **Testing**, chỉ các Gmail trong danh sách *Test users* đăng nhập được;
+   bấm **Publish app** để ai cũng đăng nhập được (chỉ xin email + tên + ảnh nên không cần Google duyệt).
+   Để trống hai biến thì nút Google tự ẩn.
+
 ## 2. Tạo dịch vụ từ Blueprint
 
 1. Vào <https://render.com> → **Sign in with GitHub**.

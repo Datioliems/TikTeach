@@ -11,6 +11,7 @@ import {
   extractSessionFromRequest,
   hashPassword,
   SessionClaims,
+  parseCookies,
   setSessionCookie,
   signSessionToken,
   validatePasswordComplexity,
@@ -18,6 +19,15 @@ import {
 } from './server/auth';
 import { TikTeachServerDb } from './server/db';
 import { mailEnabled, sendOtpMailInBackground } from './server/mailer';
+import {
+  GOOGLE_STATE_COOKIE,
+  buildGoogleAuthUrl,
+  exchangeGoogleCode,
+  googleEnabled,
+  newNonce,
+  safeNextPath,
+  type GoogleFlowState,
+} from './server/google-auth';
 import {
   extractCccdWithGemini,
   maskCccdNumber,
@@ -569,6 +579,65 @@ async function startServer() {
   /* ==========================================================================
    * AUTHENTICATION & SECURITY ROUTES
    * ======================================================================== */
+  /** Tạo tài khoản (và hồ sơ gia sư rỗng nếu là gia sư). Dùng chung cho đăng ký thường và Google. */
+  function createAccountRecord(input: {
+    role: 'parent' | 'tutor';
+    fullName: string;
+    email: string;
+    phone: string;
+    emailVerified: boolean;
+    avatarUrl?: string;
+  }): string {
+    const { role, fullName, email: cleanEmail, phone: cleanPhone } = input;
+    const nowIso = new Date().toISOString();
+    const newAccId = `acc-${Date.now()}`;
+    db.state.accounts.push({
+      id: newAccId,
+      role,
+      fullName,
+      email: cleanEmail,
+      phone: cleanPhone,
+      restriction: 'Bình thường',
+      reputationScore: 80,
+      reputationFactors: ['Tài khoản mới khởi tạo'],
+      violations: [],
+      notifyEmail: true,
+      notifySms: true,
+      notifyInApp: true,
+      emailVerified: input.emailVerified,
+      lastLoginAt: nowIso,
+    });
+
+    if (role === 'tutor') {
+      const newTutorId = `tutor-${Date.now()}`;
+      db.state.tutors.push({
+        id: newTutorId,
+        userId: newAccId,
+        fullName,
+        avatarUrl: input.avatarUrl || db.state.tutors[0]?.avatarUrl || '',
+        university: '',
+        major: '',
+        studyYear: 'Năm 3',
+        homeDistrict: 'Cầu Giấy',
+        subjects: [],
+        grades: [],
+        districts: [],
+        availability: [],
+        expectedFee: 200000,
+        bio: '',
+        credentials: '',
+        ocrStatus: 'Chờ xử lý',
+        maskedCccd: 'Chưa cập nhật',
+        ocrFields: [],
+        reputationScore: 80,
+        completedClasses: 0,
+        reputationBreakdown: [{ label: 'Hồ sơ mới đăng ký', score: '80 điểm khởi đầu' }],
+        restriction: 'Bình thường',
+      });
+    }
+    return newAccId;
+  }
+
   app.post('/api/auth/register', (req, res) => {
     const { role, fullName, email, phone, password } = req.body || {};
     if (role !== 'parent' && role !== 'tutor') {
@@ -604,51 +673,13 @@ async function startServer() {
     }
 
     const nowIso = new Date().toISOString();
-    const newAccId = `acc-${Date.now()}`;
-    db.state.accounts.push({
-      id: newAccId,
+    const newAccId = createAccountRecord({
       role,
       fullName: fullName.trim(),
       email: cleanEmail,
       phone: cleanPhone,
-      restriction: 'Bình thường',
-      reputationScore: 80,
-      reputationFactors: ['Tài khoản mới khởi tạo'],
-      violations: [],
-      notifyEmail: true,
-      notifySms: true,
-      notifyInApp: true,
       emailVerified: false,
-      lastLoginAt: nowIso,
     });
-
-    if (role === 'tutor') {
-      const newTutorId = `tutor-${Date.now()}`;
-      db.state.tutors.push({
-        id: newTutorId,
-        userId: newAccId,
-        fullName: fullName.trim(),
-        avatarUrl: db.state.tutors[0]?.avatarUrl || '',
-        university: '',
-        major: '',
-        studyYear: 'Năm 3',
-        homeDistrict: 'Cầu Giấy',
-        subjects: [],
-        grades: [],
-        districts: [],
-        availability: [],
-        expectedFee: 200000,
-        bio: '',
-        credentials: '',
-        ocrStatus: 'Chờ xử lý',
-        maskedCccd: 'Chưa cập nhật',
-        ocrFields: [],
-        reputationScore: 80,
-        completedClasses: 0,
-        reputationBreakdown: [{ label: 'Hồ sơ mới đăng ký', score: '80 điểm khởi đầu' }],
-        restriction: 'Bình thường',
-      });
-    }
 
     db.secrets.credentials[newAccId] = {
       accountId: newAccId,
@@ -806,6 +837,136 @@ async function startServer() {
       ok: true,
       state: buildViewerState(null),
     });
+  });
+
+  // ---- Đăng nhập bằng Google ----------------------------------------------------------
+  app.get('/api/auth/google/config', (_req, res) => {
+    res.json({ ok: true, enabled: googleEnabled() });
+  });
+
+  const googleStateCookie = (req: Request, value: string, maxAgeSec: number) => {
+    const secure = req.secure || req.headers['x-forwarded-proto'] === 'https';
+    return [
+      `${GOOGLE_STATE_COOKIE}=${value}`,
+      'Path=/api/auth/google',
+      'HttpOnly',
+      'SameSite=Lax',
+      `Max-Age=${maxAgeSec}`,
+      ...(secure ? ['Secure'] : []),
+    ].join('; ');
+  };
+
+  // Bắt đầu: /api/auth/google?vaiTro=parent|tutor&tiepTuc=/duong-dan
+  // Có vaiTro = được phép tạo tài khoản mới nếu email Google chưa có; không có = chỉ đăng nhập.
+  app.get('/api/auth/google', (req, res) => {
+    if (!googleEnabled()) {
+      return res.redirect(`/dang-nhap?loiGoogle=${encodeURIComponent('Đăng nhập Google chưa được cấu hình.')}`);
+    }
+    const roleParam = req.query.vaiTro;
+    const flow: GoogleFlowState = {
+      nonce: newNonce(),
+      role: roleParam === 'parent' || roleParam === 'tutor' ? roleParam : undefined,
+      next: safeNextPath(req.query.tiepTuc),
+      exp: Date.now() + 10 * 60_000,
+    };
+    res.setHeader(
+      'Set-Cookie',
+      googleStateCookie(req, Buffer.from(JSON.stringify(flow)).toString('base64url'), 600)
+    );
+    return res.redirect(buildGoogleAuthUrl(req, flow.nonce));
+  });
+
+  app.get('/api/auth/google/callback', async (req, res) => {
+    // Xoá cookie state sau khi dùng (append để không đè cookie phiên đăng nhập).
+    const clearState = () => res.append('Set-Cookie', googleStateCookie(req, '', 0));
+    const fail = (msg: string, page = '/dang-nhap') => {
+      clearState();
+      return res.redirect(`${page}?loiGoogle=${encodeURIComponent(msg)}`);
+    };
+
+    let flow: GoogleFlowState | null = null;
+    try {
+      const raw = parseCookies(req)[GOOGLE_STATE_COOKIE];
+      flow = raw ? (JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')) as GoogleFlowState) : null;
+    } catch {
+      flow = null;
+    }
+    if (req.query.error) return fail('Bạn đã hủy đăng nhập bằng Google.');
+    const code = typeof req.query.code === 'string' ? req.query.code : '';
+    if (!flow || flow.exp < Date.now() || !code || req.query.state !== flow.nonce) {
+      return fail('Phiên đăng nhập Google đã hết hạn hoặc không hợp lệ. Vui lòng thử lại.');
+    }
+
+    let profile;
+    try {
+      profile = await exchangeGoogleCode(req, code);
+    } catch (err) {
+      console.error('[google] Đổi mã thất bại:', (err as Error).message);
+      return fail('Không xác thực được với Google. Vui lòng thử lại.');
+    }
+
+    let account = db.state.accounts.find((a) => a.email.toLowerCase() === profile.email);
+    let created = false;
+    if (!account) {
+      if (!flow.role) {
+        clearState();
+        return res.redirect(
+          `/dang-ky?googleEmail=${encodeURIComponent(profile.email)}&loiGoogle=${encodeURIComponent(
+            'Email Google này chưa có tài khoản TikTeach. Chọn vai trò rồi bấm "Đăng ký với Google".'
+          )}`
+        );
+      }
+      const newId = createAccountRecord({
+        role: flow.role,
+        fullName: profile.name,
+        email: profile.email,
+        phone: '',
+        emailVerified: true,
+        avatarUrl: profile.picture,
+      });
+      account = db.state.accounts.find((a) => a.id === newId)!;
+      created = true;
+    }
+
+    if (account.restriction === 'Tạm hạn chế' || account.restriction === 'Chặn') {
+      return fail(
+        account.restrictionReason ||
+          'Tài khoản đang bị tạm hạn chế. Vui lòng liên hệ quantri@tikteach.vn để được kiểm tra lại.'
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+    account.lastLoginAt = nowIso;
+    if (!account.emailVerified) {
+      account.emailVerified = true; // Google đã xác minh email này
+      if (db.secrets.credentials[account.id]) db.secrets.credentials[account.id].emailVerified = true;
+    }
+    db.state.auditLogs = [
+      {
+        id: `aud-${Date.now()}`,
+        actor: account.fullName,
+        actorRole: account.role === 'admin' ? 'Quản trị viên' : account.role === 'tutor' ? 'Gia sư' : 'Phụ huynh',
+        action: created ? 'Đăng ký tài khoản bằng Google' : 'Đăng nhập bằng Google',
+        target: account.email,
+        detail: created
+          ? 'Tạo tài khoản từ hồ sơ Google (email đã được Google xác minh).'
+          : 'Xác thực qua Google OAuth.',
+        createdAt: nowIso,
+      },
+      ...db.state.auditLogs,
+    ];
+    db.persistState();
+    db.persistSecrets();
+
+    setSessionCookie(req, res, signSessionToken(account.id, account.role));
+    clearState();
+    const dest = created
+      ? account.role === 'parent'
+        ? '/phu-huynh/dang-bai'
+        : '/gia-su/ho-so'
+      : flow.next ||
+        (account.role === 'parent' ? '/phu-huynh/bai-dang' : account.role === 'tutor' ? '/gia-su/lop-cua-toi' : '/quan-tri');
+    return res.redirect(dest);
   });
 
   app.post('/api/auth/forgot-password', (req, res) => {

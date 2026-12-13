@@ -968,13 +968,58 @@ export const PublicTutorProfilePage: React.FC<{ tutorId: string }> = ({ tutorId 
 /* ============================================================================
  * PG-04 · ĐĂNG KÝ
  * ========================================================================== */
+/* Nút đăng nhập/đăng ký bằng Google: chỉ hiện khi server đã cấu hình GOOGLE_CLIENT_ID/SECRET. */
+const useGoogleEnabled = () => {
+  const [enabled, setEnabled] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    fetch('/api/auth/google/config', { credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => alive && setEnabled(Boolean(d?.enabled)))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return enabled;
+};
+
+const GoogleMark = () => (
+  <svg viewBox="0 0 48 48" className="h-5 w-5" aria-hidden="true">
+    <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" />
+    <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" />
+    <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" />
+    <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" />
+  </svg>
+);
+
+const GoogleButton: React.FC<{ href: string; label: string }> = ({ href, label }) => (
+  <a
+    href={href}
+    className="tt-press flex min-h-[48px] w-full items-center justify-center gap-3 rounded-lg border border-[#D8DFDC] bg-white px-6 text-[16px] font-semibold text-[#0F241D] hover:bg-[#ECEFED]"
+  >
+    <GoogleMark />
+    {label}
+  </a>
+);
+
+const OrDivider = () => (
+  <div className="my-5 flex items-center gap-3 text-[13px] font-medium text-[#51605A]" aria-hidden="true">
+    <span className="h-px flex-1 bg-[#D8DFDC]" />
+    hoặc
+    <span className="h-px flex-1 bg-[#D8DFDC]" />
+  </div>
+);
+
 export const RegisterPage: React.FC = () => {
   const { queryParams, navigate, registerAccount, verifyEmailOtp, resendEmailOtp } = useTikTeach();
   const initialRole = queryParams.get('vaiTro') === 'tutor' ? 'tutor' : 'parent';
+  const googleEnabled = useGoogleEnabled();
+  const googleNotice = queryParams.get('loiGoogle') || '';
 
   const [role, setRole] = useState<'parent' | 'tutor'>(initialRole);
   const [fullName, setFullName] = useState('');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(queryParams.get('googleEmail') || '');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [agreed, setAgreed] = useState(false);
@@ -1200,6 +1245,12 @@ export const RegisterPage: React.FC = () => {
           </div>
         )}
 
+        {googleNotice && (
+          <div role="status" className="mt-5 rounded-lg border border-[#235699]/40 bg-[#EBF2FB] p-4 text-[15px] text-[#0F241D]">
+            {googleNotice}
+          </div>
+        )}
+
         {duplicateEmail && (
           <div role="alert" className="mt-5 rounded-lg border border-[#C22E2E]/40 bg-[#FDECEC] p-4 text-[15px]">
             <span className="font-semibold text-[#C22E2E]">Email này đã có tài khoản. </span>
@@ -1270,6 +1321,19 @@ export const RegisterPage: React.FC = () => {
               </label>
             </div>
           </fieldset>
+
+          {googleEnabled && (
+            <div className="border-t border-[#D8DFDC] pt-6">
+              <GoogleButton
+                href={`/api/auth/google?vaiTro=${role}`}
+                label={`Đăng ký nhanh với Google (${role === 'parent' ? 'Phụ huynh' : 'Gia sư'})`}
+              />
+              <p className="mt-2 text-center text-[13px] text-[#51605A]">
+                Email Google đã được xác minh sẵn, không cần mã OTP. Số điện thoại bổ sung sau trong Cài đặt.
+              </p>
+              <OrDivider />
+            </div>
+          )}
 
           <div className="space-y-4 border-t border-[#D8DFDC] pt-6">
             <h2 className="text-[18px] font-bold text-[#0F241D]">Bước 2: Thông tin tài khoản</h2>
@@ -1404,6 +1468,9 @@ export const LoginPage: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
 
   const nextUrl = queryParams.get('tiepTuc');
+  const googleEnabled = useGoogleEnabled();
+  const googleError = queryParams.get('loiGoogle') || '';
+  const googleHref = `/api/auth/google${nextUrl ? `?tiepTuc=${encodeURIComponent(nextUrl)}` : ''}`;
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1442,13 +1509,20 @@ export const LoginPage: React.FC = () => {
           </div>
         )}
 
-        {errorMsg && (
+        {(errorMsg || googleError) && (
           <div role="alert" className="mt-5 rounded-lg border border-[#C22E2E]/40 bg-[#FDECEC] p-4 text-[15px] text-[#C22E2E]">
-            {errorMsg}
+            {errorMsg || googleError}
           </div>
         )}
 
-        <form onSubmit={handleLogin} noValidate className="mt-6 space-y-4">
+        {googleEnabled && (
+          <div className="mt-6">
+            <GoogleButton href={googleHref} label="Tiếp tục với Google" />
+            <OrDivider />
+          </div>
+        )}
+
+        <form onSubmit={handleLogin} noValidate className={`${googleEnabled ? '' : 'mt-6 '}space-y-4`}>
           <div>
             <label htmlFor="login-user" className="block text-[14px] font-semibold text-[#0F241D]">
               Email hoặc số điện thoại

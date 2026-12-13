@@ -29,6 +29,11 @@ services:
         sync: false
       - key: SMTP_PASS
         sync: false
+      # Đăng nhập bằng Google (OAuth client trong Google Cloud Console)
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
       - key: DATABASE_SCHEMA
         value: tikteach
       - key: SUPABASE_STORAGE_BUCKET
