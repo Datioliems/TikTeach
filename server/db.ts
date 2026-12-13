@@ -6,7 +6,8 @@ import { StoredFileRef, TikTeachState, UserRole } from '../src/types/tikteach';
 import { AuthSecretRecord, hashPassword, OtpRecord } from './auth';
 import { PaymentIntent, PaymentWebhookEvent } from './payments';
 import { migrateState } from './workflow';
-import { BlobStore, createBlobStore, createPostgresStore, PostgresStateStore, StoredRow, TableSnapshot } from './storage';
+import { BlobStore, createBlobStore, createLegacyJsonbStore, createPostgresStore, StoredRow, TableSnapshot } from './storage';
+import { RelationalStore } from './relational/store';
 
 const DATA_DIR = path.resolve(process.cwd(), '.data');
 const DB_FILE = path.join(DATA_DIR, 'tikteach-db.json');
@@ -67,12 +68,20 @@ const STATE_TABLES = {
 /** Phần còn lại của state (config, draftPost, schemaVersion...) */
 const META_TABLE = 'app_meta';
 const SECRET_RECORD_TABLES = {
-  credentials: 'secret_credentials',
-  otps: 'secret_otps',
-  paymentIntents: 'secret_payment_intents',
-  files: 'secret_files',
+  credentials: 'auth_credentials',
+  otps: 'auth_otps',
+  paymentIntents: 'payment_intents',
+  files: 'stored_files',
 } as const;
-const SECRET_WEBHOOK_TABLE = 'secret_webhook_events';
+const SECRET_WEBHOOK_TABLE = 'payment_webhook_events';
+/** Tên bảng ở schema jsonb cũ → tên bảng quan hệ mới */
+const LEGACY_TABLE_NAMES: Record<string, string> = {
+  secret_credentials: SECRET_RECORD_TABLES.credentials,
+  secret_otps: SECRET_RECORD_TABLES.otps,
+  secret_payment_intents: SECRET_RECORD_TABLES.paymentIntents,
+  secret_files: SECRET_RECORD_TABLES.files,
+  secret_webhook_events: SECRET_WEBHOOK_TABLE,
+};
 /** Không lưu: chỉ tính khi trả state cho người xem */
 const TRANSIENT_KEYS = new Set<string>(['evidenceFiles']);
 
@@ -96,7 +105,7 @@ export class TikTeachServerDb {
   public secrets!: AuthSecretsStore;
   public paymentIntents = new Map<string, PaymentIntent>();
   /** null = dùng file JSON trong .data như trước */
-  private pg: PostgresStateStore | null = createPostgresStore();
+  private pg: RelationalStore | null = createPostgresStore();
   private blobs: BlobStore = createBlobStore(UPLOAD_DIR);
   /** Tệp vừa nhận nhưng chưa tải xong lên kho → vẫn đọc được ngay */
   private pendingBlobs = new Map<string, Buffer>();
@@ -118,25 +127,50 @@ export class TikTeachServerDb {
     if (!this.pg) {
       this.state = this.loadState();
       this.secrets = this.loadSecrets();
+      this.paymentIntents = new Map(Object.entries(this.secrets.paymentIntents || {}));
     } else {
-      const snapshot = await this.pg.load();
+      const { legacySchema } = await this.pg.init();
+      let snapshot = await this.pg.load();
+      let imported = false;
+      if (!snapshot && legacySchema) {
+        // Chuyển một lần từ bảng jsonb cũ (bản trước) sang bảng quan hệ
+        const legacy = createLegacyJsonbStore(legacySchema, this.pg.connectionPool);
+        try {
+          const old = await legacy.load();
+          if (old) {
+            snapshot = Object.fromEntries(Object.entries(old).map(([t, rows]) => [LEGACY_TABLE_NAMES[t] || t, rows]));
+            imported = true;
+            console.log(`[db] Nhập dữ liệu từ schema "${legacySchema}" sang bảng quan hệ...`);
+          }
+        } finally {
+          await legacy.close();
+        }
+      }
       if (snapshot) {
         this.fromSnapshot(snapshot);
+        // Nạp phiên thanh toán TRƯỚC khi ghi: toSnapshot() lấy dữ liệu từ map này
+        this.paymentIntents = new Map(Object.entries(this.secrets.paymentIntents || {}));
         const before = this.state.schemaVersion;
         this.state = migrateState(this.state);
-        if (this.state.schemaVersion !== before) this.markDirty();
+        if (imported || this.state.schemaVersion !== before) this.markDirty();
       } else {
         // Kho trống: nhập dữ liệu JSON cũ nếu có, không thì tạo dữ liệu mẫu
         const hasJson = fs.existsSync(DB_FILE);
         this.state = this.loadState({ write: false });
         this.secrets = this.loadSecrets({ write: false });
+        this.paymentIntents = new Map(Object.entries(this.secrets.paymentIntents || {}));
         console.log(hasJson ? '[db] Nhập dữ liệu từ .data/*.json vào PostgreSQL...' : '[db] Tạo dữ liệu mẫu trong PostgreSQL...');
         await this.importLocalUploads();
         this.markDirty();
       }
       await this.flush();
+      // Đọc dữ liệu từ RAM nên có thể nhiều ngày không chạm vào Postgres; Supabase gói miễn phí
+      // tạm dừng project sau ~7 ngày không hoạt động → cứ 6 giờ chạy một truy vấn nhỏ.
+      const pg = this.pg;
+      setInterval(() => {
+        pg.ping().catch((err) => console.error('[db] Truy vấn duy trì thất bại:', (err as Error).message));
+      }, 6 * 60 * 60 * 1000).unref();
     }
-    this.paymentIntents = new Map(Object.entries(this.secrets.paymentIntents || {}));
     console.log(`[db] Dữ liệu: ${this.storageInfo.data} · Tệp: ${this.storageInfo.files}`);
   }
 

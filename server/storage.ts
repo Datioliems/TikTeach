@@ -1,13 +1,11 @@
 /**
- * Tầng lưu trữ có thể thay thế:
+ * Tầng lưu trữ có thể thay thế (CSDL quan hệ: xem server/relational/):
  *  - Dữ liệu nghiệp vụ: file JSON trong .data/ (mặc định, chạy local) hoặc PostgreSQL/Supabase (khi có DATABASE_URL).
  *  - Tệp (CCCD, bằng cấp, minh chứng, ảnh đại diện): ổ đĩa (mặc định) hoặc Supabase Storage
  *    (khi có SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY), bucket riêng tư.
  *
- * Trên PostgreSQL mỗi tập dữ liệu (accounts, classes, ...) là MỘT BẢNG, mỗi bản ghi là MỘT DÒNG
- * (id, pos, data jsonb). Mỗi lần lưu chỉ ghi các dòng thay đổi trong một giao dịch, nên có thể
- * xem/sửa/truy vấn từng bảng trên Supabase. Thiết kế quan hệ đầy đủ nằm ở database/schema.sql
- * và là bước chuyển tiếp theo (thay từng bảng jsonb bằng bảng quan hệ).
+ * Trên PostgreSQL dữ liệu nằm trong các bảng quan hệ (server/relational/: đặc tả + kho ghi theo phần thay đổi).
+ * Lớp PostgresStateStore bên dưới là định dạng jsonb của bản trước, chỉ còn dùng để nhập dữ liệu cũ.
  *
  * Giả định: chỉ chạy MỘT tiến trình server ghi dữ liệu (state được giữ trong bộ nhớ).
  */
@@ -15,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import pg from 'pg';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { RelationalStore } from './relational/store';
 
 /* ==========================================================================
  * Ảnh chụp dữ liệu dạng "bảng → các dòng"
@@ -30,7 +29,7 @@ export interface StoredRow {
 /** tên bảng → các dòng */
 export type TableSnapshot = Record<string, StoredRow[]>;
 
-/* ---------------------- Kho PostgreSQL / Supabase ---------------------- */
+/* ------------- Kho jsonb cũ (bản trước) — chỉ còn dùng để nhập dữ liệu sang bảng quan hệ ------------- */
 
 const IDENT = /^[a-z_][a-z0-9_]{0,62}$/;
 
@@ -41,11 +40,14 @@ export class PostgresStateStore {
   /** bảng → (khóa → chuỗi JSON + vị trí đã lưu) để chỉ ghi phần thay đổi */
   private saved = new Map<string, Map<string, { json: string; pos: number }>>();
 
-  constructor(connectionString: string, opts: { schema?: string; ssl?: pg.PoolConfig['ssl']; max?: number } = {}) {
+  private ownsPool: boolean;
+
+  constructor(connectionString: string, opts: { schema?: string; ssl?: pg.PoolConfig['ssl']; max?: number; pool?: pg.Pool } = {}) {
     this.schema = opts.schema || 'tikteach';
     if (!IDENT.test(this.schema)) throw new Error(`Tên schema không hợp lệ: ${this.schema}`);
-    this.pool = new pg.Pool({ connectionString, ssl: opts.ssl, max: opts.max ?? 5 });
-    this.pool.on('error', (err) => console.error('[db] Lỗi kết nối PostgreSQL:', err.message));
+    this.ownsPool = !opts.pool;
+    this.pool = opts.pool || new pg.Pool({ connectionString, ssl: opts.ssl, max: opts.max ?? 5 });
+    if (this.ownsPool) this.pool.on('error', (err) => console.error('[db] Lỗi kết nối PostgreSQL:', err.message));
   }
 
   private q(table: string) {
@@ -150,7 +152,7 @@ export class PostgresStateStore {
   }
 
   async close(): Promise<void> {
-    await this.pool.end();
+    if (this.ownsPool) await this.pool.end();
   }
 }
 
@@ -242,15 +244,20 @@ function sslFromEnv(connectionString: string): pg.PoolConfig['ssl'] {
   return { rejectUnauthorized: false };
 }
 
-/** Có DATABASE_URL → PostgreSQL/Supabase; không có → null (dùng file JSON như cũ) */
-export function createPostgresStore(): PostgresStateStore | null {
+/** Có DATABASE_URL → CSDL quan hệ trên PostgreSQL/Supabase; không có → null (dùng file JSON như cũ) */
+export function createPostgresStore(): RelationalStore | null {
   const url = process.env.DATABASE_URL;
   if (!url) return null;
-  return new PostgresStateStore(url, {
+  return new RelationalStore(url, {
     schema: process.env.DATABASE_SCHEMA || 'tikteach',
     ssl: sslFromEnv(url),
     max: Number(process.env.DATABASE_POOL_MAX || 5),
   });
+}
+
+/** Đọc dữ liệu từ schema dạng jsonb cũ (chỉ dùng khi chuyển đổi một lần) */
+export function createLegacyJsonbStore(schema: string, pool: pg.Pool): PostgresStateStore {
+  return new PostgresStateStore(process.env.DATABASE_URL || '', { schema, pool });
 }
 
 export function createBlobStore(diskDir: string): BlobStore {

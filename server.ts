@@ -828,8 +828,9 @@ async function startServer() {
       ok: true,
       expiresAt: new Date(otp.expiresAt).toISOString(),
       message: 'Mã OTP 6 chữ số có hiệu lực 15 phút đã được phát hành tới email của bạn.',
-      // Preview sandbox delivery card (never auto-bypasses input)
-      previewInboxOtp: process.env.SMTP_HOST ? undefined : otp.code,
+      // Hộp thư giả lập: chỉ hiện mã khi chạy trên máy server (demo). Trên web công khai mà hiện mã
+      // thì ai cũng đặt lại được mật khẩu của người khác.
+      previewInboxOtp: process.env.SMTP_HOST || !demoToolsAllowed(req) ? undefined : otp.code,
     });
   });
 

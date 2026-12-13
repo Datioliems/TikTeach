@@ -1,0 +1,20 @@
+# Mỗi ngày gọi web TikTeach một lần:
+# - đánh thức server trên Render (gói miễn phí ngủ sau 15 phút không có truy cập);
+# - server khởi động sẽ đọc dữ liệu từ Supabase → project Supabase không bị tạm dừng vì 7 ngày không hoạt động.
+# Cài đặt: GitHub repo → Settings → Secrets and variables → Actions → Variables → thêm TIKTEACH_URL
+#          (ví dụ https://tikteach.onrender.com)
+name: keepalive
+on:
+  schedule:
+    - cron: '17 1 * * *' # 08:17 giờ Việt Nam
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Gọi /api/health
+        env:
+          URL: ${{ vars.TIKTEACH_URL }}
+        run: |
+          if [ -z "$URL" ]; then echo "Chưa đặt biến TIKTEACH_URL — bỏ qua."; exit 0; fi
+          curl --fail --silent --show-error --retry 3 --retry-delay 20 --max-time 120 "$URL/api/health"

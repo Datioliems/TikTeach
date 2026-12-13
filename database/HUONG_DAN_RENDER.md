@@ -1,0 +1,64 @@
+# Đưa TikTeach lên Render (link cố định, miễn phí)
+
+Kiến trúc khi chạy trên Render:
+
+```
+Trình duyệt ──https──▶ Render (Singapore): server Node (Express + WebSocket + giao diện React đã build)
+                              │
+                              ├──▶ Supabase PostgreSQL (schema tikteach, 30 bảng)  — dữ liệu
+                              └──▶ Supabase Storage (bucket riêng tư)               — tệp CCCD, bằng cấp, minh chứng
+```
+
+Server trên Render không lưu gì trên ổ đĩa của nó, nên ngủ, khởi động lại hay triển khai lại đều không mất dữ liệu.
+
+## 1. Chuẩn bị (chỉ làm một lần)
+
+1. Code đã có trên GitHub, nhánh `feat/quy-trinh-supabase` (hoặc `main` sau khi gộp pull request).
+   Nếu dùng `main`, sửa dòng `branch:` trong `render.yaml`.
+2. Mở `.env` trên máy để lấy các giá trị cần dán ở bước 3:
+   `DATABASE_URL` (cổng **6543**), `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY`.
+
+## 2. Tạo dịch vụ từ Blueprint
+
+1. Vào <https://render.com> → **Sign in with GitHub**.
+2. **New → Blueprint** → chọn repo `TikTeach` → Render đọc `render.yaml` ở thư mục gốc.
+3. Render hỏi giá trị cho các biến đánh dấu `sync: false`: dán 4 giá trị ở mục 1.2.
+   Các biến còn lại được điền sẵn; `SESSION_SECRET`, `PAYMENT_WEBHOOK_SECRET` do Render tự sinh.
+4. **Apply**. Lần build đầu mất khoảng 3–5 phút. Khi log hiện
+   `[db] Dữ liệu: postgres · Tệp: supabase` và `TikTeach đang chạy` là xong.
+5. Link web có dạng `https://tikteach.onrender.com` (hoặc `tikteach-xxxx.onrender.com` nếu tên đã có người dùng).
+
+Mỗi lần `git push` lên nhánh đã chọn, Render tự build và triển khai lại.
+
+## 3. Giữ web và Supabase luôn "thức"
+
+| Vấn đề | Cách xử lý |
+|---|---|
+| Render gói miễn phí **ngủ sau 15 phút** không có truy cập; lần mở sau chờ ~1 phút | Trước buổi demo mở web trước vài phút |
+| Supabase gói miễn phí **tạm dừng project sau ~7 ngày** không hoạt động | Server tự truy vấn nhẹ 6 giờ/lần khi đang chạy; workflow GitHub bên dưới đánh thức server mỗi ngày |
+
+Bật workflow đánh thức hằng ngày (`.github/workflows/keepalive.yml`):
+
+1. GitHub repo → **Settings → Secrets and variables → Actions → Variables → New repository variable**.
+2. Tên `TIKTEACH_URL`, giá trị là link Render (không có dấu `/` ở cuối).
+3. Tab **Actions** → chọn **keepalive** → **Run workflow** để chạy thử (thấy `{"ok":true,...}` là được).
+
+## 4. Bảo mật khi để link công khai
+
+- `ENABLE_DEMO_TOOLS=false`: nút đổi vai trò không cần mật khẩu và "đặt lại dữ liệu" bị khóa.
+- "Quên mật khẩu" không hiện mã OTP trên web công khai (chưa cấu hình gửi email). Người dùng đổi mật khẩu
+  trong trang tài khoản sau khi đăng nhập.
+- **Đổi mật khẩu các tài khoản demo** (đang dùng chung `TikTeach2026`): đăng nhập từng tài khoản →
+  trang tài khoản → Đổi mật khẩu. Ưu tiên tài khoản quản trị `quantri@tikteach.vn`.
+- Khóa `SUPABASE_SERVICE_ROLE_KEY` chỉ nằm trong biến môi trường của Render, không có trong code.
+
+## 5. Lưu ý vận hành
+
+- Chỉ chạy **một** server ghi vào cùng một database. Khi web trên Render đang chạy, **đừng** đồng thời chạy
+  `npm run dev` trên máy với cùng `DATABASE_URL` (hai server sẽ ghi đè dữ liệu của nhau). Muốn sửa code trên máy,
+  dùng database riêng hoặc tạm **Suspend** dịch vụ trên Render.
+- Mỗi lần triển khai lại, Render chạy server mới trước rồi mới tắt server cũ; nên push khi không có ai đang thao tác.
+- Xem log: Render → dịch vụ `tikteach` → **Logs**. Lỗi ghi database hiện dạng `[db] Ghi PostgreSQL thất bại`.
+- Muốn dùng tên miền riêng: Render → **Settings → Custom Domains** (miễn phí, cần quyền sửa DNS của tên miền).
+- Cần chạy liên tục không ngủ: đổi `plan: free` thành `starter` (~7 USD/tháng), hoặc dùng tín dụng GitHub Student
+  Pack ở nhà cung cấp khác (Heroku, DigitalOcean).

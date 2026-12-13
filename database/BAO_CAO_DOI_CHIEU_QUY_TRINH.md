@@ -212,7 +212,7 @@ Bổ sung thêm:
 
 ### Còn lại (chưa làm, cần quyết định)
 
-1. Tầng dữ liệu đã chạy được trên PostgreSQL/Supabase (đặt `DATABASE_URL`, xem `database/HUONG_DAN_SUPABASE.md`) và tệp trên Supabase Storage; mỗi tập dữ liệu là một bảng dạng `id + data jsonb`. Bước tiếp theo là thay dần bằng các bảng quan hệ trong `schema.sql`.
+1. Tầng dữ liệu đã chạy được trên PostgreSQL/Supabase (đặt `DATABASE_URL`, xem `database/HUONG_DAN_SUPABASE.md`) và tệp trên Supabase Storage; dữ liệu nằm trong **30 bảng quan hệ** có kiểu, khóa ngoại, CHECK, chỉ mục và 4 view báo cáo (`database/tikteach_relational.sql`, đặc tả ở `server/relational/spec.ts`).
 2. Cổng thanh toán vẫn là sandbox — cần tích hợp cổng thật và đặt `PAYMENT_WEBHOOK_SECRET` trên môi trường chạy thật.
 3. Tệp đính kèm tin nhắn vẫn lưu base64 trong state.
 4. `.data/` (chứa băm mật khẩu) đang nằm trong git — nên `git rm --cached -r .data`, thêm vào `.gitignore` và đổi mật khẩu demo (`DEMO_PASSWORD`).

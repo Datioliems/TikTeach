@@ -1,0 +1,38 @@
+# Blueprint triển khai TikTeach lên Render (https://render.com) — xem database/HUONG_DAN_RENDER.md
+# Dữ liệu nằm trên Supabase (PostgreSQL + Storage) nên server trên Render có thể ngủ/khởi động lại mà không mất dữ liệu.
+services:
+  - type: web
+    name: tikteach
+    runtime: node
+    plan: free
+    region: singapore
+    # Đổi thành "main" sau khi đã gộp (merge) nhánh này vào main
+    branch: feat/quy-trinh-supabase
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # Bí mật: nhập tay trên trang Render (sync: false = không lưu trong file này)
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: DATABASE_SCHEMA
+        value: tikteach
+      - key: SUPABASE_STORAGE_BUCKET
+        value: tikteach-private
+      # Render tự sinh giá trị ngẫu nhiên, giữ nguyên qua các lần triển khai
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: PAYMENT_WEBHOOK_SECRET
+        generateValue: true
+      # Không bao giờ bật công cụ demo (đổi vai trò không mật khẩu, xóa dữ liệu) trên web công khai
+      - key: ENABLE_DEMO_TOOLS
+        value: "false"
