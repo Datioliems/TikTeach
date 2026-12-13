@@ -17,12 +17,18 @@ Server trên Render không lưu gì trên ổ đĩa của nó, nên ngủ, khở
    Nếu dùng `main`, sửa dòng `branch:` trong `render.yaml`.
 2. Mở `.env` trên máy để lấy các giá trị cần dán ở bước 3:
    `DATABASE_URL` (cổng **6543**), `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY`.
+3. Gửi mã OTP qua email thật:
+   - `SMTP_USER`: địa chỉ Gmail của TikTeach (`SMTP_USER` trong `.env`).
+   - `SMTP_PASS`: mật khẩu ứng dụng Google, đang lưu ở biến môi trường máy `TikTeach_Gmail`.
+     Xem bằng PowerShell: `[Environment]::GetEnvironmentVariable('TikTeach_Gmail','User')`.
+   - Để trống cả hai thì web không gửi mail; mã OTP quên mật khẩu khi đó **không** hiện trên web công khai,
+     nên người dùng không tự đặt lại mật khẩu được.
 
 ## 2. Tạo dịch vụ từ Blueprint
 
 1. Vào <https://render.com> → **Sign in with GitHub**.
 2. **New → Blueprint** → chọn repo `TikTeach` → Render đọc `render.yaml` ở thư mục gốc.
-3. Render hỏi giá trị cho các biến đánh dấu `sync: false`: dán 4 giá trị ở mục 1.2.
+3. Render hỏi giá trị cho các biến đánh dấu `sync: false`: dán các giá trị ở mục 1.2 và 1.3.
    Các biến còn lại được điền sẵn; `SESSION_SECRET`, `PAYMENT_WEBHOOK_SECRET` do Render tự sinh.
 4. **Apply**. Lần build đầu mất khoảng 3–5 phút. Khi log hiện
    `[db] Dữ liệu: postgres · Tệp: supabase` và `TikTeach đang chạy` là xong.

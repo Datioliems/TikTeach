@@ -17,6 +17,7 @@ import {
   verifyPassword,
 } from './server/auth';
 import { TikTeachServerDb } from './server/db';
+import { mailEnabled, sendOtpMailInBackground } from './server/mailer';
 import {
   extractCccdWithGemini,
   maskCccdNumber,
@@ -657,6 +658,7 @@ async function startServer() {
 
     const verifyOtp = createOtpCode(cleanEmail, 'verify-email');
     db.secrets.otps[`verify:${cleanEmail}`] = verifyOtp;
+    sendOtpMailInBackground(cleanEmail, verifyOtp.code, 'verify-email');
 
     db.state.auditLogs = [
       {
@@ -681,7 +683,7 @@ async function startServer() {
       ok: true,
       token,
       accountId: newAccId,
-      verificationOtpPreview: process.env.SMTP_HOST ? undefined : verifyOtp.code,
+      verificationOtpPreview: mailEnabled() ? undefined : verifyOtp.code,
       state: buildViewerState({ sub: newAccId, role, exp: Date.now() + 3600_000 }),
     });
   });
@@ -732,10 +734,11 @@ async function startServer() {
     if (!acc) return res.status(404).json({ ok: false, error: 'Không tìm thấy tài khoản.' });
     const verifyOtp = createOtpCode(acc.email, 'verify-email');
     db.secrets.otps[`verify:${acc.email.toLowerCase()}`] = verifyOtp;
+    sendOtpMailInBackground(acc.email, verifyOtp.code, 'verify-email');
     db.persistSecrets();
     return res.json({
       ok: true,
-      verificationOtpPreview: process.env.SMTP_HOST ? undefined : verifyOtp.code,
+      verificationOtpPreview: mailEnabled() ? undefined : verifyOtp.code,
     });
   });
 
@@ -822,6 +825,7 @@ async function startServer() {
 
     const otp = createOtpCode(cleanEmail, 'reset-password');
     db.secrets.otps[`reset:${cleanEmail}`] = otp;
+    sendOtpMailInBackground(cleanEmail, otp.code, 'reset-password');
     db.persistSecrets();
 
     return res.json({
@@ -830,7 +834,7 @@ async function startServer() {
       message: 'Mã OTP 6 chữ số có hiệu lực 15 phút đã được phát hành tới email của bạn.',
       // Hộp thư giả lập: chỉ hiện mã khi chạy trên máy server (demo). Trên web công khai mà hiện mã
       // thì ai cũng đặt lại được mật khẩu của người khác.
-      previewInboxOtp: process.env.SMTP_HOST || !demoToolsAllowed(req) ? undefined : otp.code,
+      previewInboxOtp: mailEnabled() || !demoToolsAllowed(req) ? undefined : otp.code,
     });
   });
 
