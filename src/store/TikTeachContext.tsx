@@ -574,8 +574,8 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setWebEditionState(edition);
       announce(
         edition === 'editorial'
-          ? 'Đã chuyển sang Bản Biên tập.'
-          : 'Đã chuyển sang Bản Hệ thống 34 trang.'
+          ? 'Đã chuyển sang giao diện chính.'
+          : 'Đã chuyển sang giao diện quản lý đầy đủ.'
       );
     },
     [announce]

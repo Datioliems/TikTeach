@@ -61,11 +61,12 @@ export const EditorialTutorsDirectoryPage: React.FC = () => {
   const [slotPeriodFilter, setSlotPeriodFilter] = useState<'Tất cả' | 'Sáng' | 'Chiều' | 'Tối'>('Tất cả');
   const [onlyVerified, setOnlyVerified] = useState(false);
   const [keyword, setKeyword] = useState('');
+  const [sortBy, setSortBy] = useState<'reputation' | 'distance' | 'fee'>('distance');
   const [showDistanceMap, setShowDistanceMap] = useState(false);
   const [visibleCount, setVisibleCount] = useState(6);
   const [quickViewTutor, setQuickViewTutor] = useState<TutorProfile | null>(null);
   const isDirectoryLoading = usePerceivedLoading(
-    [subjectFilter, districtFilter, slotPeriodFilter, onlyVerified, keyword, originDistrict, maxDistanceKm],
+    [subjectFilter, districtFilter, slotPeriodFilter, onlyVerified, keyword, originDistrict, maxDistanceKm, sortBy],
     180
   );
 
@@ -80,18 +81,19 @@ export const EditorialTutorsDirectoryPage: React.FC = () => {
     keyword,
     originDistrict,
     maxDistanceKm,
+    sortBy,
   ]);
 
   useEffect(() => {
     setVisibleCount(6);
-  }, [subjectFilter, districtFilter, slotPeriodFilter, onlyVerified, keyword, originDistrict, maxDistanceKm]);
+  }, [subjectFilter, districtFilter, slotPeriodFilter, onlyVerified, keyword, originDistrict, maxDistanceKm, sortBy]);
 
   const subjects = ['Tất cả', 'Toán', 'Tiếng Anh', 'Vật lý', 'Hóa học', 'Ngữ văn'];
   const districts = ['Tất cả', ...HANOI_GEO_POINTS.map((p) => p.id)];
   const originGeo = useMemo(() => findHanoiPoint(originDistrict), [originDistrict]);
 
   const filteredTutors = useMemo(() => {
-    return state.tutors
+    const list = state.tutors
       .map((t) => {
         const homeDist = t.homeDistrict || t.districts[0] || 'Cầu Giấy';
         const commute = calculateHanoiCommute(originGeo, homeDist);
@@ -121,6 +123,12 @@ export const EditorialTutorsDirectoryPage: React.FC = () => {
         }
         return true;
       });
+
+    return [...list].sort((a, b) => {
+      if (sortBy === 'distance') return a.commute.km - b.commute.km;
+      if (sortBy === 'fee') return a.tutor.expectedFee - b.tutor.expectedFee;
+      return b.tutor.reputationScore - a.tutor.reputationScore;
+    });
   }, [
     state.tutors,
     subjectFilter,
@@ -130,6 +138,7 @@ export const EditorialTutorsDirectoryPage: React.FC = () => {
     keyword,
     originGeo,
     maxDistanceKm,
+    sortBy,
   ]);
 
   const activeChips: { key: string; label: string; onRemove: () => void }[] = [
@@ -170,16 +179,11 @@ export const EditorialTutorsDirectoryPage: React.FC = () => {
       {/* Architectural Editorial Header */}
       <section className="tt-editorial-grid-bg border-b border-[#D8DFDC] bg-gradient-to-br from-[#E8F2EE] via-[#F6F8F7] to-[#FDF0EA] py-12">
         <div className="mx-auto max-w-[1280px] px-4 sm:px-6">
-          <p data-gsap="hero-kicker" className="tt-kicker text-[#C84B28]">
-            Hồ sơ năng lực &amp; Uy tín thực tế
-          </p>
           <h1
             data-gsap="hero-title"
-            className="mt-3 max-w-3xl text-[38px] font-bold leading-tight text-[#0F241D] sm:text-[48px]"
+            className="max-w-3xl text-[38px] font-bold leading-tight text-[#0F241D] sm:text-[48px]"
           >
-            Đội ngũ Gia sư{' '}
-            <span className="font-display italic font-normal text-[#C84B28]">tuyển chọn</span> tại
-            Hà Nội
+            Danh sách gia sư tại Hà Nội
           </h1>
 
           <div
@@ -224,10 +228,10 @@ export const EditorialTutorsDirectoryPage: React.FC = () => {
       </section>
 
       {/* Filter Toolbar */}
-      <section className="mx-auto max-w-[1280px] px-4 py-8 sm:px-6">
-        <div className="space-y-3 rounded-xl border border-[#D8DFDC] bg-[#F6F8F7] p-4">
+      <section className="mx-auto max-w-[1280px] px-4 py-7 sm:px-6 sm:py-8">
+        <div className="space-y-4 rounded-xl border border-[#D8DFDC] bg-[#F6F8F7] p-4 sm:p-5">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Lọc theo môn dạy">
+            <div className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-1 sm:flex-wrap" role="group" aria-label="Lọc theo môn dạy">
               {subjects.map((sub) => (
                 <button
                   key={sub}
@@ -236,7 +240,7 @@ export const EditorialTutorsDirectoryPage: React.FC = () => {
                     captureFlip();
                     setSubjectFilter(sub);
                   }}
-                  className={`tt-press min-h-[38px] rounded-lg px-3.5 text-[14px] font-semibold ${
+                  className={`tt-press shrink-0 min-h-[42px] rounded-lg px-4 text-[14px] font-semibold ${
                     subjectFilter === sub
                       ? 'bg-[#0F241D] text-white'
                       : 'border border-[#D8DFDC] bg-white text-[#0F241D] hover:bg-[#ECEFED]'
@@ -247,7 +251,7 @@ export const EditorialTutorsDirectoryPage: React.FC = () => {
               ))}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="grid grid-cols-1 gap-2.5 sm:flex sm:flex-wrap sm:items-center">
               <div className="relative flex-1 sm:w-48 sm:flex-none">
                 <Search
                   className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#51605A]"
@@ -262,7 +266,7 @@ export const EditorialTutorsDirectoryPage: React.FC = () => {
                   }}
                   placeholder="Tìm tên, trường..."
                   aria-label="Tìm gia sư theo tên hoặc trường"
-                  className="min-h-[40px] w-full rounded-lg border border-[#D8DFDC] bg-white pl-9 pr-3 text-[14px]"
+                  className="min-h-[44px] w-full rounded-lg border border-[#D8DFDC] bg-white pl-9 pr-3 text-[15px]"
                 />
               </div>
 
@@ -273,7 +277,7 @@ export const EditorialTutorsDirectoryPage: React.FC = () => {
                   setOriginDistrict(e.target.value);
                 }}
                 aria-label="Điểm xuất phát của phụ huynh"
-                className="min-h-[40px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[14px] font-semibold text-[#0F241D]"
+                className="min-h-[44px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[15px] font-semibold text-[#0F241D]"
               >
                 {HANOI_GEO_POINTS.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -289,7 +293,7 @@ export const EditorialTutorsDirectoryPage: React.FC = () => {
                   setDistrictFilter(e.target.value);
                 }}
                 aria-label="Lọc theo khu vực Hà Nội"
-                className="min-h-[40px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[14px] font-semibold text-[#0F241D]"
+                className="min-h-[44px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[15px] font-semibold text-[#0F241D]"
               >
                 {districts.map((d) => (
                   <option key={d} value={d}>
@@ -298,39 +302,82 @@ export const EditorialTutorsDirectoryPage: React.FC = () => {
                 ))}
               </select>
 
-              <button
-                type="button"
-                aria-expanded={showDistanceMap}
-                onClick={() => {
-                  setShowDistanceMap((prev) => {
-                    const next = !prev;
-                    if (next) setTimeout(() => animatePanelSwap(mapWrapRef.current), 15);
-                    return next;
-                  });
+              <select
+                value={sortBy}
+                onChange={(e) => {
+                  captureFlip();
+                  setSortBy(e.target.value as typeof sortBy);
                 }}
-                className={`tt-press inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-3 text-[14px] font-semibold ${
-                  showDistanceMap
-                    ? 'border-[#1B5E4A] bg-[#E8F2EE] text-[#1B5E4A]'
-                    : 'border-[#D8DFDC] bg-white text-[#0F241D] hover:bg-[#ECEFED]'
+                aria-label="Sắp xếp danh sách gia sư"
+                className="min-h-[44px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[15px] font-semibold text-[#0F241D]"
+              >
+                <option value="distance">Gần nhà bạn nhất</option>
+                <option value="reputation">Uy tín cao nhất</option>
+                <option value="fee">Học phí thấp đến cao</option>
+              </select>
+
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  aria-expanded={showDistanceMap}
+                  onClick={() => {
+                    setShowDistanceMap((prev) => {
+                      const next = !prev;
+                      if (next) setTimeout(() => animatePanelSwap(mapWrapRef.current), 15);
+                      return next;
+                    });
+                  }}
+                  className={`tt-press inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg border px-3.5 text-[14px] font-semibold sm:flex-none ${
+                    showDistanceMap
+                      ? 'border-[#1B5E4A] bg-[#E8F2EE] text-[#1B5E4A]'
+                      : 'border-[#D8DFDC] bg-white text-[#0F241D] hover:bg-[#ECEFED]'
+                  }`}
+                >
+                  <MapPin className="h-4 w-4" aria-hidden="true" />
+                  <span>Khoảng cách</span>
+                </button>
+
+                <label className="inline-flex min-h-[44px] flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg border border-[#D8DFDC] bg-white px-3.5 text-[14px] font-semibold text-[#0F241D] sm:flex-none">
+                  <input
+                    type="checkbox"
+                    checked={onlyVerified}
+                    onChange={(e) => {
+                      captureFlip();
+                      setOnlyVerified(e.target.checked);
+                    }}
+                    className="h-4 w-4 accent-[#235699]"
+                  />
+                  <span>Đã xác minh</span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          {/* Mobile-First Quick Distance Radius Row */}
+          <div className="flex flex-wrap items-center gap-2 border-t border-[#D8DFDC] pt-3" role="group" aria-label="Lọc theo bán kính gần nhà">
+            <span className="text-[14px] font-semibold text-[#51605A]">Khoảng cách từ {originDistrict}:</span>
+            {[
+              { label: 'Mọi khoảng cách', value: null },
+              { label: '≤ 3 km', value: 3 },
+              { label: '≤ 5 km', value: 5 },
+              { label: '≤ 8 km', value: 8 },
+            ].map((opt) => (
+              <button
+                key={opt.label}
+                type="button"
+                onClick={() => {
+                  captureFlip();
+                  setMaxDistanceKm(opt.value);
+                }}
+                className={`tt-press min-h-[38px] rounded-lg px-3.5 text-[14px] font-semibold ${
+                  maxDistanceKm === opt.value
+                    ? 'bg-[#1B5E4A] text-white'
+                    : 'border border-[#D8DFDC] bg-white text-[#0F241D] hover:bg-[#ECEFED]'
                 }`}
               >
-                <MapPin className="h-4 w-4" aria-hidden="true" />
-                <span>Bản đồ</span>
+                {opt.label}
               </button>
-
-              <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-lg border border-[#D8DFDC] bg-white px-3 text-[14px] font-semibold text-[#0F241D]">
-                <input
-                  type="checkbox"
-                  checked={onlyVerified}
-                  onChange={(e) => {
-                    captureFlip();
-                    setOnlyVerified(e.target.checked);
-                  }}
-                  className="h-4 w-4 accent-[#235699]"
-                />
-                <span>Chỉ đã xác minh</span>
-              </label>
-            </div>
+            ))}
           </div>
 
           {activeChips.length > 0 && (
@@ -466,34 +513,47 @@ export const EditorialTutorsDirectoryPage: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="mt-3 flex items-center justify-between rounded-lg border border-[#D8DFDC] bg-[#F6F8F7] px-3 py-2 text-[12px]">
-                      <span className="text-[#51605A]">Xuất phát: <strong className="text-[#0F241D]">{homeDist}</strong></span>
-                      <span className="inline-flex items-center gap-1 font-mono-tabular font-semibold text-[#1B5E4A]">
-                        <MapPin className="h-3.5 w-3.5 text-[#C84B28]" aria-hidden="true" />
-                        <span>{commute.km} km (~{commute.minutes}p)</span>
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#D8DFDC] bg-[#F6F8F7] px-3.5 py-2.5 text-[14px]">
+                      <span className="text-[#51605A]">
+                        Từ <strong className="text-[#0F241D]">{homeDist}</strong>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 font-mono-tabular font-semibold text-[#1B5E4A]">
+                        <MapPin className="h-4 w-4 text-[#C84B28]" aria-hidden="true" />
+                        <span>{commute.km} km · ~{commute.minutes} phút</span>
+                      </span>
+                      <span
+                        className={`rounded px-2 py-0.5 text-[12px] font-bold ${
+                          commute.band === 'Rất gần'
+                            ? 'bg-[#E8F2EE] text-[#1B5E4A]'
+                            : commute.band === 'Thuận tiện'
+                            ? 'bg-[#EBF2FB] text-[#235699]'
+                            : 'bg-[#FDF0EA] text-[#9A3412]'
+                        }`}
+                      >
+                        {commute.band}
                       </span>
                     </div>
 
-                    <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-[#D8DFDC] pt-4 text-[13px]">
+                    <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-[#D8DFDC] pt-4 text-[14px]">
                       <div>
                         <dt className="text-[#51605A]">Chuyên môn</dt>
-                        <dd className="mt-0.5 font-semibold text-[#0F241D]">
+                        <dd className="mt-1 font-semibold text-[#0F241D]">
                           {tutor.subjects.join(', ')}
                         </dd>
                       </div>
                       <div>
                         <dt className="text-[#51605A]">Khu vực nhận dạy</dt>
-                        <dd className="mt-0.5 font-semibold text-[#0F241D]">
+                        <dd className="mt-1 font-semibold text-[#0F241D]">
                           {tutor.districts.join(', ')}
                         </dd>
                       </div>
                     </dl>
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#D8DFDC] bg-[#F6F8F7] px-6 py-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#D8DFDC] bg-[#F6F8F7] px-5 py-4 sm:px-6">
                     <div>
-                      <span className="text-[12px] text-[#51605A]">Học phí đề xuất</span>
-                      <p className="font-mono-tabular text-[15px] font-bold text-[#0F241D]">
+                      <span className="text-[13px] text-[#51605A]">Học phí đề xuất</span>
+                      <p className="font-mono-tabular text-[16px] font-bold text-[#0F241D]">
                         {formatVnd(tutor.expectedFee)}/buổi
                       </p>
                     </div>
@@ -501,9 +561,9 @@ export const EditorialTutorsDirectoryPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setQuickViewTutor(tutor)}
-                        className="tt-press inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#D8DFDC] bg-white px-3 text-[13px] font-semibold text-[#0F241D] hover:border-[#0F241D] hover:bg-[#ECEFED]"
+                        className="tt-press inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#D8DFDC] bg-white px-3.5 text-[14px] font-semibold text-[#0F241D] hover:border-[#0F241D] hover:bg-[#ECEFED]"
                       >
-                        <Calendar className="h-3.5 w-3.5 text-[#1B5E4A]" aria-hidden="true" />
+                        <Calendar className="h-4 w-4 text-[#1B5E4A]" aria-hidden="true" />
                         <span>Lịch rảnh</span>
                       </button>
                       <a
@@ -512,10 +572,10 @@ export const EditorialTutorsDirectoryPage: React.FC = () => {
                           e.preventDefault();
                           navigate(`/gia-su/${tutor.id}`);
                         }}
-                        className="tt-press inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#0F241D] px-4 text-[13px] font-semibold text-white hover:bg-[#1B5E4A]"
+                        className="tt-press inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-[#0F241D] px-4 text-[14px] font-semibold text-white hover:bg-[#1B5E4A]"
                       >
                         <span>Xem hồ sơ</span>
-                        <ArrowRight className="h-3.5 w-3.5 text-[#E0633C]" aria-hidden="true" />
+                        <ArrowRight className="h-4 w-4 text-[#E0633C]" aria-hidden="true" />
                       </a>
                     </div>
                   </div>
@@ -639,18 +699,11 @@ export const EditorialProcessPage: React.FC = () => {
         <div className="mx-auto max-w-[1280px] px-4 sm:px-6">
           <div className="grid items-center gap-10 lg:grid-cols-12">
             <div className="lg:col-span-7">
-              <p data-gsap="hero-kicker" className="tt-kicker text-[#C84B28]">
-                Chuẩn vận hành TikTeach
-              </p>
               <h1
                 data-gsap="hero-title"
-                className="mt-3 text-[38px] font-bold leading-tight text-[#0F241D] sm:text-[52px]"
+                className="text-[38px] font-bold leading-tight text-[#0F241D] sm:text-[52px]"
               >
-                Minh bạch từng bước,{' '}
-                <span className="font-display italic font-normal text-[#C84B28]">
-                  bảo vệ trọn vẹn
-                </span>{' '}
-                hai phía.
+                Hệ thống minh bạch và rõ ràng cho cả phụ huynh và gia sư
               </h1>
               <div data-gsap="hero-cta" className="mt-7 flex flex-wrap gap-4">
                 <a
@@ -705,9 +758,8 @@ export const EditorialProcessPage: React.FC = () => {
       {/* ScrollTrigger Pinned Split-Scroll Timeline */}
       <section className="mx-auto max-w-[1280px] px-4 py-16 sm:px-6">
         <div data-gsap="reveal-up" className="max-w-2xl">
-          <p className="tt-kicker text-[#C84B28]">4 giai đoạn chuẩn hóa</p>
-          <h2 className="tt-section-heading mt-2 text-[#0F241D]">
-            Dòng thời gian kiểm soát chất lượng lớp học
+          <h2 className="tt-section-heading text-[#0F241D]">
+            Quy trình kết nối và bảo vệ quyền lợi hai bên
           </h2>
         </div>
 
@@ -779,7 +831,7 @@ export const EditorialProcessPage: React.FC = () => {
               <div className="p-6">
                 <div className="flex items-center justify-between gap-2 text-[13px]">
                   <span className="font-mono-tabular font-bold text-[#C84B28]">
-                    Chặng {activeProcessStep.code} / 04
+                    Bước {activeProcessStep.code} / 04
                   </span>
                   <span className="font-semibold text-[#1B5E4A]">{activeProcessStep.rule}</span>
                 </div>
@@ -818,8 +870,7 @@ export const EditorialProcessPage: React.FC = () => {
       <section className="border-t border-[#D8DFDC] bg-white py-14">
         <div className="mx-auto max-w-[1040px] px-4 sm:px-6" data-gsap="reveal-up">
           <div className="mb-6">
-            <p className="tt-kicker text-[#235699]">Thử nghiệm trước khi nộp</p>
-            <h2 className="mt-2 font-display text-[30px] font-bold text-[#0F241D]">
+            <h2 className="font-display text-[30px] font-bold text-[#0F241D]">
               Kiểm tra khung hình &amp; ánh sáng ảnh CCCD
             </h2>
           </div>
@@ -831,9 +882,8 @@ export const EditorialProcessPage: React.FC = () => {
       <section className="border-t border-[#D8DFDC] bg-[#F6F8F7] py-16">
         <div className="mx-auto max-w-[900px] px-4 sm:px-6">
           <div data-gsap="reveal-up">
-            <p className="tt-kicker text-[#C84B28]">Giải đáp thường gặp</p>
-            <h2 className="mt-2 font-display text-[30px] font-bold text-[#0F241D]">
-              Câu hỏi về phí nhận lớp, OCR &amp; dạy thử 14 ngày
+            <h2 className="font-display text-[30px] font-bold text-[#0F241D]">
+              Câu hỏi thường gặp
             </h2>
           </div>
 
@@ -949,16 +999,11 @@ export const EditorialJournalPage: React.FC = () => {
     <div ref={pageRef} className="bg-white text-[#0F241D]">
       <section className="tt-editorial-grid-bg border-b border-[#D8DFDC] bg-gradient-to-br from-[#E8F2EE] via-[#F6F8F7] to-[#FDF0EA] py-12">
         <div className="mx-auto max-w-[1280px] px-4 sm:px-6">
-          <p data-gsap="hero-kicker" className="tt-kicker text-[#C84B28]">
-            Ấn phẩm Chuyên đề
-          </p>
           <h1
             data-gsap="hero-title"
-            className="mt-3 text-[38px] font-bold leading-tight text-[#0F241D] sm:text-[48px]"
+            className="text-[38px] font-bold leading-tight text-[#0F241D] sm:text-[48px]"
           >
-            Tạp chí{' '}
-            <span className="font-display italic font-normal text-[#C84B28]">Nhịp học</span> &amp;
-            Kinh nghiệm kèm 1 kèm 1
+            Kinh nghiệm học tập và gia sư 1 kèm 1
           </h1>
         </div>
       </section>
@@ -1156,18 +1201,11 @@ export const EditorialContactPage: React.FC = () => {
     <div ref={pageRef} className="bg-white text-[#0F241D]">
       <section className="tt-editorial-grid-bg border-b border-[#D8DFDC] bg-gradient-to-br from-[#E8F2EE] via-[#F6F8F7] to-[#FDF0EA] py-12">
         <div className="mx-auto max-w-[1280px] px-4 sm:px-6">
-          <p data-gsap="hero-kicker" className="tt-kicker text-[#C84B28]">
-            Trung tâm Vận hành Hà Nội
-          </p>
           <h1
             data-gsap="hero-title"
-            className="mt-3 text-[38px] font-bold leading-tight text-[#0F241D] sm:text-[48px]"
+            className="text-[38px] font-bold leading-tight text-[#0F241D] sm:text-[48px]"
           >
-            Liên hệ{' '}
-            <span className="font-display italic font-normal text-[#C84B28]">
-              Kiểm duyệt viên
-            </span>{' '}
-            &amp; Đặt lịch tư vấn
+            Liên hệ và hỗ trợ trực tiếp tại Hà Nội
           </h1>
         </div>
       </section>
@@ -1228,8 +1266,7 @@ export const EditorialContactPage: React.FC = () => {
               className="tt-surface-elevated space-y-5 p-6 sm:p-8"
             >
               <div>
-                <p className="tt-kicker text-[#C84B28]">Gửi yêu cầu trực tiếp</p>
-                <h2 className="mt-2 font-display text-[26px] font-bold text-[#0F241D]">
+                <h2 className="font-display text-[26px] font-bold text-[#0F241D]">
                   Cần hỗ trợ nhanh về lớp học hoặc hồ sơ?
                 </h2>
               </div>
@@ -1364,9 +1401,15 @@ export const EditorialTutorProfilePage: React.FC<{ tutorId: string }> = ({ tutor
   const [selectedMatchClassId, setSelectedMatchClassId] = useState<string>(
     matchingClasses[0]?.id || ''
   );
+  const [parentDistrict, setParentDistrict] = useState<string>('Cầu Giấy');
 
   const selectedMatchClass =
     matchingClasses.find((c) => c.id === selectedMatchClassId) || matchingClasses[0];
+  const tutorHomeOrigin = tutor.homeDistrict || tutor.districts[0] || 'Cầu Giấy';
+  const parentCommute = useMemo(
+    () => calculateHanoiCommute(findHanoiPoint(tutorHomeOrigin), parentDistrict),
+    [tutorHomeOrigin, parentDistrict]
+  );
 
   if (isProfileLoading) {
     return <EditorialTutorProfileSkeleton />;
@@ -1383,7 +1426,7 @@ export const EditorialTutorProfilePage: React.FC<{ tutorId: string }> = ({ tutor
           }}
           className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#1B5E4A] hover:text-[#C84B28]"
         >
-          <span>← Quay lại Đội ngũ Gia sư</span>
+          <span>← Quay lại Danh sách gia sư</span>
         </a>
         <span className="font-mono-tabular text-[13px] font-semibold text-[#235699]">
           Mã hồ sơ {tutor.id.toUpperCase()}
@@ -1403,12 +1446,9 @@ export const EditorialTutorProfilePage: React.FC<{ tutorId: string }> = ({ tutor
                 className="h-36 w-36 shrink-0 rounded-xl border border-[#D8DFDC] object-cover"
               />
               <div className="min-w-0 flex-1">
-                <p data-gsap="hero-kicker" className="tt-kicker text-[#C84B28]">
-                  Hồ sơ gia sư tuyển chọn
-                </p>
                 <h1
                   data-gsap="hero-title"
-                  className="mt-1.5 text-[34px] font-bold leading-tight text-[#0F241D]"
+                  className="text-[34px] font-bold leading-tight text-[#0F241D]"
                 >
                   {tutor.fullName}
                 </h1>
@@ -1448,8 +1488,7 @@ export const EditorialTutorProfilePage: React.FC<{ tutorId: string }> = ({ tutor
           <section data-gsap="reveal-up" className="tt-surface-secondary space-y-4 p-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <p className="tt-kicker text-[#1B5E4A]">Lịch giảng dạy thực tế</p>
-                <h2 className="font-display mt-1 text-[22px] font-bold text-[#0F241D]">
+                <h2 className="font-display text-[22px] font-bold text-[#0F241D]">
                   Khung giờ rảnh &amp; Đối chiếu lớp đang mở
                 </h2>
               </div>
@@ -1567,29 +1606,76 @@ export const EditorialTutorProfilePage: React.FC<{ tutorId: string }> = ({ tutor
           </section>
         </div>
 
-        {/* Right Column (40%): Sticky Reputation & Actions */}
+        {/* Right Column (40%): Sticky Reputation, Distance Check & Actions */}
         <aside
           data-gsap="sticky-aside"
-          className="rounded-xl border border-[#D8DFDC] bg-white p-6 shadow-[var(--shadow-surface)] lg:sticky lg:top-24 lg:col-span-5"
+          className="rounded-xl border border-[#D8DFDC] bg-white p-5 shadow-[var(--shadow-surface)] sm:p-6 lg:sticky lg:top-24 lg:col-span-5"
         >
           <div className="grid grid-cols-3 gap-3 border-b border-[#D8DFDC] pb-5 text-center">
             <div>
               <p className="font-mono-tabular text-[24px] font-extrabold text-[#C84B28]">
                 {tutor.reputationScore}
               </p>
-              <p className="text-[12px] font-medium text-[#51605A]">Điểm uy tín</p>
+              <p className="text-[13px] font-medium text-[#51605A]">Điểm uy tín</p>
             </div>
             <div className="border-x border-[#D8DFDC]">
               <p className="font-mono-tabular text-[24px] font-extrabold text-[#1B5E4A]">
                 {tutor.completedClasses}
               </p>
-              <p className="text-[12px] font-medium text-[#51605A]">Lớp hoàn tất</p>
+              <p className="text-[13px] font-medium text-[#51605A]">Lớp hoàn tất</p>
             </div>
             <div>
               <p className="font-mono-tabular text-[20px] font-extrabold text-[#0F241D]">
                 {formatVnd(tutor.expectedFee)}
               </p>
-              <p className="text-[12px] font-medium text-[#51605A]">Đề xuất / buổi</p>
+              <p className="text-[13px] font-medium text-[#51605A]">Đề xuất / buổi</p>
+            </div>
+          </div>
+
+          {/* Mobile-First Parent Distance Checker */}
+          <div className="mt-5 rounded-xl border border-[#D8DFDC] bg-[#F6F8F7] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label
+                htmlFor="tutor-profile-parent-dist"
+                className="text-[14px] font-bold text-[#0F241D]"
+              >
+                Khoảng cách đến nhà bạn
+              </label>
+              <select
+                id="tutor-profile-parent-dist"
+                value={parentDistrict}
+                onChange={(e) => setParentDistrict(e.target.value)}
+                className="min-h-[42px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[14px] font-semibold text-[#0F241D]"
+              >
+                {HANOI_GEO_POINTS.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    Quận {p.id}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[14px]">
+              <span className="text-[#51605A]">
+                Từ <strong className="text-[#0F241D]">{tutorHomeOrigin}</strong> →{' '}
+                <strong className="text-[#0F241D]">{parentDistrict}</strong>
+              </span>
+              <span className="inline-flex items-center gap-1.5 font-mono-tabular font-bold text-[#1B5E4A]">
+                <MapPin className="h-4 w-4 text-[#C84B28]" aria-hidden="true" />
+                <span>
+                  {parentCommute.km} km · ~{parentCommute.minutes} phút
+                </span>
+                <span
+                  className={`rounded px-2 py-0.5 text-[12px] font-bold ${
+                    parentCommute.band === 'Rất gần'
+                      ? 'bg-[#E8F2EE] text-[#1B5E4A]'
+                      : parentCommute.band === 'Thuận tiện'
+                      ? 'bg-[#EBF2FB] text-[#235699]'
+                      : 'bg-[#FDF0EA] text-[#9A3412]'
+                  }`}
+                >
+                  {parentCommute.band}
+                </span>
+              </span>
             </div>
           </div>
 
@@ -1601,7 +1687,7 @@ export const EditorialTutorProfilePage: React.FC<{ tutorId: string }> = ({ tutor
               {tutor.reputationBreakdown.map((item, idx) => (
                 <li
                   key={idx}
-                  className="flex items-center justify-between gap-4 px-4 py-2.5 text-[14px]"
+                  className="flex items-center justify-between gap-4 px-4 py-3 text-[14px]"
                 >
                   <span className="text-[#0F241D]">{item.label}</span>
                   <span className="font-mono-tabular font-bold text-[#235699]">{item.score}</span>
@@ -1610,7 +1696,7 @@ export const EditorialTutorProfilePage: React.FC<{ tutorId: string }> = ({ tutor
             </ul>
           </div>
 
-          <div className="mt-6 space-y-2.5">
+          <div className="mt-6 space-y-3">
             <button
               type="button"
               onClick={() => navigate('/phu-huynh/dang-bai')}
@@ -1624,7 +1710,7 @@ export const EditorialTutorProfilePage: React.FC<{ tutorId: string }> = ({ tutor
               <button
                 type="button"
                 onClick={() => navigate(`/lop-hoc?mon=${encodeURIComponent(tutor.subjects[0])}`)}
-                className="tt-press inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-[#D8DFDC] bg-white px-5 text-[14px] font-semibold text-[#0F241D] hover:bg-[#ECEFED]"
+                className="tt-press inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg border border-[#D8DFDC] bg-white px-5 text-[14px] font-semibold text-[#0F241D] hover:bg-[#ECEFED]"
               >
                 <span>Xem lớp môn {tutor.subjects[0]} đang tuyển</span>
               </button>

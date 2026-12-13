@@ -172,7 +172,7 @@ export const EditorialQuickSearchModal: React.FC<{
               </div>
 
               <div className="p-4">
-                <p className="tt-kicker text-[#1B5E4A]">Gia sư tuyển chọn ({matchedTutors.length})</p>
+                <p className="tt-kicker text-[#1B5E4A]">Gia sư phù hợp ({matchedTutors.length})</p>
                 {matchedTutors.length === 0 ? (
                   <p className="mt-2 text-[14px] text-[#51605A]">Không tìm thấy gia sư phù hợp.</p>
                 ) : (
