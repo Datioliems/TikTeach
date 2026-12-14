@@ -553,9 +553,6 @@ export const NotificationsPage: React.FC = () => {
               </span>
             )}
           </div>
-          <p className="mt-1 text-[16px] text-[#51605A]">
-            Mỗi thông báo dẫn thẳng tới đúng màn hình cần xử lý và đồng bộ theo tùy chọn kênh của bạn.
-          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
           {browserNotiPermission !== 'unsupported' && browserNotiPermission !== 'granted' && (
@@ -801,10 +798,6 @@ export const ClassMessagingPage: React.FC<{ classId: string }> = ({ classId }) =
         </div>
       ) : (
         <div className="mt-6 overflow-hidden rounded-xl border border-[#D8DFDC] bg-white shadow-[var(--shadow-surface)]">
-          <div className="border-b border-[#D8DFDC] bg-[#ECEFED] px-5 py-3 text-[14px] text-[#51605A]">
-            Mọi tin nhắn và tài liệu đính kèm trong lớp đều lưu thời điểm gửi và trạng thái đã xem để hai bên đối chiếu khi cần.
-          </div>
-
           <div aria-live="polite" className="max-h-[440px] space-y-4 overflow-y-auto p-5">
             {isMessagesLoading ? (
               <div role="status" aria-busy="true" aria-label="Đang tải tin nhắn lớp" className="space-y-4">

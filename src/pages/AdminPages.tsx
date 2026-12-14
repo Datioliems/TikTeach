@@ -13,6 +13,7 @@ import {
 import { IMAGE_ASSETS } from '../data/seedData';
 import { useTikTeach } from '../store/TikTeachContext';
 import { AccountRestriction, SystemConfig } from '../types/tikteach';
+import { TuitionAnalyticsCharts } from '../components/TuitionAnalyticsCharts';
 import { usePerceivedLoading } from '../components/ui/EditorialSkeletons';
 import {
   ConfirmModal,
@@ -85,7 +86,7 @@ export const AdminDashboardPage: React.FC = () => {
       <div className="border-b border-[#D8DFDC] pb-5">
         <h1 className="text-[32px] font-bold text-[#0F241D]">Tổng quan vận hành quản trị</h1>
         <p className="mt-1 text-[16px] text-[#51605A]">
-          Theo dõi bốn hàng chờ ưu tiên, kiểm soát thời hạn SLA và hoạt động hệ thống gần đây.
+          Theo dõi bốn hàng chờ ưu tiên, kiểm soát thời hạn xử lý và hoạt động hệ thống gần đây.
         </p>
       </div>
 
@@ -95,10 +96,10 @@ export const AdminDashboardPage: React.FC = () => {
           <div className="p-6 md:col-span-7">
             <p className="tt-kicker text-[#C84B28]">Vận hành &amp; Kiểm duyệt TikTeach</p>
             <h2 className="font-display mt-1 text-[24px] font-bold leading-snug text-[#0F241D]">
-              Mọi tác vụ nhạy cảm đều được lưu vết kiểm toán
+              Mọi tác vụ nhạy cảm đều được lưu nhật ký hệ thống
             </h2>
             <p className="mt-2 text-[15px] text-[#51605A]">
-              Mở ảnh căn cước (POL30), đổi cấu hình phí (NFR-06) hay quyết định sau dạy thử (POL23) đều bắt buộc ghi lý do và người thực hiện.
+              Mở ảnh căn cước, đổi cấu hình phí hay quyết định sau dạy thử đều bắt buộc ghi lý do và người thực hiện.
             </p>
           </div>
           <div className="md:col-span-5">
@@ -253,7 +254,7 @@ export const AdminModeratePostsPage: React.FC = () => {
         <div>
           <h1 className="text-[32px] font-bold text-[#0F241D]">Duyệt bài đăng phụ huynh</h1>
           <p className="mt-1 text-[16px] text-[#51605A]">
-            Kiểm tra nội dung theo POL01, POL02 (không chứa SĐT/mạng xã hội) và xử lý trong thời hạn 24 giờ.
+            Kiểm tra nội dung (không chứa SĐT/mạng xã hội) và xử lý trong thời hạn 24 giờ.
           </p>
         </div>
         <div className="flex gap-2">
@@ -423,7 +424,7 @@ export const AdminModeratePostsPage: React.FC = () => {
                 <div className="flex flex-wrap gap-2.5 border-t border-[#D8DFDC] pt-4">
                   <button
                     type="button"
-                    onClick={() => moderateClassPost(activeClass.id, 'Đã duyệt', 'Đạt chuẩn POL01/POL02.')}
+                    onClick={() => moderateClassPost(activeClass.id, 'Đã duyệt', 'Đạt chuẩn nội dung.')}
                     className="tt-press min-h-[44px] rounded-lg bg-[#0F241D] px-5 text-[14px] font-semibold text-white hover:bg-[#1B5E4A]"
                   >
                     Duyệt bài
@@ -465,14 +466,14 @@ export const AdminModeratePostsPage: React.FC = () => {
             ? 'Yêu cầu phụ huynh sửa bài đăng'
             : modalAction === 'Từ chối'
             ? 'Từ chối bài đăng'
-            : 'Cảnh báo hoặc hạn chế tài khoản (POL36)'
+            : 'Cảnh báo hoặc hạn chế tài khoản'
         }
         consequence={
           modalAction === 'Yêu cầu sửa'
             ? 'Bài đăng sẽ tạm giữ và phụ huynh nhận thông báo yêu cầu chỉnh sửa theo lý do bạn nhập.'
             : modalAction === 'Từ chối'
             ? 'Bài đăng sẽ chuyển sang trạng thái Đã hủy và không hiển thị cho gia sư.'
-            : 'Bài đăng bị hủy và tài khoản phụ huynh sẽ bị áp dụng mức hạn chế đã chọn kèm lưu vết kiểm toán.'
+            : 'Bài đăng bị hủy và tài khoản phụ huynh sẽ bị áp dụng mức hạn chế đã chọn kèm lưu nhật ký hệ thống.'
         }
         confirmLabel="Xác nhận thực hiện"
         danger={modalAction !== 'Yêu cầu sửa'}
@@ -493,7 +494,7 @@ export const AdminModeratePostsPage: React.FC = () => {
         {modalAction === 'Cảnh báo tài khoản' && (
           <div>
             <label htmlFor="mod-warn-level" className="block text-[14px] font-semibold text-[#0F241D]">
-              Mức áp dụng theo POL36
+              Mức áp dụng
             </label>
             <select
               id="mod-warn-level"
@@ -539,7 +540,7 @@ export const AdminOcrReviewPage: React.FC = () => {
       <div className="border-b border-[#D8DFDC] pb-5">
         <h1 className="text-[32px] font-bold text-[#0F241D]">Duyệt hồ sơ gia sư &amp; OCR thủ công</h1>
         <p className="mt-1 text-[16px] text-[#51605A]">
-          Đối chiếu các trường trích xuất OCR có sai lệch. Việc mở ảnh căn cước được ghi nhận vào nhật ký kiểm toán theo POL30.
+          Đối chiếu các trường trích xuất OCR có sai lệch. Việc mở ảnh căn cước được ghi nhận vào nhật ký hệ thống.
         </p>
       </div>
 
@@ -617,7 +618,7 @@ export const AdminOcrReviewPage: React.FC = () => {
                     <div>
                       <h3 className="text-[16px] font-bold text-[#0F241D]">Ảnh căn cước công dân đối chiếu</h3>
                       <p className="text-[14px] text-[#51605A]">
-                        Ảnh được bảo vệ mặc định. Nhấn nút để mở và tự động ghi nhật ký kiểm tra (POL30).
+                        Ảnh được bảo vệ mặc định. Nhấn nút để mở và tự động ghi nhật ký kiểm tra.
                       </p>
                     </div>
                     {!isImageRevealed && (
@@ -635,7 +636,7 @@ export const AdminOcrReviewPage: React.FC = () => {
                   {isImageRevealed ? (
                     <div className="mt-4 grid gap-4 sm:grid-cols-2">
                       <div className="rounded-lg border border-[#D8DFDC] bg-white p-3">
-                        <p className="mb-2 text-[14px] font-semibold text-[#0F241D]">Mặt trước căn cước (đã ghi log POL30)</p>
+                        <p className="mb-2 text-[14px] font-semibold text-[#0F241D]">Mặt trước căn cước (đã ghi nhật ký)</p>
                         <ResilientImage
                           src={activeTutor.frontImageUrl || IMAGE_ASSETS.ocrGuide}
                           alt={`Ảnh mặt trước căn cước của gia sư ${activeTutor.fullName}`}
@@ -684,7 +685,7 @@ export const AdminOcrReviewPage: React.FC = () => {
                   ) : (
                     <div className="mt-4 flex items-center gap-3 rounded-lg border border-dashed border-[#1B5E4A] bg-white p-5 text-[14px] text-[#51605A]">
                       <Lock className="h-5 w-5 shrink-0 text-[#1B5E4A]" aria-hidden="true" />
-                      <span>Ảnh căn cước đang được ẩn để bảo vệ dữ liệu định danh cá nhân (POL30).</span>
+                      <span>Ảnh căn cước đang được ẩn để bảo vệ dữ liệu định danh cá nhân.</span>
                     </div>
                   )}
                 </div>
@@ -808,7 +809,7 @@ export const AdminPostTrialSettlePage: React.FC = () => {
       <div className="border-b border-[#D8DFDC] pb-5">
         <h1 className="text-[32px] font-bold text-[#0F241D]">Xử lý lớp sau dạy thử</h1>
         <p className="mt-1 text-[16px] text-[#51605A]">
-          Tổng hợp quyết định độc lập từ hai phía và bằng chứng liên quan. Hệ thống không tự kết luận lỗi (POL23); quyết định cuối cùng thuộc về quản trị viên.
+          Tổng hợp quyết định độc lập từ hai phía và bằng chứng liên quan. Hệ thống không tự kết luận lỗi; quyết định cuối cùng thuộc về quản trị viên.
         </p>
       </div>
 
@@ -913,7 +914,7 @@ export const AdminPostTrialSettlePage: React.FC = () => {
 
                 {schedule?.isOver14Days && (
                   <div className="rounded-lg border border-[#9A3412]/40 bg-[#FDF0EA] p-4 text-[14px] text-[#9A3412]">
-                    Lớp này có lịch dạy thử vượt mốc {state.config.trialWarningDays} ngày (POL14/POL25). Nếu duyệt hoàn tiền ngoại lệ cần tích xác nhận ngoại lệ riêng.
+                    Lớp này có lịch dạy thử vượt mốc {state.config.trialWarningDays} ngày. Nếu duyệt hoàn tiền ngoại lệ cần tích xác nhận ngoại lệ riêng.
                   </div>
                 )}
 
@@ -938,7 +939,7 @@ export const AdminPostTrialSettlePage: React.FC = () => {
                         return;
                       }
                       if (schedule?.isOver14Days && outcome === 'Hoàn tiền' && !over14Exception) {
-                        setFormErr('Cần tích xác nhận ngoại lệ quá 14 ngày theo POL25 trước khi hoàn tiền.');
+                        setFormErr('Cần tích xác nhận ngoại lệ quá 14 ngày trước khi hoàn tiền.');
                         return;
                       }
                       setConfirmOpen(true);
@@ -983,7 +984,7 @@ export const AdminPostTrialSettlePage: React.FC = () => {
                           className="mt-1 h-4 w-4"
                         />
                         <span>
-                          Xác nhận ngoại lệ POL25: Chấp thuận hoàn tiền dù lịch dạy thử đã vượt quá {state.config.trialWarningDays} ngày kể từ khi mở thông tin.
+                          Xác nhận ngoại lệ: Chấp thuận hoàn tiền dù lịch dạy thử đã vượt quá {state.config.trialWarningDays} ngày kể từ khi mở thông tin.
                         </span>
                       </label>
                     )}
@@ -1329,7 +1330,7 @@ export const AdminDisputesPage: React.FC = () => {
       <div className="border-b border-[#D8DFDC] pb-5">
         <h1 className="text-[32px] font-bold text-[#0F241D]">Xử lý khiếu nại</h1>
         <p className="mt-1 text-[16px] text-[#51605A]">
-          Đánh giá bằng chứng từ phụ huynh và gia sư, ghi nhận mức độ xác thực và kết luận có người chịu trách nhiệm (POL23).
+          Đánh giá bằng chứng từ phụ huynh và gia sư, ghi nhận mức độ xác thực và kết luận có người chịu trách nhiệm.
         </p>
       </div>
 
@@ -1505,7 +1506,7 @@ export const AdminAccountsPage: React.FC = () => {
     setErr('');
     if (!activeAcc) return;
     if (reason.trim().length < 5) {
-      setErr('Vui lòng nhập lý do rõ ràng (tối thiểu 5 ký tự) theo POL34.');
+      setErr('Vui lòng nhập lý do rõ ràng (tối thiểu 5 ký tự).');
       return;
     }
     setPermanentConfirmText('');
@@ -1516,7 +1517,7 @@ export const AdminAccountsPage: React.FC = () => {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#D8DFDC] pb-5">
         <div>
-          <h1 className="text-[32px] font-bold text-[#0F241D]">Quản lý tài khoản &amp; hạn chế (POL34)</h1>
+          <h1 className="text-[32px] font-bold text-[#0F241D]">Quản lý tài khoản &amp; hạn chế</h1>
           <p className="mt-1 text-[16px] text-[#51605A]">
             Theo dõi lịch sử vi phạm, điều chỉnh điểm uy tín và áp dụng cảnh báo, tạm hạn chế hoặc chặn vĩnh viễn.
           </p>
@@ -1681,7 +1682,7 @@ export const AdminAccountsPage: React.FC = () => {
                   </div>
                   <div>
                     <label htmlFor="acc-reason" className="block text-[14px] font-semibold text-[#0F241D]">
-                      Lý do áp dụng (hiển thị cho người dùng theo POL34)
+                      Lý do áp dụng (hiển thị cho người dùng)
                     </label>
                     <textarea
                       id="acc-reason"
@@ -1716,7 +1717,7 @@ export const AdminAccountsPage: React.FC = () => {
         consequence={
           targetLevel === 'Chặn'
             ? `Tài khoản ${activeAcc?.fullName || ''} sẽ bị chặn đăng nhập và toàn bộ thao tác ứng tuyển/đăng bài. Vì đây là hành động chặn vĩnh viễn, bạn cần xác nhận thêm bước thứ 2.`
-            : `Hệ thống sẽ cập nhật trạng thái tài khoản ${activeAcc?.fullName || ''} sang "${targetLevel}" và ghi nhật ký kiểm toán.`
+            : `Hệ thống sẽ cập nhật trạng thái tài khoản ${activeAcc?.fullName || ''} sang "${targetLevel}" và lưu nhật ký hệ thống.`
         }
         confirmLabel={targetLevel === 'Chặn' ? 'Tiếp tục bước xác nhận 2/2' : 'Xác nhận áp dụng'}
         danger={targetLevel === 'Chặn' || targetLevel === 'Tạm hạn chế'}
@@ -1737,7 +1738,7 @@ export const AdminAccountsPage: React.FC = () => {
       <ConfirmModal
         open={confirmStep === 2}
         title="Xác nhận lần 2: Chặn vĩnh viễn tài khoản"
-        consequence={`Hành động này sẽ khóa quyền truy cập của ${activeAcc?.fullName || ''} theo POL34. Nhập chính xác chữ CHAN để hoàn tất.`}
+        consequence={`Hành động này sẽ khóa quyền truy cập của ${activeAcc?.fullName || ''}. Nhập chính xác chữ CHAN để hoàn tất.`}
         confirmLabel="Khóa vĩnh viễn tài khoản"
         danger
         disableConfirm={permanentConfirmText.trim().toUpperCase() !== 'CHAN'}
@@ -1888,13 +1889,13 @@ export const AdminReportsPage: React.FC = () => {
         ))}
       </div>
 
+      {/* Recharts Tuition Analytics by Subject & District */}
+      <TuitionAnalyticsCharts />
+
       {/* Accessible Chart with SVG Patterns + Text + Equivalent HTML Table */}
       <div className="grid gap-6 lg:grid-cols-12">
         <div className="rounded-xl border border-[#D8DFDC] bg-white p-6 shadow-[var(--shadow-surface)] lg:col-span-7">
           <h2 className="font-display text-[21px] font-bold text-[#0F241D]">Phân bổ trạng thái lớp học</h2>
-          <p className="tt-caption mt-1 text-[#51605A]">
-            Biểu đồ sử dụng hoa văn hình học phân biệt kèm nhãn số liệu trực tiếp trên từng cột.
-          </p>
           <div className="mt-6 overflow-x-auto">
             <svg
               viewBox="0 0 640 280"
@@ -2026,9 +2027,9 @@ export const AdminAuditLogsPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <div className="border-b border-[#D8DFDC] pb-5">
-        <h1 className="text-[32px] font-bold text-[#0F241D]">Nhật ký kiểm toán hệ thống (Chỉ đọc)</h1>
+        <h1 className="text-[32px] font-bold text-[#0F241D]">Nhật ký hoạt động hệ thống</h1>
         <p className="mt-1 text-[16px] text-[#51605A]">
-          Lưu vết mọi thao tác kiểm duyệt, mở ảnh căn cước (POL30), thanh toán và thay đổi cấu hình. Nhật ký không hỗ trợ chỉnh sửa hoặc xóa.
+          Lưu lại mọi thao tác kiểm duyệt, mở ảnh căn cước, thanh toán và thay đổi cấu hình.
         </p>
       </div>
 
@@ -2055,7 +2056,7 @@ export const AdminAuditLogsPage: React.FC = () => {
             type="search"
             value={actionFilter}
             onChange={(e) => setActionFilter(e.target.value)}
-            placeholder="VD: POL30, Duyệt, Cấu hình..."
+            placeholder="VD: Mở ảnh căn cước, Duyệt, Cấu hình..."
             className="mt-1 min-h-[44px] w-full rounded-lg border border-[#D8DFDC] px-3 text-[15px]"
           />
         </div>
@@ -2143,7 +2144,7 @@ export const AdminConfigPage: React.FC = () => {
     }
     if (draft.trialWarningDays !== state.config.trialWarningDays) {
       diffs.push({
-        field: 'Ngưỡng cảnh báo lịch dạy thử (POL14)',
+        field: 'Ngưỡng cảnh báo lịch dạy thử',
         oldVal: `${state.config.trialWarningDays} ngày`,
         newVal: `${draft.trialWarningDays} ngày`,
       });
@@ -2204,9 +2205,9 @@ export const AdminConfigPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <div className="border-b border-[#D8DFDC] pb-5">
-        <h1 className="text-[32px] font-bold text-[#0F241D]">Cấu hình tham số hệ thống (NFR-06)</h1>
+        <h1 className="text-[32px] font-bold text-[#0F241D]">Cấu hình tham số hệ thống</h1>
         <p className="mt-1 text-[16px] text-[#51605A]">
-          Điều chỉnh tham số động không cần triển khai lại mã nguồn. Mọi thay đổi bắt buộc xem trước đối chiếu giá trị cũ → mới trước khi lưu.
+          Mọi thay đổi được xem trước đối chiếu giá trị cũ và mới trước khi lưu.
         </p>
       </div>
 
@@ -2249,7 +2250,7 @@ export const AdminConfigPage: React.FC = () => {
           </div>
           <div>
             <label htmlFor="cfg-days" className="block text-[14px] font-semibold text-[#0F241D]">
-              Ngưỡng cảnh báo lịch dạy thử (ngày — POL14)
+              Ngưỡng cảnh báo lịch dạy thử (ngày)
             </label>
             <input
               id="cfg-days"
@@ -2404,7 +2405,7 @@ export const AdminConfigPage: React.FC = () => {
         onConfirm={() => {
           updateSystemConfig(structuredClone(draft));
           setPreviewOpen(false);
-          setSavedNotice('Đã lưu cấu hình mới và ghi nhận vào nhật ký kiểm toán.');
+          setSavedNotice('Đã lưu cấu hình mới và ghi nhận vào nhật ký hệ thống.');
         }}
       >
         <div className="overflow-x-auto rounded-lg border border-[#D8DFDC]">

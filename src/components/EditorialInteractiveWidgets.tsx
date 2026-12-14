@@ -894,7 +894,7 @@ export const OcrFrameInspectorWidget: React.FC = () => {
         <div className="space-y-4 lg:col-span-5">
           <div>
             <div className="flex justify-between text-[13px] font-semibold">
-              <label htmlFor="ocr-bright">Độ sáng ảnh thử nghiệm</label>
+              <label htmlFor="ocr-bright">Độ sáng ảnh</label>
               <span className="font-mono-tabular text-[#1B5E4A]">{brightness}%</span>
             </div>
             <input

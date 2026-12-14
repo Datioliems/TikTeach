@@ -77,10 +77,10 @@ export const MascotAssistant: React.FC = () => {
   return (
     <aside
       aria-label="Trợ lý linh vật TikTeach 3D"
-      className="fixed bottom-16 right-4 z-40 md:bottom-5 md:right-5"
+      className="fixed bottom-[76px] right-4 z-40 md:bottom-5 md:right-5"
     >
       {open && (
-        <div className="tt-popover-in mb-3 w-[320px] overflow-hidden rounded-xl border border-[#D8DFDC] bg-white shadow-[0_16px_40px_rgba(15, 36, 29,0.16)]">
+        <div className="tt-popover-in mb-3 w-[320px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-[#D8DFDC] bg-white shadow-[0_16px_40px_rgba(15,36,29,0.16)]">
           <div className="flex items-center justify-between border-b border-[#D8DFDC] bg-[#0F241D] px-4 py-2.5 text-white">
             <div className="min-w-0">
               <p className="font-display truncate text-[15px] font-bold">Linh vật TikTeach</p>
@@ -130,7 +130,7 @@ export const MascotAssistant: React.FC = () => {
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-label={open ? 'Thu gọn trợ lý linh vật TikTeach' : 'Mở trợ lý linh vật TikTeach'}
-        className="tt-press flex min-h-[44px] items-center gap-2 rounded-lg border border-[#D8DFDC] bg-white px-4 py-2 text-[14px] font-semibold text-[#0F241D] shadow-[0_6px_18px_rgba(15, 36, 29,0.12)] hover:border-[#C84B28]/60 hover:bg-[#FDF0EA]/40"
+        className="tt-press flex min-h-[44px] items-center gap-2 rounded-lg border border-[#D8DFDC] bg-white px-4 py-2 text-[14px] font-semibold text-[#0F241D] shadow-[0_6px_18px_rgba(15,36,29,0.12)] hover:border-[#C84B28]/60 hover:bg-[#FDF0EA]/40"
       >
         <Bot className="h-4 w-4 shrink-0 text-[#C84B28]" aria-hidden="true" />
         <span className="whitespace-nowrap">Trợ lý TikTeach</span>

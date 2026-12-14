@@ -564,9 +564,6 @@ export const ParentMyPostsPage: React.FC = () => {
       <div className="flex flex-col gap-4 border-b border-[#D8DFDC] pb-5 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-[28px] font-bold text-[#0F241D] sm:text-[32px]">Bài đăng của tôi</h1>
-          <p className="mt-1 text-[16px] text-[#51605A]">
-            Theo dõi trạng thái từng lớp học và thao tác nhanh trên điện thoại.
-          </p>
         </div>
         <a
           href="/phu-huynh/dang-bai"
@@ -752,7 +749,7 @@ export const ParentMyPostsPage: React.FC = () => {
           aria-labelledby="resubmit-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F241D]/50 p-4"
         >
-          <div className="tt-popover-in w-full max-w-lg rounded-xl border border-[#0F241D]/20 bg-white p-6 shadow-[0_20px_48px_rgba(15, 36, 29,0.18)]">
+          <div className="tt-popover-in w-full max-w-lg rounded-xl border border-[#0F241D]/20 bg-white p-6 shadow-[0_20px_48px_rgba(15,36,29,0.18)]">
             <h2 id="resubmit-title" className="text-[22px] font-bold text-[#0F241D]">
               Sửa và gửi lại bài {editingPost.code}
             </h2>

@@ -251,7 +251,7 @@ export const AppShell: React.FC<AppShellProps> = ({
 
           {/* Zone 2: Navigation links */}
           {shell === 'public' && (
-            <nav aria-label="Điều hướng công khai" className="hidden items-center gap-6 md:flex">
+            <nav aria-label="Điều hướng công khai" className="hidden items-center gap-6 lg:flex">
               {renderLink('/lop-hoc', 'Tìm lớp')}
               {renderLink('/phu-huynh/bai-dang', 'Phụ huynh')}
               {renderLink('/gia-su/lop-cua-toi', 'Gia sư')}
@@ -279,7 +279,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           )}
 
           {isParent && (
-            <nav aria-label="Điều hướng phụ huynh" className="hidden items-center gap-6 md:flex">
+            <nav aria-label="Điều hướng phụ huynh" className="hidden items-center gap-6 lg:flex">
               {renderLink('/phu-huynh/bai-dang', 'Bài đăng của tôi')}
               {renderLink('/phu-huynh/dang-bai', 'Đăng nhu cầu')}
               {renderLink('/danh-gia', 'Đánh giá')}
@@ -357,7 +357,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               onClick={() => setMobileMenuOpen((v) => !v)}
               aria-expanded={mobileMenuOpen}
               aria-label={mobileMenuOpen ? 'Đóng menu' : 'Mở menu'}
-              className="tt-press inline-flex min-h-[42px] items-center gap-1.5 rounded-lg border border-[#D8DFDC] px-3.5 text-[14px] font-semibold text-[#0F241D] hover:bg-[#ECEFED] md:hidden"
+              className="tt-press inline-flex min-h-[42px] items-center gap-1.5 rounded-lg border border-[#D8DFDC] px-3.5 text-[14px] font-semibold text-[#0F241D] hover:bg-[#ECEFED] lg:hidden"
             >
               {mobileMenuOpen ? <X className="h-4 w-4" aria-hidden="true" /> : <Menu className="h-4 w-4" aria-hidden="true" />}
               <span>Menu</span>
@@ -367,7 +367,7 @@ export const AppShell: React.FC<AppShellProps> = ({
 
         {/* Mobile Dropdown Menu */}
         {mobileMenuOpen && (
-          <div className="tt-popover-in border-t border-[#D8DFDC] bg-white px-4 py-4 md:hidden">
+          <div className="tt-popover-in border-t border-[#D8DFDC] bg-white px-4 py-4 lg:hidden">
             {shell === 'public' && (
               <form onSubmit={handleSearchSubmit} className="mb-4 flex gap-2">
                 <label htmlFor="mobile-search" className="sr-only">

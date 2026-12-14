@@ -5,6 +5,7 @@ import { IMAGE_ASSETS } from '../data/seedData';
 import { useTikTeach } from '../store/TikTeachContext';
 import { formatVnd } from '../utils/format';
 import { useDrawerChoreography } from '../utils/gsapAnimations';
+import { getClassCoverImage } from '../utils/textbookCovers';
 import { ResilientImage } from './ui/SharedUI';
 
 export const EditorialShortlistDrawer: React.FC = () => {
@@ -137,20 +138,15 @@ export const EditorialShortlistDrawer: React.FC = () => {
           ) : (
             <ul className="divide-y divide-[#D8DFDC]">
               {savedClasses.map((cls, index) => {
-                const thumb =
-                  cls.mode === 'Trực tuyến'
-                    ? IMAGE_ASSETS.onlineTutor
-                    : index % 2 === 0
-                    ? IMAGE_ASSETS.parentStudent
-                    : IMAGE_ASSETS.emptyNotebook;
+                const cover = getClassCoverImage(cls.subject, cls.grade);
                 return (
                   <li key={cls.id} data-gsap="drawer-item" className="flex gap-4 py-4 first:pt-0">
                     <ResilientImage
-                      src={thumb}
-                      alt={`${cls.subject} ${cls.grade}`}
-                      width={96}
+                      src={cover.src}
+                      alt={cover.alt}
+                      width={72}
                       height={96}
-                      className="h-20 w-20 shrink-0 rounded-lg border border-[#D8DFDC] object-cover"
+                      className="h-24 w-[72px] shrink-0 rounded-md border border-[#D8DFDC] bg-[#F6F8F7] p-1 object-contain"
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-start justify-between gap-2">

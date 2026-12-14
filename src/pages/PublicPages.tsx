@@ -19,11 +19,12 @@ import {
   useScrollChoreography,
 } from '../utils/gsapAnimations';
 import { MascotScene } from '../components/three/MascotScene';
-import { HanoiDistanceMap } from '../components/HanoiDistanceMap';
+import { OsmClassMap } from '../components/OsmClassMap';
 import { usePerceivedLoading } from '../components/ui/EditorialSkeletons';
 import { ResilientImage, StateGuard, StatusBadge } from '../components/ui/SharedUI';
 import { formatDateVi, formatVnd } from '../utils/format';
 import { HANOI_GEO_POINTS, calculateHanoiCommute, findHanoiPoint } from '../utils/hanoiMap';
+import { getClassCoverImage } from '../utils/textbookCovers';
 
 /* ============================================================================
  * PG-01 · TRANG CHỦ (MARKETING MODE)
@@ -201,15 +202,22 @@ export const HomePage: React.FC = () => {
                 <h3 className="font-display mt-3 text-[26px] font-bold leading-tight">
                   Tìm lớp phù hợp, rõ mức phí và quyền lợi hoàn phí
                 </h3>
-                <div className="mt-5 overflow-hidden rounded-lg border border-white/15 bg-[#0E1F19]">
-                  <ResilientImage
-                    src={IMAGE_ASSETS.onlineTutor}
-                    alt="Gia sư giảng dạy trực tuyến qua máy tính bảng"
-                    width={320}
-                    height={240}
-                    lazy
-                    className="h-44 w-full rounded-none object-cover"
-                  />
+                <div className="mt-5 grid grid-cols-3 gap-2.5 overflow-hidden rounded-lg border border-white/15 bg-[#0E1F19] p-3">
+                  {[
+                    getClassCoverImage('Toán', 'Lớp 12'),
+                    getClassCoverImage('Tiếng Anh', 'Lớp 12'),
+                    getClassCoverImage('Ngữ văn', 'Lớp 12'),
+                  ].map((item) => (
+                    <ResilientImage
+                      key={item.src}
+                      src={item.src}
+                      alt={item.alt}
+                      width={180}
+                      height={240}
+                      lazy
+                      className="h-32 w-full rounded bg-white/5 object-contain p-0.5"
+                    />
+                  ))}
                 </div>
               </div>
               <div className="mt-6">
@@ -242,7 +250,7 @@ export const HomePage: React.FC = () => {
           </div>
           <div data-gsap="stagger-group" className="grid gap-6 sm:grid-cols-3 lg:col-span-7 lg:items-center">
             {/* Desktop Frame Preview (IMG-04) */}
-            <div data-gsap="stagger-item" className="overflow-hidden rounded-xl border border-[#D8DFDC] bg-white shadow-[0_12px_28px_rgba(15, 36, 29,0.08)] sm:col-span-2">
+            <div data-gsap="stagger-item" className="overflow-hidden rounded-xl border border-[#D8DFDC] bg-white shadow-[0_12px_28px_rgba(15,36,29,0.08)] sm:col-span-2">
               <div className="flex items-center gap-3 border-b border-[#D8DFDC] bg-[#ECEFED] px-3.5 py-2.5">
                 <div className="flex items-center gap-1.5" aria-hidden="true">
                   <span className="h-2.5 w-2.5 rounded-full bg-[#C22E2E]/70" />
@@ -269,7 +277,7 @@ export const HomePage: React.FC = () => {
             </div>
 
             {/* Mobile Frame Preview (IMG-05) */}
-            <div data-gsap="stagger-item" className="rounded-[20px] border-2 border-[#0F241D] bg-[#0E1F19] p-4 text-white shadow-[0_12px_28px_rgba(15, 36, 29,0.14)]">
+            <div data-gsap="stagger-item" className="rounded-[20px] border-2 border-[#0F241D] bg-[#0E1F19] p-4 text-white shadow-[0_12px_28px_rgba(15,36,29,0.14)]">
               <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/25" aria-hidden="true" />
               <p className="tt-caption text-[12px] text-[#E0633C]">Di động · Phụ huynh</p>
               <p className="font-display mt-2 text-[17px] font-bold">Lịch dạy thử Hóa 12</p>
@@ -349,7 +357,7 @@ export const HomePage: React.FC = () => {
 export const ClassSearchPage: React.FC = () => {
   const { state, queryParams, navigate, switchRole } = useTikTeach();
   const [visibleCount, setVisibleCount] = useState(12);
-  const [showDistanceMap, setShowDistanceMap] = useState(false);
+  const [showDistanceMap, setShowDistanceMap] = useState(true);
   const searchListRef = useRef<HTMLDivElement>(null);
 
   const keyword = queryParams.get('tuKhoa') || '';
@@ -467,9 +475,6 @@ export const ClassSearchPage: React.FC = () => {
           <h1 className="text-[32px] font-bold leading-tight text-[#0F241D]">
             Tìm lớp học đang tuyển gia sư
           </h1>
-          <p className="mt-2 text-[16px] text-[#51605A]">
-            Lọc theo môn học, cấp lớp, khu vực Hà Nội, khoảng cách di chuyển và mức học phí. Số điện thoại phụ huynh luôn được giữ kín cho đến khi gia sư hoàn tất phí nhận lớp.
-          </p>
         </div>
         <button
           type="button"
@@ -481,20 +486,26 @@ export const ClassSearchPage: React.FC = () => {
           }`}
         >
           <MapPin className="h-4 w-4 text-[#C84B28]" aria-hidden="true" />
-          <span>{showDistanceMap ? 'Ẩn bản đồ khoảng cách' : 'Mở bản đồ khoảng cách'}</span>
+          <span>{showDistanceMap ? 'Thu gọn bản đồ lớp' : 'Mở bản đồ lớp quanh đây'}</span>
         </button>
       </div>
 
       {showDistanceMap && (
         <div className="mt-6">
-          <HanoiDistanceMap
+          <OsmClassMap
             originDistrict={originDistrict}
             onOriginChange={(d) => updateFilter('xuatPhat', d)}
-            selectedDistrict={district || 'Tất cả'}
             maxDistanceKm={maxDistanceKm}
             onMaxDistanceChange={(km) => updateFilter('banKinh', km ? String(km) : '')}
-            mode="classes"
-            onApplyDistrictFilter={(d) => updateFilter('khuvuc', d)}
+            activeSubject={subject || 'Tất cả'}
+            onSubjectChange={(sub) => updateFilter('mon', sub === 'Tất cả' ? '' : sub)}
+            classes={state.classes.filter((c) => {
+              if (c.moderationStatus !== 'Đã duyệt' || c.status === 'Đã hủy') return false;
+              if (grade && c.grade !== grade) return false;
+              if (district && c.district !== district) return false;
+              if (mode && c.mode !== mode) return false;
+              return true;
+            })}
           />
         </div>
       )}
@@ -712,6 +723,7 @@ export const ClassSearchPage: React.FC = () => {
             {publicClasses.slice(0, visibleCount).map(({ cls, commute }) => {
               const appCount = state.applications.filter((a) => a.classId === cls.id).length;
               const isOpenForApply = cls.status === 'Đang tuyển' || cls.status === 'Đã ứng tuyển';
+              const cover = getClassCoverImage(cls.subject, cls.grade);
               return (
                 <article
                   key={cls.id}
@@ -719,14 +731,27 @@ export const ClassSearchPage: React.FC = () => {
                   className="tt-card-list-item tt-surface-card flex flex-col justify-between p-5 transition-transform duration-300 hover:-translate-y-0.5"
                 >
                   <div>
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="font-mono-tabular text-[14px] font-medium text-[#51605A]">
-                          {cls.code} · {cls.mode}
-                        </p>
-                        <h2 className="mt-1 text-[20px] font-bold text-[#0F241D]">
-                          {cls.subject} — {cls.grade} ({cls.district})
-                        </h2>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex min-w-0 items-start gap-3.5">
+                        <ResilientImage
+                          src={cover.src}
+                          alt={cover.alt}
+                          width={72}
+                          height={96}
+                          lazy
+                          className="h-24 w-[72px] shrink-0 rounded-md border border-[#D8DFDC] bg-[#F6F8F7] p-1 object-contain"
+                        />
+                        <div className="min-w-0">
+                          <p className="font-mono-tabular text-[14px] font-medium text-[#51605A]">
+                            {cls.code} · {cls.mode}
+                          </p>
+                          <h2 className="mt-1 text-[20px] font-bold text-[#0F241D]">
+                            {cls.subject} — {cls.grade} ({cls.district})
+                          </h2>
+                          <p className="mt-1 text-[13px] font-medium text-[#1B5E4A]">
+                            {cover.bookTitle}
+                          </p>
+                        </div>
                       </div>
                       <StatusBadge status={cls.status} />
                     </div>
@@ -1092,7 +1117,7 @@ export const RegisterPage: React.FC = () => {
 
           {otpPreview && (
             <div role="status" className="mt-4 rounded-lg border border-[#235699]/40 bg-[#EBF2FB] p-4 text-[14px] text-[#0F241D]">
-              <p className="font-semibold text-[#235699]">Hộp thư thử nghiệm (chưa cấu hình SMTP):</p>
+              <p className="font-semibold text-[#235699]">Mã xác thực đã tạo:</p>
               <p className="mt-1">
                 Mã xác thực email của bạn là:{' '}
                 <strong className="font-mono-tabular text-[18px] tracking-widest text-[#0F241D]">
@@ -1428,9 +1453,6 @@ export const LoginPage: React.FC = () => {
     <div className="mx-auto max-w-[560px] px-4 py-10 sm:px-6">
       <div className="rounded-xl border border-[#D8DFDC] bg-white p-6 shadow-[var(--shadow-surface)] sm:p-8">
         <h1 className="text-[32px] font-bold text-[#0F241D]">Đăng nhập TikTeach</h1>
-        <p className="mt-2 text-[16px] text-[#51605A]">
-          Vào đúng không gian làm việc của Phụ huynh, Gia sư hoặc Quản trị viên.
-        </p>
 
         {restrictedMsg && (
           <div role="alert" className="mt-5 rounded-lg border border-[#F0C4B4] bg-[#FDF0EA] p-4 text-[15px] text-[#9A3412]">
@@ -1711,8 +1733,8 @@ export const ForgotPasswordPage: React.FC = () => {
 
             {previewInboxOtp && (
               <div className="rounded-lg border border-[#235699]/40 bg-[#EBF2FB] p-3.5 text-[14px] text-[#0F241D]">
-                <span className="font-semibold text-[#235699]">Hộp thư thử nghiệm: </span>
-                <span>Mã OTP cho {email} là </span>
+                <span className="font-semibold text-[#235699]">Mã OTP đã tạo: </span>
+                <span>Dành cho {email}: </span>
                 <strong className="font-mono-tabular text-[17px] tracking-widest">{previewInboxOtp}</strong>
               </div>
             )}

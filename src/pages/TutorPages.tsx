@@ -30,6 +30,7 @@ import {
   formatVnd,
   getCountdownInfo,
 } from '../utils/format';
+import { getClassCoverImage } from '../utils/textbookCovers';
 
 const WEEKLY_SLOTS = [
   'Sáng T2',
@@ -802,13 +803,27 @@ export const TutorClassApplyPage: React.FC<{ classId: string }> = ({ classId }) 
     <div className="mx-auto max-w-[980px] px-4 py-8 sm:px-6">
       <div className="rounded-xl border border-[#D8DFDC] bg-white p-6 shadow-[var(--shadow-surface)]">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <span className="font-mono-tabular text-[14px] font-bold text-[#1B5E4A]">
-              {cls.code} · {cls.mode}
-            </span>
-            <h1 className="mt-1 text-[32px] font-bold text-[#0F241D]">
-              {cls.subject} — {cls.grade} ({cls.district})
-            </h1>
+          <div className="flex items-start gap-4">
+            {(() => {
+              const cover = getClassCoverImage(cls.subject, cls.grade);
+              return (
+                <ResilientImage
+                  src={cover.src}
+                  alt={cover.alt}
+                  width={80}
+                  height={108}
+                  className="h-28 w-[82px] shrink-0 rounded-md border border-[#D8DFDC] bg-[#F6F8F7] p-1 object-contain"
+                />
+              );
+            })()}
+            <div>
+              <span className="font-mono-tabular text-[14px] font-bold text-[#1B5E4A]">
+                {cls.code} · {cls.mode}
+              </span>
+              <h1 className="mt-1 text-[32px] font-bold text-[#0F241D]">
+                {cls.subject} — {cls.grade} ({cls.district})
+              </h1>
+            </div>
           </div>
           <StatusBadge status={cls.status} />
         </div>
@@ -1017,9 +1032,6 @@ export const TutorMyClassesPage: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#D8DFDC] pb-5">
         <div>
           <h1 className="text-[32px] font-bold text-[#0F241D]">Lớp của tôi</h1>
-          <p className="mt-1 text-[16px] text-[#51605A]">
-            Mỗi thẻ lớp hiển thị trạng thái hiện tại, mốc thời hạn gần nhất và việc cần làm tiếp theo.
-          </p>
         </div>
         <a
           href="/lop-hoc"
@@ -1527,7 +1539,7 @@ export const TutorPaymentPage: React.FC<{ classId: string }> = ({ classId }) => 
                   </div>
                   {activeIntent.sandboxOtpPreview && (
                     <p className="rounded-lg border border-[#235699]/30 bg-[#EBF2FB] px-3.5 py-2 text-[13px] text-[#235699]">
-                      Mã OTP xác thực phiên thử nghiệm:{' '}
+                      Mã OTP xác thực giao dịch:{' '}
                       <strong className="font-mono-tabular">{activeIntent.sandboxOtpPreview}</strong>
                     </p>
                   )}
