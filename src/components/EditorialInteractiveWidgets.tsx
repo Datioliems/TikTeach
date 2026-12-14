@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  ArrowLeftRight,
   ArrowRight,
   Bell,
   Briefcase,
   Calculator,
-  Calendar,
   Camera,
   Check,
   CheckCircle2,
@@ -13,6 +13,7 @@ import {
   FileCheck2,
   GraduationCap,
   LayoutGrid,
+  Lock,
   LogIn,
   LogOut,
   MapPin,
@@ -20,9 +21,10 @@ import {
   Search,
   ShieldCheck,
   SlidersHorizontal,
-  Sparkles,
+  Star,
   Upload,
   User,
+  Users,
   X,
 } from 'lucide-react';
 import { IMAGE_ASSETS } from '../data/seedData';
@@ -248,24 +250,49 @@ export const EditorialQuickSearchModal: React.FC<{
 };
 
 /* ============================================================================
- * 2. TRÌNH ĐƠN TÀI KHOẢN, THÔNG BÁO & CỔNG VAI TRÒ (NGAY TRÊN HEADER)
+ * 2. TRÌNH ĐƠN TÀI KHOẢN, THÔNG BÁO & HAI CỔNG (KHÁCH: PH/GS & NHÂN VIÊN)
  * ========================================================================== */
 export const EditorialAccountMenu: React.FC = () => {
   const {
     state,
+    currentAccount,
+    peerCustomerRole,
+    hasPeerCustomerAccount,
     navigate,
     switchRole,
+    switchCustomerRole,
+    activatePeerRole,
     logout,
     markNotificationRead,
     markAllNotificationsRead,
-    setWebEdition,
   } = useTikTeach();
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<'portal' | 'notifications'>('portal');
+  const [activeTab, setActiveTab] = useState<'parent' | 'tutor' | 'staff' | 'notifications'>(() =>
+    state.currentRole === 'admin'
+      ? 'staff'
+      : state.currentRole === 'tutor'
+      ? 'tutor'
+      : 'parent'
+  );
+  const [roleBusy, setRoleBusy] = useState(false);
+  const [roleMsg, setRoleMsg] = useState('');
   const wrapRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (state.currentRole === 'admin') {
+      setActiveTab((prev) => (prev === 'notifications' ? 'notifications' : 'staff'));
+    } else if (state.currentRole === 'tutor') {
+      setActiveTab((prev) => (prev === 'notifications' ? 'notifications' : 'tutor'));
+    } else if (state.currentRole === 'parent') {
+      setActiveTab((prev) => (prev === 'notifications' ? 'notifications' : 'parent'));
+    } else {
+      setActiveTab((prev) => (prev === 'staff' ? 'parent' : prev));
+    }
+  }, [state.currentRole]);
+
+  useEffect(() => {
     if (!open) return;
+    setRoleMsg('');
     const onDown = (e: MouseEvent) => {
       if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
         setOpen(false);
@@ -290,40 +317,65 @@ export const EditorialAccountMenu: React.FC = () => {
   const unreadCount = roleNotifications.filter((n) => !n.read).length;
 
   const roleLabel: Record<UserRole, string> = {
-    guest: 'Tài khoản',
+    guest: 'Cổng Khách',
     parent: 'Phụ huynh',
     tutor: 'Gia sư',
-    admin: 'Quản trị',
+    admin: 'Nhân viên',
   };
 
-  const quickLinks =
-    state.currentRole === 'parent'
-      ? [
-          { to: '/phu-huynh/dang-bai', label: 'Đăng nhu cầu tìm gia sư', icon: PlusCircle },
-          { to: '/phu-huynh/bai-dang', label: 'Bài đăng & chọn gia sư', icon: Briefcase },
-          { to: '/phu-huynh/lop/cls-5/day-thu', label: 'Lịch dạy thử hiện tại', icon: Calendar },
-          { to: '/cai-dat', label: 'Cài đặt tài khoản', icon: SlidersHorizontal },
-        ]
-      : state.currentRole === 'tutor'
-      ? [
-          { to: '/gia-su/lop-cua-toi', label: 'Lớp của tôi & nhận lớp', icon: Briefcase },
-          { to: '/gia-su/ho-so', label: 'Hồ sơ năng lực gia sư', icon: GraduationCap },
-          { to: '/gia-su/xac-minh', label: 'Xác minh căn cước OCR', icon: ShieldCheck },
-          { to: '/gia-su/giao-dich', label: 'Giao dịch & hoàn phí', icon: FileCheck2 },
-        ]
-      : state.currentRole === 'admin'
-      ? [
-          { to: '/quan-tri', label: 'Bảng điều khiển quản trị', icon: LayoutGrid },
-          { to: '/quan-tri/bai-dang', label: 'Hàng chờ duyệt bài', icon: FileCheck2 },
-          { to: '/quan-tri/ho-so', label: 'Kiểm duyệt OCR', icon: ShieldCheck },
-          { to: '/quan-tri/sau-day-thu', label: 'Xử lý sau dạy thử', icon: CheckCircle2 },
-        ]
-      : [
-          { to: '/dang-nhap', label: 'Đăng nhập tài khoản', icon: LogIn },
-          { to: '/dang-ky', label: 'Đăng ký Phụ huynh / Gia sư', icon: User },
-          { to: '/phu-huynh/dang-bai', label: 'Đăng nhu cầu tìm gia sư', icon: PlusCircle },
-          { to: '/gia-su/xac-minh', label: 'Xem quy trình xác minh OCR', icon: ShieldCheck },
-        ];
+  const parentQuickLinks = [
+    { to: '/phu-huynh/dang-bai', label: 'Đăng nhu cầu tìm gia sư', icon: PlusCircle },
+    { to: '/phu-huynh/bai-dang', label: 'Bài đăng & chọn gia sư', icon: Briefcase },
+    { to: '/danh-gia', label: 'Đánh giá & điểm uy tín', icon: Star },
+    { to: '/khieu-nai', label: 'Khiếu nại & bảo vệ 14 ngày', icon: FileCheck2 },
+    { to: '/cai-dat', label: 'Cài đặt tài khoản', icon: SlidersHorizontal },
+  ];
+
+  const tutorQuickLinks = [
+    { to: '/gia-su/lop-cua-toi', label: 'Lớp của tôi & nhận lớp', icon: Briefcase },
+    { to: '/gia-su/ho-so', label: 'Hồ sơ năng lực gia sư', icon: GraduationCap },
+    { to: '/gia-su/xac-minh', label: 'Xác minh căn cước OCR', icon: ShieldCheck },
+    { to: '/gia-su/giao-dich', label: 'Giao dịch & hoàn phí', icon: FileCheck2 },
+    { to: '/khieu-nai', label: 'Khiếu nại & bảo vệ quyền lợi', icon: Compass },
+    { to: '/cai-dat', label: 'Cài đặt tài khoản', icon: SlidersHorizontal },
+  ];
+
+  const staffQuickLinks = [
+    { to: '/quan-tri', label: 'Tổng quan điều hành', icon: LayoutGrid },
+    { to: '/quan-tri/bai-dang', label: 'Hàng chờ duyệt bài', icon: FileCheck2 },
+    { to: '/quan-tri/ho-so', label: 'Kiểm duyệt OCR', icon: ShieldCheck },
+    { to: '/quan-tri/sau-day-thu', label: 'Xử lý sau dạy thử', icon: CheckCircle2 },
+    { to: '/quan-tri/bao-cao', label: 'Báo cáo & thống kê học phí', icon: Compass },
+    { to: '/quan-tri/tai-khoan', label: 'Quản lý tài khoản', icon: Users },
+  ];
+
+  const handleCustomerPeerAction = async (targetRole: 'parent' | 'tutor') => {
+    if (roleBusy) return;
+    setRoleMsg('');
+    setRoleBusy(true);
+    if (currentAccount && (currentAccount.role === 'parent' || currentAccount.role === 'tutor')) {
+      const res = hasPeerCustomerAccount
+        ? await switchCustomerRole(targetRole)
+        : await activatePeerRole(targetRole);
+      setRoleBusy(false);
+      if (!res.ok) {
+        setRoleMsg(res.error || 'Không thể chuyển vai trò lúc này.');
+        return;
+      }
+      setActiveTab(targetRole);
+      navigate(targetRole === 'parent' ? '/phu-huynh/bai-dang' : '/gia-su/lop-cua-toi');
+      setOpen(false);
+      return;
+    }
+    setRoleBusy(false);
+    switchRole(targetRole);
+    setActiveTab(targetRole);
+  };
+
+  const isStaff = state.currentRole === 'admin';
+  const isSignedCustomer = Boolean(
+    currentAccount && (currentAccount.role === 'parent' || currentAccount.role === 'tutor')
+  );
 
   return (
     <div ref={wrapRef} className="relative">
@@ -334,7 +386,11 @@ export const EditorialAccountMenu: React.FC = () => {
         aria-haspopup="menu"
         className="tt-press relative inline-flex min-h-[42px] items-center gap-2 whitespace-nowrap rounded-lg border border-[#D8DFDC] bg-white px-3.5 text-[14px] font-semibold text-[#0F241D] hover:border-[#0F241D] hover:bg-[#ECEFED]"
       >
-        <User className="h-4 w-4 text-[#1B5E4A]" aria-hidden="true" />
+        {isStaff ? (
+          <ShieldCheck className="h-4 w-4 text-[#C84B28]" aria-hidden="true" />
+        ) : (
+          <User className="h-4 w-4 text-[#1B5E4A]" aria-hidden="true" />
+        )}
         <span className="hidden sm:inline">{roleLabel[state.currentRole]}</span>
         {unreadCount > 0 && (
           <span
@@ -347,117 +403,92 @@ export const EditorialAccountMenu: React.FC = () => {
       </button>
 
       {open && (
-        <div className="tt-popover-in absolute right-0 mt-2.5 w-[330px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-[#D8DFDC] bg-white shadow-[0_20px_48px_rgba(15,36,29,0.16)]">
+        <div className="tt-popover-in absolute right-0 mt-2.5 w-[360px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-[#D8DFDC] bg-white shadow-[0_20px_48px_rgba(15,36,29,0.16)]">
           {/* Header tabs */}
-          <div className="grid grid-cols-2 border-b border-[#D8DFDC] bg-[#F6F8F7] text-[13px] font-semibold">
-            <button
-              type="button"
-              onClick={() => setTab('portal')}
-              className={`flex min-h-[42px] items-center justify-center gap-1.5 border-b-2 ${
-                tab === 'portal'
-                  ? 'border-[#C84B28] bg-white text-[#0F241D]'
-                  : 'border-transparent text-[#51605A] hover:text-[#0F241D]'
-              }`}
-            >
-              <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Cổng thao tác</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('notifications')}
-              className={`flex min-h-[42px] items-center justify-center gap-1.5 border-b-2 ${
-                tab === 'notifications'
-                  ? 'border-[#C84B28] bg-white text-[#0F241D]'
-                  : 'border-transparent text-[#51605A] hover:text-[#0F241D]'
-              }`}
-            >
-              <Bell className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Thông báo ({unreadCount})</span>
-            </button>
-          </div>
-
-          {tab === 'portal' ? (
-            <div className="p-4">
-              {/* Role Quick Switch */}
-              <p className="text-[12px] font-semibold text-[#51605A]">Vai trò trải nghiệm</p>
-              <div className="mt-2 grid grid-cols-4 gap-1.5">
-                {(['guest', 'parent', 'tutor', 'admin'] as UserRole[]).map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => switchRole(r)}
-                    className={`min-h-[34px] rounded-lg border text-[12px] font-semibold ${
-                      state.currentRole === r
-                        ? 'border-[#0F241D] bg-[#0F241D] text-white'
-                        : 'border-[#D8DFDC] bg-white text-[#0F241D] hover:bg-[#ECEFED]'
-                    }`}
-                  >
-                    {r === 'guest' ? 'Khách' : roleLabel[r]}
-                  </button>
-                ))}
-              </div>
-
-              <div className="mt-4 space-y-1 border-t border-[#D8DFDC] pt-3">
-                {quickLinks.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <a
-                      key={item.to}
-                      href={item.to}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        navigate(item.to);
-                        setOpen(false);
-                      }}
-                      className="flex min-h-[40px] items-center gap-2.5 rounded-lg px-2.5 text-[14px] font-medium text-[#0F241D] hover:bg-[#F6F8F7]"
-                    >
-                      <Icon className="h-4 w-4 shrink-0 text-[#1B5E4A]" aria-hidden="true" />
-                      <span>{item.label}</span>
-                    </a>
-                  );
-                })}
-              </div>
-
-              <div className="mt-3 flex items-center justify-between border-t border-[#D8DFDC] pt-3 text-[13px]">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setWebEdition('standard');
-                    setOpen(false);
-                  }}
-                  className="inline-flex items-center gap-1.5 font-semibold text-[#235699] hover:text-[#0F241D]"
-                >
-                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Giao diện quản lý đầy đủ</span>
-                </button>
-                {state.currentRole !== 'guest' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      logout();
-                      setOpen(false);
-                    }}
-                    className="inline-flex items-center gap-1 font-semibold text-[#C22E2E]"
-                  >
-                    <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Thoát</span>
-                  </button>
-                )}
-              </div>
+          {isStaff ? (
+            <div className="grid grid-cols-2 border-b border-[#D8DFDC] bg-[#F6F8F7] text-[13px] font-semibold">
+              <button
+                type="button"
+                onClick={() => setActiveTab('staff')}
+                className={`flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap border-b-2 px-2 ${
+                  activeTab === 'staff'
+                    ? 'border-[#C84B28] bg-white text-[#0F241D]'
+                    : 'border-transparent text-[#51605A] hover:text-[#0F241D]'
+                }`}
+              >
+                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Nhân viên hệ thống</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('notifications')}
+                className={`flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap border-b-2 px-2 ${
+                  activeTab === 'notifications'
+                    ? 'border-[#C84B28] bg-white text-[#0F241D]'
+                    : 'border-transparent text-[#51605A] hover:text-[#0F241D]'
+                }`}
+              >
+                <Bell className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Thông báo ({unreadCount})</span>
+              </button>
             </div>
           ) : (
+            <div className="grid grid-cols-3 border-b border-[#D8DFDC] bg-[#F6F8F7] text-[12px] font-semibold">
+              <button
+                type="button"
+                onClick={() => setActiveTab('parent')}
+                className={`flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap border-b-2 px-2 ${
+                  activeTab === 'parent'
+                    ? 'border-[#C84B28] bg-white text-[#C84B28]'
+                    : 'border-transparent text-[#51605A] hover:text-[#0F241D]'
+                }`}
+              >
+                <Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Phụ huynh</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('tutor')}
+                className={`flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap border-b-2 px-2 ${
+                  activeTab === 'tutor'
+                    ? 'border-[#0F241D] bg-white text-[#0F241D]'
+                    : 'border-transparent text-[#51605A] hover:text-[#0F241D]'
+                }`}
+              >
+                <GraduationCap className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Gia sư</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('notifications')}
+                className={`flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap border-b-2 px-2 ${
+                  activeTab === 'notifications'
+                    ? 'border-[#235699] bg-white text-[#235699]'
+                    : 'border-transparent text-[#51605A] hover:text-[#0F241D]'
+                }`}
+              >
+                <Bell className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Báo ({unreadCount})</span>
+              </button>
+            </div>
+          )}
+
+          {activeTab === 'notifications' ? (
             <div className="max-h-[340px] overflow-y-auto p-4">
               {state.currentRole === 'guest' ? (
                 <div className="py-6 text-center">
                   <p className="text-[14px] text-[#51605A]">
-                    Chọn vai trò Phụ huynh, Gia sư hoặc Quản trị để xem thông báo trực tiếp.
+                    Đăng nhập Phụ huynh hoặc Gia sư để xem thông báo trực tiếp của bạn.
                   </p>
                   <button
                     type="button"
-                    onClick={() => setTab('portal')}
+                    onClick={() => {
+                      navigate('/dang-nhap');
+                      setOpen(false);
+                    }}
                     className="mt-3 rounded-lg bg-[#0F241D] px-4 py-2 text-[13px] font-semibold text-white"
                   >
-                    Chọn vai trò ngay
+                    Đăng nhập Cổng Khách
                   </button>
                 </div>
               ) : roleNotifications.length === 0 ? (
@@ -503,6 +534,237 @@ export const EditorialAccountMenu: React.FC = () => {
                   ))}
                 </div>
               )}
+            </div>
+          ) : isStaff ? (
+            <div className="p-4">
+              <div className="rounded-lg border border-[#D8DFDC] bg-[#F6F8F7] p-3">
+                <p className="text-[12px] font-bold text-[#C84B28]">Cổng 1 · Nhân viên hệ thống</p>
+                <p className="mt-0.5 text-[14px] font-bold text-[#0F241D]">
+                  {currentAccount?.fullName || 'Quản trị viên TikTeach'}
+                </p>
+                <p className="text-[12px] text-[#51605A]">
+                  {currentAccount?.email || 'quantri@tikteach.vn'}
+                </p>
+              </div>
+
+              <div className="mt-3 space-y-1">
+                {staffQuickLinks.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <a
+                      key={item.to}
+                      href={item.to}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navigate(item.to);
+                        setOpen(false);
+                      }}
+                      className="flex min-h-[40px] items-center gap-2.5 rounded-lg px-2.5 text-[14px] font-medium text-[#0F241D] hover:bg-[#F6F8F7]"
+                    >
+                      <Icon className="h-4 w-4 shrink-0 text-[#1B5E4A]" aria-hidden="true" />
+                      <span>{item.label}</span>
+                    </a>
+                  );
+                })}
+              </div>
+
+              <div className="mt-3 flex items-center justify-between border-t border-[#D8DFDC] pt-3 text-[13px]">
+                <a
+                  href="/quan-tri/cau-hinh"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate('/quan-tri/cau-hinh');
+                    setOpen(false);
+                  }}
+                  className="inline-flex items-center gap-1.5 font-semibold text-[#1B5E4A] hover:text-[#0F241D]"
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Cấu hình hệ thống</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    logout();
+                    setOpen(false);
+                  }}
+                  className="inline-flex items-center gap-1 font-semibold text-[#C22E2E]"
+                >
+                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Đăng xuất</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="p-4">
+              {(() => {
+                const selectedTabRole: 'parent' | 'tutor' =
+                  activeTab === 'tutor' ? 'tutor' : 'parent';
+                const tabTitle = selectedTabRole === 'parent' ? 'Phụ huynh' : 'Gia sư';
+                const links = selectedTabRole === 'parent' ? parentQuickLinks : tutorQuickLinks;
+                const matchesSignedRole =
+                  isSignedCustomer && currentAccount?.role === selectedTabRole;
+                const isOtherSignedRole =
+                  isSignedCustomer && currentAccount?.role !== selectedTabRole;
+
+                return (
+                  <>
+                    {isSignedCustomer && currentAccount ? (
+                      <div className="rounded-lg border border-[#D8DFDC] bg-[#F6F8F7] p-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="truncate text-[13px] font-bold text-[#0F241D]">
+                            {currentAccount.fullName}
+                          </p>
+                          <span className="shrink-0 rounded border border-[#1B5E4A]/30 bg-[#E8F2EE] px-2 py-0.5 text-[11px] font-bold text-[#1B5E4A]">
+                            {currentAccount.role === 'parent' ? 'Phụ huynh' : 'Gia sư'}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 truncate text-[12px] text-[#51605A]">
+                          {currentAccount.email}
+                        </p>
+
+                        {peerCustomerRole && (
+                          <button
+                            type="button"
+                            disabled={roleBusy}
+                            onClick={() => void handleCustomerPeerAction(peerCustomerRole)}
+                            className="tt-press mt-2.5 inline-flex min-h-[34px] w-full items-center justify-center gap-1.5 rounded-md border border-[#1B5E4A]/35 bg-white px-2.5 text-[12px] font-semibold text-[#1B5E4A] hover:bg-[#E8F2EE] disabled:opacity-60"
+                          >
+                            <ArrowLeftRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            <span>
+                              {hasPeerCustomerAccount
+                                ? `Chuyển sang vai trò ${peerCustomerRole === 'tutor' ? 'Gia sư' : 'Phụ huynh'}`
+                                : `Dùng email này đăng ký thêm ${peerCustomerRole === 'tutor' ? 'Gia sư' : 'Phụ huynh'}`}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="space-y-2 rounded-lg border border-[#D8DFDC] bg-[#F6F8F7] p-3">
+                        <p className="text-[12px] font-semibold text-[#51605A]">
+                          Cổng Khách · {tabTitle} (1 email dùng được cả 2 vai trò)
+                        </p>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigate(`/dang-nhap?vaiTro=${selectedTabRole}`);
+                              setOpen(false);
+                            }}
+                            className={`tt-press inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg text-[13px] font-semibold text-white ${
+                              selectedTabRole === 'parent'
+                                ? 'bg-[#C84B28] hover:bg-[#A33A1C]'
+                                : 'bg-[#0F241D] hover:bg-[#1B5E4A]'
+                            }`}
+                          >
+                            <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Đăng nhập</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigate(`/dang-ky?vaiTro=${selectedTabRole}`);
+                              setOpen(false);
+                            }}
+                            className="tt-press inline-flex min-h-[38px] items-center justify-center rounded-lg border border-[#D8DFDC] bg-white text-[13px] font-semibold text-[#0F241D] hover:bg-[#ECEFED]"
+                          >
+                            Đăng ký {tabTitle}
+                          </button>
+                        </div>
+                        {state.currentRole !== selectedTabRole && (
+                          <button
+                            type="button"
+                            onClick={() => switchRole(selectedTabRole)}
+                            className="w-full text-left text-[12px] font-semibold text-[#1B5E4A] hover:text-[#C84B28]"
+                          >
+                            Xem thử không gian {tabTitle} →
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {roleMsg && (
+                      <p role="alert" className="mt-2 text-[12px] font-semibold text-[#C22E2E]">
+                        {roleMsg}
+                      </p>
+                    )}
+
+                    {isOtherSignedRole && (
+                      <p className="mt-2.5 text-[12px] text-[#51605A]">
+                        Bạn đang thao tác ở vai trò{' '}
+                        <strong className="text-[#0F241D]">
+                          {currentAccount?.role === 'parent' ? 'Phụ huynh' : 'Gia sư'}
+                        </strong>
+                        . Nhấn nút chuyển đổi ở trên để mở tab {tabTitle} với cùng email.
+                      </p>
+                    )}
+
+                    {(matchesSignedRole || !isSignedCustomer) && (
+                      <div className="mt-3 space-y-1 border-t border-[#D8DFDC] pt-3">
+                        {links.map((item) => {
+                          const Icon = item.icon;
+                          return (
+                            <a
+                              key={item.to}
+                              href={item.to}
+                              onClick={(e) => {
+                                e.preventDefault();
+                                navigate(item.to);
+                                setOpen(false);
+                              }}
+                              className="flex min-h-[38px] items-center gap-2.5 rounded-lg px-2.5 text-[14px] font-medium text-[#0F241D] hover:bg-[#F6F8F7]"
+                            >
+                              <Icon className="h-4 w-4 shrink-0 text-[#1B5E4A]" aria-hidden="true" />
+                              <span>{item.label}</span>
+                            </a>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#D8DFDC] pt-3 text-[12px]">
+                      <a
+                        href="/thong-bao"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          navigate('/thong-bao');
+                          setOpen(false);
+                        }}
+                        className="inline-flex items-center gap-1 font-semibold text-[#1B5E4A] hover:text-[#0F241D]"
+                      >
+                        <Bell className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Trung tâm thông báo</span>
+                      </a>
+
+                      {state.currentRole !== 'guest' ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            logout();
+                            setOpen(false);
+                          }}
+                          className="inline-flex items-center gap-1 font-semibold text-[#C22E2E]"
+                        >
+                          <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Đăng xuất</span>
+                        </button>
+                      ) : (
+                        <a
+                          href="/nhan-vien/dang-nhap"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            navigate('/nhan-vien/dang-nhap');
+                            setOpen(false);
+                          }}
+                          className="inline-flex items-center gap-1 font-semibold text-[#51605A] hover:text-[#0F241D]"
+                        >
+                          <Lock className="h-3 w-3" aria-hidden="true" />
+                          <span>Cổng Nhân viên</span>
+                        </a>
+                      )}
+                    </div>
+                  </>
+                );
+              })()}
             </div>
           )}
         </div>

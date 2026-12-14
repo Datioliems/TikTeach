@@ -230,7 +230,7 @@ async function startServer() {
   });
 
   /* ==========================================================================
-   * AUTHENTICATION & SECURITY ROUTES
+   * AUTHENTICATION & SECURITY ROUTES (2 PORTALS + DUAL CUSTOMER ROLES)
    * ======================================================================== */
   app.post('/api/auth/register', (req, res) => {
     const { role, fullName, email, phone, password } = req.body || {};
@@ -256,18 +256,46 @@ async function startServer() {
       return res.status(400).json({ ok: false, error: pwErr });
     }
 
-    const exists = db.state.accounts.some(
-      (a) => a.email.toLowerCase() === cleanEmail || a.phone === cleanPhone
+    const staffEmailMatch = db.state.accounts.some(
+      (a) => a.role === 'admin' && a.email.toLowerCase() === cleanEmail
     );
-    if (exists) {
+    if (staffEmailMatch) {
       return res.status(409).json({
         ok: false,
-        error: 'Email hoặc số điện thoại này đã có tài khoản. Đăng nhập?',
+        error: 'Email này thuộc Cổng Nhân viên hệ thống, vui lòng dùng email khác cho tài khoản Khách.',
       });
     }
 
+    const sameRoleEmailExists = db.state.accounts.some(
+      (a) => a.email.toLowerCase() === cleanEmail && a.role === role
+    );
+    if (sameRoleEmailExists) {
+      return res.status(409).json({
+        ok: false,
+        code: 'DUPLICATE_ROLE_EMAIL',
+        error:
+          role === 'parent'
+            ? 'Email này đã có tài khoản Phụ huynh. Bạn có thể đăng nhập hoặc dùng email này đăng ký thêm vai trò Gia sư.'
+            : 'Email này đã có tài khoản Gia sư. Bạn có thể đăng nhập hoặc dùng email này đăng ký thêm vai trò Phụ huynh.',
+      });
+    }
+
+    const phoneUsedByOtherPerson = db.state.accounts.some(
+      (a) => a.phone === cleanPhone && a.email.toLowerCase() !== cleanEmail
+    );
+    if (phoneUsedByOtherPerson) {
+      return res.status(409).json({
+        ok: false,
+        error: 'Số điện thoại này đã được liên kết với một tài khoản khác.',
+      });
+    }
+
+    const peerAccount = db.state.accounts.find(
+      (a) => a.email.toLowerCase() === cleanEmail && (a.role === 'parent' || a.role === 'tutor')
+    );
+
     const nowIso = new Date().toISOString();
-    const newAccId = `acc-${Date.now()}`;
+    const newAccId = `acc-${Date.now()}-${crypto.randomInt(10, 99)}`;
     db.state.accounts.push({
       id: newAccId,
       role,
@@ -276,17 +304,19 @@ async function startServer() {
       phone: cleanPhone,
       restriction: 'Bình thường',
       reputationScore: 80,
-      reputationFactors: ['Tài khoản mới khởi tạo'],
+      reputationFactors: peerAccount
+        ? ['Tài khoản mới khởi tạo', 'Liên kết cùng email hồ sơ khách']
+        : ['Tài khoản mới khởi tạo'],
       violations: [],
       notifyEmail: true,
       notifySms: true,
       notifyInApp: true,
-      emailVerified: false,
+      emailVerified: Boolean(peerAccount?.emailVerified),
       lastLoginAt: nowIso,
     });
 
     if (role === 'tutor') {
-      const newTutorId = `tutor-${Date.now()}`;
+      const newTutorId = `tutor-${Date.now()}-${crypto.randomInt(10, 99)}`;
       db.state.tutors.push({
         id: newTutorId,
         userId: newAccId,
@@ -316,19 +346,19 @@ async function startServer() {
     db.secrets.credentials[newAccId] = {
       accountId: newAccId,
       passwordHash: hashPassword(password),
-      emailVerified: false,
+      emailVerified: Boolean(peerAccount?.emailVerified),
     };
 
     const verifyOtp = createOtpCode(cleanEmail, 'verify-email');
-    db.secrets.otps[`verify:${cleanEmail}`] = verifyOtp;
+    db.secrets.otps[`verify:${role}:${cleanEmail}`] = verifyOtp;
 
     db.state.auditLogs = [
       {
         id: `aud-${Date.now()}`,
         actor: fullName.trim(),
         actorRole: role === 'tutor' ? 'Gia sư' : 'Phụ huynh',
-        action: 'Đăng ký tài khoản mới',
-        target: cleanEmail,
+        action: peerAccount ? 'Đăng ký thêm vai trò trên cùng email' : 'Đăng ký tài khoản mới',
+        target: `${cleanEmail} (${role === 'tutor' ? 'Gia sư' : 'Phụ huynh'})`,
         detail: 'Khởi tạo mật khẩu mã hóa và gửi mã xác thực email 6 chữ số.',
         createdAt: nowIso,
       },
@@ -355,7 +385,9 @@ async function startServer() {
     const acc = db.state.accounts.find((a) => a.id === req.sessionClaims?.sub);
     if (!acc) return res.status(404).json({ ok: false, error: 'Không tìm thấy tài khoản.' });
 
-    const key = `verify:${acc.email.toLowerCase()}`;
+    const scopedKey = `verify:${acc.role}:${acc.email.toLowerCase()}`;
+    const legacyKey = `verify:${acc.email.toLowerCase()}`;
+    const key = db.secrets.otps[scopedKey] ? scopedKey : legacyKey;
     const otp = db.secrets.otps[key];
     if (!otp || otp.expiresAt < Date.now()) {
       return res.status(400).json({
@@ -395,7 +427,7 @@ async function startServer() {
     const acc = db.state.accounts.find((a) => a.id === req.sessionClaims?.sub);
     if (!acc) return res.status(404).json({ ok: false, error: 'Không tìm thấy tài khoản.' });
     const verifyOtp = createOtpCode(acc.email, 'verify-email');
-    db.secrets.otps[`verify:${acc.email.toLowerCase()}`] = verifyOtp;
+    db.secrets.otps[`verify:${acc.role}:${acc.email.toLowerCase()}`] = verifyOtp;
     db.persistSecrets();
     return res.json({
       ok: true,
@@ -404,17 +436,71 @@ async function startServer() {
   });
 
   app.post('/api/auth/login', (req, res) => {
-    const { identifier, password } = req.body || {};
+    const { identifier, password, portalRole } = req.body || {};
     if (typeof identifier !== 'string' || !identifier.trim() || typeof password !== 'string' || !password) {
       return res.status(400).json({
         ok: false,
         error: 'Vui lòng nhập đầy đủ email hoặc số điện thoại và mật khẩu.',
       });
     }
+    if (portalRole !== undefined && !['parent', 'tutor', 'admin'].includes(portalRole)) {
+      return res.status(400).json({ ok: false, error: 'Cổng đăng nhập không hợp lệ.' });
+    }
+
     const clean = identifier.trim().toLowerCase();
-    const matched = db.state.accounts.find(
-      (a) => a.email.toLowerCase() === clean || a.phone === identifier.trim()
+    const rawTrimmed = identifier.trim();
+    const allMatches = db.state.accounts.filter(
+      (a) => a.email.toLowerCase() === clean || a.phone === rawTrimmed
     );
+
+    if (allMatches.length === 0) {
+      return res.status(401).json({
+        ok: false,
+        error: 'Email hoặc mật khẩu chưa đúng. Kiểm tra lại hoặc đặt lại mật khẩu.',
+      });
+    }
+
+    let matched = portalRole
+      ? allMatches.find((a) => a.role === portalRole)
+      : allMatches.find((a) => {
+          const sec = db.secrets.credentials[a.id];
+          return Boolean(sec && verifyPassword(password, sec.passwordHash));
+        }) || allMatches[0];
+
+    if (!matched && portalRole) {
+      const hasAdmin = allMatches.some((a) => a.role === 'admin');
+      const hasParent = allMatches.some((a) => a.role === 'parent');
+      const hasTutor = allMatches.some((a) => a.role === 'tutor');
+
+      if (portalRole === 'admin') {
+        return res.status(403).json({
+          ok: false,
+          error: 'Tài khoản này thuộc Cổng Khách (Phụ huynh / Gia sư), vui lòng đăng nhập tại Cổng Khách.',
+        });
+      }
+      if (hasAdmin && !hasParent && !hasTutor) {
+        return res.status(403).json({
+          ok: false,
+          error: 'Tài khoản nhân viên hệ thống vui lòng đăng nhập ở Cổng Nhân viên hệ thống.',
+        });
+      }
+      if (portalRole === 'parent' && hasTutor) {
+        return res.status(401).json({
+          ok: false,
+          error: 'Email này hiện đã đăng ký vai trò Gia sư, chưa có tài khoản Phụ huynh. Hãy chuyển sang tab Gia sư hoặc đăng ký thêm vai trò Phụ huynh.',
+        });
+      }
+      if (portalRole === 'tutor' && hasParent) {
+        return res.status(401).json({
+          ok: false,
+          error: 'Email này hiện đã đăng ký vai trò Phụ huynh, chưa có tài khoản Gia sư. Hãy chuyển sang tab Phụ huynh hoặc đăng ký thêm vai trò Gia sư.',
+        });
+      }
+      return res.status(401).json({
+        ok: false,
+        error: 'Email hoặc mật khẩu chưa đúng. Kiểm tra lại hoặc đặt lại mật khẩu.',
+      });
+    }
 
     if (!matched) {
       return res.status(401).json({
@@ -461,6 +547,150 @@ async function startServer() {
     });
   });
 
+  app.post('/api/auth/switch-customer-role', requireAuth(['parent', 'tutor']), (req: AuthedRequest, res) => {
+    const targetRole = req.body?.targetRole;
+    if (targetRole !== 'parent' && targetRole !== 'tutor') {
+      return res.status(400).json({ ok: false, error: 'Vai trò chuyển đổi không hợp lệ.' });
+    }
+    const currentAcc = db.state.accounts.find((a) => a.id === req.sessionClaims!.sub);
+    if (!currentAcc) {
+      return res.status(401).json({ ok: false, error: 'Phiên đăng nhập không hợp lệ.' });
+    }
+    const peerAcc = db.state.accounts.find(
+      (a) => a.email.toLowerCase() === currentAcc.email.toLowerCase() && a.role === targetRole
+    );
+    if (!peerAcc) {
+      return res.status(404).json({
+        ok: false,
+        needsActivation: true,
+        error:
+          targetRole === 'tutor'
+            ? 'Email này chưa kích hoạt vai trò Gia sư.'
+            : 'Email này chưa kích hoạt vai trò Phụ huynh.',
+      });
+    }
+    if (peerAcc.restriction === 'Tạm hạn chế' || peerAcc.restriction === 'Chặn') {
+      return res.status(403).json({
+        ok: false,
+        error: peerAcc.restrictionReason || 'Tài khoản vai trò này đang bị tạm hạn chế.',
+      });
+    }
+
+    peerAcc.lastLoginAt = new Date().toISOString();
+    db.persistState();
+
+    const token = signSessionToken(peerAcc.id, peerAcc.role);
+    setSessionCookie(req, res, token);
+    return res.json({
+      ok: true,
+      token,
+      state: buildViewerState({ sub: peerAcc.id, role: peerAcc.role, exp: Date.now() + 3600_000 }),
+    });
+  });
+
+  app.post('/api/auth/activate-peer-role', requireAuth(['parent', 'tutor']), (req: AuthedRequest, res) => {
+    const targetRole = req.body?.targetRole;
+    if (targetRole !== 'parent' && targetRole !== 'tutor') {
+      return res.status(400).json({ ok: false, error: 'Vai trò đăng ký thêm không hợp lệ.' });
+    }
+    const currentAcc = db.state.accounts.find((a) => a.id === req.sessionClaims!.sub);
+    if (!currentAcc) {
+      return res.status(401).json({ ok: false, error: 'Phiên đăng nhập không hợp lệ.' });
+    }
+
+    const existing = db.state.accounts.find(
+      (a) => a.email.toLowerCase() === currentAcc.email.toLowerCase() && a.role === targetRole
+    );
+    if (existing) {
+      const token = signSessionToken(existing.id, existing.role);
+      setSessionCookie(req, res, token);
+      return res.json({
+        ok: true,
+        token,
+        state: buildViewerState({ sub: existing.id, role: existing.role, exp: Date.now() + 3600_000 }),
+      });
+    }
+
+    const nowIso = new Date().toISOString();
+    const newAccId = `acc-${Date.now()}-${crypto.randomInt(10, 99)}`;
+    db.state.accounts.push({
+      id: newAccId,
+      role: targetRole,
+      fullName: currentAcc.fullName,
+      email: currentAcc.email,
+      phone: currentAcc.phone,
+      restriction: 'Bình thường',
+      reputationScore: 80,
+      reputationFactors: ['Kích hoạt vai trò song song từ cùng email khách'],
+      violations: [],
+      notifyEmail: currentAcc.notifyEmail,
+      notifySms: currentAcc.notifySms,
+      notifyInApp: currentAcc.notifyInApp,
+      emailVerified: Boolean(currentAcc.emailVerified),
+      lastLoginAt: nowIso,
+    });
+
+    if (targetRole === 'tutor') {
+      const newTutorId = `tutor-${Date.now()}-${crypto.randomInt(10, 99)}`;
+      db.state.tutors.push({
+        id: newTutorId,
+        userId: newAccId,
+        fullName: currentAcc.fullName,
+        avatarUrl: db.state.tutors[0]?.avatarUrl || '',
+        university: '',
+        major: '',
+        studyYear: 'Năm 3',
+        homeDistrict: 'Cầu Giấy',
+        subjects: [],
+        grades: [],
+        districts: [],
+        availability: [],
+        expectedFee: 200000,
+        bio: '',
+        credentials: '',
+        ocrStatus: 'Chờ xử lý',
+        maskedCccd: 'Chưa cập nhật',
+        ocrFields: [],
+        reputationScore: 80,
+        completedClasses: 0,
+        reputationBreakdown: [{ label: 'Hồ sơ mới kích hoạt', score: '80 điểm khởi đầu' }],
+        restriction: 'Bình thường',
+      });
+    }
+
+    const currentSecret = db.secrets.credentials[currentAcc.id];
+    db.secrets.credentials[newAccId] = {
+      accountId: newAccId,
+      passwordHash: currentSecret ? currentSecret.passwordHash : hashPassword('TikTeach2026'),
+      emailVerified: Boolean(currentAcc.emailVerified),
+    };
+
+    db.state.auditLogs = [
+      {
+        id: `aud-${Date.now()}`,
+        actor: currentAcc.fullName,
+        actorRole: targetRole === 'tutor' ? 'Gia sư' : 'Phụ huynh',
+        action: 'Kích hoạt thêm vai trò trên cùng email',
+        target: `${currentAcc.email} (${targetRole === 'tutor' ? 'Gia sư' : 'Phụ huynh'})`,
+        detail: `Dùng chung email ${currentAcc.email} cho cả Phụ huynh và Gia sư.`,
+        createdAt: nowIso,
+      },
+      ...db.state.auditLogs,
+    ];
+
+    db.persistState();
+    db.persistSecrets();
+
+    const token = signSessionToken(newAccId, targetRole);
+    setSessionCookie(req, res, token);
+
+    return res.status(201).json({
+      ok: true,
+      token,
+      state: buildViewerState({ sub: newAccId, role: targetRole, exp: Date.now() + 3600_000 }),
+    });
+  });
+
   app.post('/api/auth/logout', (req, res) => {
     clearSessionCookie(req, res);
     res.json({
@@ -472,12 +702,18 @@ async function startServer() {
   app.post('/api/auth/forgot-password', (req, res) => {
     const cleanEmail =
       typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const requestedRole = req.body?.role;
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       return res.status(400).json({ ok: false, error: 'Vui lòng nhập email hợp lệ.' });
     }
-    const matched = db.state.accounts.find((a) => a.email.toLowerCase() === cleanEmail);
+    const matched = db.state.accounts.find(
+      (a) =>
+        a.email.toLowerCase() === cleanEmail &&
+        (['parent', 'tutor', 'admin'].includes(requestedRole)
+          ? a.role === requestedRole
+          : a.role !== 'admin')
+    );
     if (!matched) {
-      // Do not enumerate whether email exists
       return res.json({
         ok: true,
         message: 'Nếu email tồn tại trong hệ thống, mã OTP 6 chữ số có hiệu lực trong 15 phút đã được phát hành.',
@@ -485,14 +721,14 @@ async function startServer() {
     }
 
     const otp = createOtpCode(cleanEmail, 'reset-password');
-    db.secrets.otps[`reset:${cleanEmail}`] = otp;
+    const roleScope = ['parent', 'tutor', 'admin'].includes(requestedRole) ? requestedRole : 'any';
+    db.secrets.otps[`reset:${roleScope}:${cleanEmail}`] = otp;
     db.persistSecrets();
 
     return res.json({
       ok: true,
       expiresAt: new Date(otp.expiresAt).toISOString(),
       message: 'Mã OTP 6 chữ số có hiệu lực 15 phút đã được phát hành tới email của bạn.',
-      // Preview sandbox delivery card (never auto-bypasses input)
       previewInboxOtp: process.env.SMTP_HOST ? undefined : otp.code,
     });
   });
@@ -502,13 +738,21 @@ async function startServer() {
       typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
     const newPassword = req.body?.newPassword;
+    const requestedRole = req.body?.role;
 
     const pwErr = validatePasswordComplexity(newPassword);
     if (pwErr) {
       return res.status(400).json({ ok: false, error: pwErr });
     }
 
-    const key = `reset:${cleanEmail}`;
+    const roleScope = ['parent', 'tutor', 'admin'].includes(requestedRole) ? requestedRole : 'any';
+    const scopedKey = `reset:${roleScope}:${cleanEmail}`;
+    const legacyKey = `reset:${cleanEmail}`;
+    const key = db.secrets.otps[scopedKey]
+      ? scopedKey
+      : db.secrets.otps[`reset:any:${cleanEmail}`]
+      ? `reset:any:${cleanEmail}`
+      : legacyKey;
     const otp = db.secrets.otps[key];
     if (!otp) {
       return res.status(400).json({
@@ -544,30 +788,40 @@ async function startServer() {
       });
     }
 
-    const matched = db.state.accounts.find((a) => a.email.toLowerCase() === cleanEmail);
-    if (!matched) {
-      return res.status(404).json({ ok: false, error: 'Không tìm thấy tài khoản.' });
-    }
+    const matchedAccounts = db.state.accounts.filter(
+      (a) =>
+        a.email.toLowerCase() === cleanEmail &&
+        (['parent', 'tutor', 'admin'].includes(requestedRole) ? a.role === requestedRole : a.role !== 'admin')
+    );
 
-    db.secrets.credentials[matched.id] = {
-      accountId: matched.id,
-      passwordHash: hashPassword(newPassword),
-      emailVerified: matched.emailVerified ?? true,
-    };
+    if (matchedAccounts.length === 0) {
+      return res.status(404).json({ ok: false, error: 'Không tìm thấy tài khoản phù hợp với vai trò đã chọn.' });
+    }
+    const targets = matchedAccounts;
+
+    const newHash = hashPassword(newPassword);
+    for (const acc of targets) {
+      db.secrets.credentials[acc.id] = {
+        accountId: acc.id,
+        passwordHash: newHash,
+        emailVerified: acc.emailVerified ?? true,
+      };
+    }
     delete db.secrets.otps[key];
 
+    const primary = targets[0];
     db.state.auditLogs = [
       {
         id: `aud-${Date.now()}`,
-        actor: matched.fullName,
+        actor: primary.fullName,
         actorRole:
-          matched.role === 'admin'
+          primary.role === 'admin'
             ? 'Quản trị viên'
-            : matched.role === 'tutor'
+            : primary.role === 'tutor'
             ? 'Gia sư'
             : 'Phụ huynh',
         action: 'Đặt lại mật khẩu qua OTP',
-        target: matched.email,
+        target: primary.email,
         detail: 'Mật khẩu đã được băm scrypt mới và vô hiệu hóa mã OTP cũ.',
         createdAt: new Date().toISOString(),
       },
@@ -620,22 +874,23 @@ async function startServer() {
     return res.json({ ok: true });
   });
 
-  // Preview-mode quick role switch used by TestingToolbar / EditorialAccountMenu
+  // Preview-mode quick switch strictly scoped to Customer Portal (Staff must authenticate)
   app.post('/api/auth/switch-role', (req, res) => {
     const role = req.body?.role as UserRole;
-    if (!['guest', 'parent', 'tutor', 'admin'].includes(role)) {
+    if (role === 'admin') {
+      return res.status(403).json({
+        ok: false,
+        error: 'Nhân viên hệ thống vui lòng đăng nhập xác thực tại Cổng Nhân viên hệ thống.',
+      });
+    }
+    if (!['guest', 'parent', 'tutor'].includes(role)) {
       return res.status(400).json({ ok: false, error: 'Vai trò không hợp lệ.' });
     }
     if (role === 'guest') {
       clearSessionCookie(req, res);
       return res.json({ ok: true, token: null, state: buildViewerState(null) });
     }
-    const defaultAccountId =
-      role === 'parent'
-        ? 'acc-parent-1'
-        : role === 'tutor'
-        ? 'acc-tutor-1'
-        : 'acc-admin-1';
+    const defaultAccountId = role === 'parent' ? 'acc-parent-1' : 'acc-tutor-1';
     const acc =
       db.state.accounts.find((a) => a.id === defaultAccountId) ||
       db.state.accounts.find((a) => a.role === role);

@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeftRight,
   ArrowRight,
   CheckCircle2,
   Eye,
   EyeOff,
   GraduationCap,
+  Lock,
   MapPin,
   ShieldCheck,
   Star,
@@ -991,16 +993,36 @@ export const PublicTutorProfilePage: React.FC<{ tutorId: string }> = ({ tutorId 
 };
 
 /* ============================================================================
- * PG-04 · ĐĂNG KÝ
+ * PG-04 · ĐĂNG KÝ CỔNG KHÁCH (PHỤ HUYNH & GIA SƯ — DÙNG CHUNG 1 EMAIL)
  * ========================================================================== */
 export const RegisterPage: React.FC = () => {
-  const { queryParams, navigate, registerAccount, verifyEmailOtp, resendEmailOtp } = useTikTeach();
-  const initialRole = queryParams.get('vaiTro') === 'tutor' ? 'tutor' : 'parent';
+  const {
+    queryParams,
+    navigate,
+    currentAccount,
+    peerCustomerRole,
+    hasPeerCustomerAccount,
+    registerAccount,
+    activatePeerRole,
+    switchCustomerRole,
+    verifyEmailOtp,
+    resendEmailOtp,
+  } = useTikTeach();
+  const initialRole =
+    queryParams.get('vaiTro') === 'tutor' || queryParams.get('tab') === 'gia-su'
+      ? 'tutor'
+      : 'parent';
 
   const [role, setRole] = useState<'parent' | 'tutor'>(initialRole);
-  const [fullName, setFullName] = useState('');
-  const [email, setEmail] = useState('');
-  const [phone, setPhone] = useState('');
+  const [fullName, setFullName] = useState(() =>
+    currentAccount && currentAccount.role !== 'admin' ? currentAccount.fullName : ''
+  );
+  const [email, setEmail] = useState(() =>
+    currentAccount && currentAccount.role !== 'admin' ? currentAccount.email : ''
+  );
+  const [phone, setPhone] = useState(() =>
+    currentAccount && currentAccount.role !== 'admin' ? currentAccount.phone : ''
+  );
   const [password, setPassword] = useState('');
   const [agreed, setAgreed] = useState(false);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
@@ -1008,6 +1030,7 @@ export const RegisterPage: React.FC = () => {
   const [serverError, setServerError] = useState('');
   const [duplicateEmail, setDuplicateEmail] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [activatingPeer, setActivatingPeer] = useState(false);
 
   // Email OTP verification step after registration
   const [pendingVerify, setPendingVerify] = useState(false);
@@ -1016,6 +1039,11 @@ export const RegisterPage: React.FC = () => {
   const [otpError, setOtpError] = useState('');
   const [otpSubmitting, setOtpSubmitting] = useState(false);
   const summaryRef = useRef<HTMLDivElement | null>(null);
+
+  const isSignedCustomer = Boolean(
+    currentAccount && (currentAccount.role === 'parent' || currentAccount.role === 'tutor')
+  );
+  const canInstantPeerAction = isSignedCustomer && currentAccount?.role !== role;
 
   const validateField = (field: string, value: string | boolean): string => {
     if (field === 'fullName' && String(value).trim().length < 2) {
@@ -1066,7 +1094,11 @@ export const RegisterPage: React.FC = () => {
     const res = await registerAccount({ role, fullName, email, phone, password });
     setSubmitting(false);
     if (!res.ok) {
-      if (res.error?.toLowerCase().includes('đã được đăng ký') || res.error?.toLowerCase().includes('tồn tại')) {
+      if (
+        res.code === 'DUPLICATE_ROLE_EMAIL' ||
+        res.error?.toLowerCase().includes('đã được đăng ký') ||
+        res.error?.toLowerCase().includes('đã có tài khoản')
+      ) {
         setDuplicateEmail(true);
       } else {
         setServerError(res.error || 'Không thể tạo tài khoản.');
@@ -1075,6 +1107,22 @@ export const RegisterPage: React.FC = () => {
     }
     setOtpPreview(res.verificationOtpPreview || '');
     setPendingVerify(true);
+  };
+
+  const handleInstantPeerAction = async () => {
+    if (!canInstantPeerAction || activatingPeer) return;
+    setServerError('');
+    setDuplicateEmail(false);
+    setActivatingPeer(true);
+    const res = hasPeerCustomerAccount
+      ? await switchCustomerRole(role)
+      : await activatePeerRole(role);
+    setActivatingPeer(false);
+    if (!res.ok) {
+      setServerError(res.error || 'Không thể chuyển hoặc kích hoạt vai trò.');
+      return;
+    }
+    navigate(role === 'parent' ? '/phu-huynh/dang-bai' : '/gia-su/ho-so');
   };
 
   const handleVerifyOtp = async (e: React.FormEvent) => {
@@ -1105,6 +1153,8 @@ export const RegisterPage: React.FC = () => {
   };
 
   const activeErrorList = Object.entries(errors).filter(([, msg]) => Boolean(msg));
+  const roleLabel = role === 'parent' ? 'Phụ huynh' : 'Gia sư';
+  const peerLabel = role === 'parent' ? 'Gia sư' : 'Phụ huynh';
 
   if (pendingVerify) {
     return (
@@ -1112,7 +1162,8 @@ export const RegisterPage: React.FC = () => {
         <div className="rounded-xl border border-[#D8DFDC] bg-white p-6 shadow-[var(--shadow-surface)] sm:p-8">
           <h1 className="text-[28px] font-bold text-[#0F241D]">Nhập mã xác thực email (6 số)</h1>
           <p className="mt-2 text-[15px] text-[#51605A]">
-            Tài khoản <strong className="text-[#0F241D]">{email}</strong> đã được tạo với mật khẩu mã hóa. Hãy nhập mã OTP 6 chữ số để kích hoạt trạng thái email đã xác thực.
+            Hồ sơ <strong className="text-[#0F241D]">{roleLabel}</strong> cho email{' '}
+            <strong className="text-[#0F241D]">{email}</strong> đã được tạo. Nhập mã OTP 6 chữ số để hoàn tất xác thực.
           </p>
 
           {otpPreview && (
@@ -1185,10 +1236,72 @@ export const RegisterPage: React.FC = () => {
   return (
     <div className="mx-auto max-w-[780px] px-4 py-10 sm:px-6">
       <div className="rounded-xl border border-[#D8DFDC] bg-white p-6 shadow-[var(--shadow-surface)] sm:p-8">
-        <h1 className="text-[32px] font-bold text-[#0F241D]">Tạo tài khoản TikTeach</h1>
-        <p className="mt-2 text-[16px] text-[#51605A]">
-          Chọn vai trò và điền thông tin cơ bản để bắt đầu trong 2 bước.
+        <p className="tt-kicker text-[#1B5E4A]">Cổng Khách · Phụ huynh &amp; Gia sư</p>
+        <h1 className="mt-1.5 text-[32px] font-bold text-[#0F241D]">Đăng ký tài khoản TikTeach</h1>
+        <p className="mt-2 text-[15px] text-[#51605A]">
+          Cùng một địa chỉ email có thể đăng ký làm Phụ huynh để tìm gia sư và đồng thời đăng ký làm Gia sư nhận lớp.
         </p>
+
+        {/* 2 Customer Role Tabs */}
+        <div role="tablist" aria-label="Chọn vai trò đăng ký" className="mt-5 grid grid-cols-2 rounded-xl border border-[#D8DFDC] bg-[#F6F8F7] p-1">
+          {(
+            [
+              { id: 'parent', label: 'Đăng ký Phụ huynh' },
+              { id: 'tutor', label: 'Đăng ký Gia sư' },
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={role === t.id}
+              onClick={() => {
+                setRole(t.id);
+                setDuplicateEmail(false);
+                setServerError('');
+              }}
+              className={`min-h-[44px] whitespace-nowrap rounded-lg px-3 text-[15px] font-bold transition-colors ${
+                role === t.id
+                  ? t.id === 'parent'
+                    ? 'bg-[#C84B28] text-white'
+                    : 'bg-[#0F241D] text-white'
+                  : 'text-[#51605A] hover:text-[#0F241D]'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        {canInstantPeerAction && currentAccount && (
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#1B5E4A]/35 bg-[#E8F2EE] p-4">
+            <div className="min-w-0 flex-1 text-[14px] text-[#0F241D]">
+              <p className="font-bold">
+                Đang đăng nhập với email {currentAccount.email} ({currentAccount.role === 'parent' ? 'Phụ huynh' : 'Gia sư'})
+              </p>
+              <p className="mt-0.5 text-[#51605A]">
+                {hasPeerCustomerAccount && peerCustomerRole === role
+                  ? `Email này đã có hồ sơ ${roleLabel}. Bạn có thể chuyển ngay sang vai trò này.`
+                  : `Bạn có thể kích hoạt thêm vai trò ${roleLabel} ngay bằng email đang đăng nhập mà không cần nhập lại thông tin.`}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={activatingPeer}
+              onClick={handleInstantPeerAction}
+              className="tt-press inline-flex min-h-[42px] items-center gap-2 whitespace-nowrap rounded-lg bg-[#0F241D] px-4 text-[14px] font-semibold text-white hover:bg-[#1B5E4A] disabled:opacity-60"
+            >
+              <ArrowLeftRight className="h-4 w-4 text-[#E0633C]" aria-hidden="true" />
+              <span>
+                {activatingPeer
+                  ? 'Đang xử lý…'
+                  : hasPeerCustomerAccount && peerCustomerRole === role
+                  ? `Chuyển sang ${roleLabel}`
+                  : `Kích hoạt thêm ${roleLabel}`}
+              </span>
+            </button>
+          </div>
+        )}
 
         {activeErrorList.length > 0 && (
           <div
@@ -1226,78 +1339,85 @@ export const RegisterPage: React.FC = () => {
         )}
 
         {duplicateEmail && (
-          <div role="alert" className="mt-5 rounded-lg border border-[#C22E2E]/40 bg-[#FDECEC] p-4 text-[15px]">
-            <span className="font-semibold text-[#C22E2E]">Email này đã có tài khoản. </span>
-            <a
-              href="/dang-nhap"
-              onClick={(e) => {
-                e.preventDefault();
-                navigate('/dang-nhap');
-              }}
-              className="font-bold text-[#0F241D] underline"
-            >
-              Đăng nhập?
-            </a>
+          <div role="alert" className="mt-5 space-y-2 rounded-lg border border-[#C22E2E]/40 bg-[#FDECEC] p-4 text-[15px]">
+            <p className="font-semibold text-[#C22E2E]">
+              Email này đã đăng ký tài khoản {roleLabel}.
+            </p>
+            <div className="flex flex-wrap items-center gap-4 text-[14px]">
+              <a
+                href={`/dang-nhap?vaiTro=${role}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate(`/dang-nhap?vaiTro=${role}`);
+                }}
+                className="font-bold text-[#0F241D] underline"
+              >
+                Đăng nhập tab {roleLabel}
+              </a>
+              <button
+                type="button"
+                onClick={() => {
+                  setRole(role === 'parent' ? 'tutor' : 'parent');
+                  setDuplicateEmail(false);
+                }}
+                className="font-bold text-[#1B5E4A] underline"
+              >
+                Hoặc dùng email này đăng ký thêm vai trò {peerLabel}
+              </button>
+            </div>
           </div>
         )}
 
         <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-6">
-          {/* Role selector cards */}
-          <fieldset>
-            <legend className="text-[15px] font-bold text-[#0F241D]">Bước 1: Chọn vai trò của bạn</legend>
-            <div className="mt-3 grid gap-4 sm:grid-cols-2">
-              <label
-                className={`flex cursor-pointer items-center gap-4 rounded-xl border p-4 ${
-                  role === 'parent'
-                    ? 'border-[#C84B28] bg-[#FDF0EA]/70'
-                    : 'border-[#D8DFDC] bg-white hover:bg-[#ECEFED]'
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="role"
-                  value="parent"
-                  checked={role === 'parent'}
-                  onChange={() => setRole('parent')}
-                  className="h-5 w-5 accent-[#C84B28]"
-                />
-                <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg border border-[#F0C4B4] bg-[#FDF0EA]">
-                  <Users className="h-7 w-7 text-[#C84B28]" aria-hidden="true" />
-                </div>
-                <div>
-                  <span className="block text-[16px] font-bold text-[#0F241D]">Phụ huynh / Học sinh</span>
-                  <span className="block text-[14px] text-[#51605A]">Đăng nhu cầu và chọn gia sư</span>
-                </div>
-              </label>
+          {/* Selected Role Summary Cards */}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => {
+                setRole('parent');
+                setDuplicateEmail(false);
+              }}
+              className={`flex items-center gap-4 rounded-xl border p-4 text-left ${
+                role === 'parent'
+                  ? 'border-[#C84B28] bg-[#FDF0EA]/70'
+                  : 'border-[#D8DFDC] bg-white hover:bg-[#ECEFED]'
+              }`}
+            >
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-[#F0C4B4] bg-[#FDF0EA]">
+                <Users className="h-6 w-6 text-[#C84B28]" aria-hidden="true" />
+              </div>
+              <div>
+                <span className="block text-[16px] font-bold text-[#0F241D]">Phụ huynh / Học sinh</span>
+                <span className="block text-[13px] text-[#51605A]">Đăng nhu cầu và chọn gia sư</span>
+              </div>
+            </button>
 
-              <label
-                className={`flex cursor-pointer items-center gap-4 rounded-xl border p-4 ${
-                  role === 'tutor'
-                    ? 'border-[#0F241D] bg-[#E8F2EE]/70'
-                    : 'border-[#D8DFDC] bg-white hover:bg-[#ECEFED]'
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="role"
-                  value="tutor"
-                  checked={role === 'tutor'}
-                  onChange={() => setRole('tutor')}
-                  className="h-5 w-5 accent-[#0F241D]"
-                />
-                <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg border border-[#0F241D] bg-[#0F241D]">
-                  <GraduationCap className="h-7 w-7 text-[#E0633C]" aria-hidden="true" />
-                </div>
-                <div>
-                  <span className="block text-[16px] font-bold text-[#0F241D]">Gia sư</span>
-                  <span className="block text-[14px] text-[#51605A]">Xác minh OCR và nhận lớp</span>
-                </div>
-              </label>
-            </div>
-          </fieldset>
+            <button
+              type="button"
+              onClick={() => {
+                setRole('tutor');
+                setDuplicateEmail(false);
+              }}
+              className={`flex items-center gap-4 rounded-xl border p-4 text-left ${
+                role === 'tutor'
+                  ? 'border-[#0F241D] bg-[#E8F2EE]/70'
+                  : 'border-[#D8DFDC] bg-white hover:bg-[#ECEFED]'
+              }`}
+            >
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-[#0F241D] bg-[#0F241D]">
+                <GraduationCap className="h-6 w-6 text-[#E0633C]" aria-hidden="true" />
+              </div>
+              <div>
+                <span className="block text-[16px] font-bold text-[#0F241D]">Gia sư</span>
+                <span className="block text-[13px] text-[#51605A]">Xác minh OCR và nhận lớp</span>
+              </div>
+            </button>
+          </div>
 
           <div className="space-y-4 border-t border-[#D8DFDC] pt-6">
-            <h2 className="text-[18px] font-bold text-[#0F241D]">Bước 2: Thông tin tài khoản</h2>
+            <h2 className="text-[18px] font-bold text-[#0F241D]">
+              Thông tin tài khoản {roleLabel}
+            </h2>
 
             <div>
               <label htmlFor="reg-fullName" className="block text-[14px] font-semibold text-[#0F241D]">
@@ -1397,31 +1517,54 @@ export const RegisterPage: React.FC = () => {
               disabled={submitting}
               className="tt-press min-h-[48px] rounded-lg bg-[#0F241D] px-7 text-[16px] font-semibold text-white hover:bg-[#1B5E4A] disabled:opacity-60"
             >
-              {submitting ? 'Đang tạo tài khoản…' : 'Tạo tài khoản'}
+              {submitting ? 'Đang tạo tài khoản…' : `Tạo tài khoản ${roleLabel}`}
             </button>
             <a
-              href="/dang-nhap"
+              href={`/dang-nhap?vaiTro=${role}`}
               onClick={(e) => {
                 e.preventDefault();
-                navigate('/dang-nhap');
+                navigate(`/dang-nhap?vaiTro=${role}`);
               }}
               className="text-[15px] font-semibold text-[#1B5E4A] underline underline-offset-4 hover:text-[#C84B28]"
             >
-              Đã có tài khoản? Đăng nhập
+              Đã có tài khoản {roleLabel}? Đăng nhập
             </a>
           </div>
         </form>
+
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-[#D8DFDC] pt-4 text-[13px] text-[#51605A]">
+          <span>Bạn là điều phối viên hoặc nhân viên hệ thống?</span>
+          <a
+            href="/nhan-vien/dang-nhap"
+            onClick={(e) => {
+              e.preventDefault();
+              navigate('/nhan-vien/dang-nhap');
+            }}
+            className="inline-flex items-center gap-1.5 font-semibold text-[#0F241D] underline underline-offset-4 hover:text-[#C84B28]"
+          >
+            <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Mở Cổng Nhân viên hệ thống</span>
+          </a>
+        </div>
       </div>
     </div>
   );
 };
 
 /* ============================================================================
- * PG-05 · ĐĂNG NHẬP
+ * PG-05 · CỔNG KHÁCH — ĐĂNG NHẬP 2 TAB (PHỤ HUYNH & GIA SƯ)
  * ========================================================================== */
 export const LoginPage: React.FC = () => {
   const { queryParams, navigate, loginAccount } = useTikTeach();
-  const [identifier, setIdentifier] = useState('lananh.ph@example.vn');
+  const initialTab: 'parent' | 'tutor' =
+    queryParams.get('vaiTro') === 'tutor' || queryParams.get('tab') === 'gia-su'
+      ? 'tutor'
+      : 'parent';
+
+  const [activeTab, setActiveTab] = useState<'parent' | 'tutor'>(initialTab);
+  const [identifier, setIdentifier] = useState(
+    initialTab === 'tutor' ? 'minhkhoi.gs@example.vn' : 'lananh.ph@example.vn'
+  );
   const [password, setPassword] = useState('TikTeach2026');
   const [showPw, setShowPw] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -1429,6 +1572,20 @@ export const LoginPage: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
 
   const nextUrl = queryParams.get('tiepTuc');
+
+  const handleTabSwitch = (tab: 'parent' | 'tutor') => {
+    setActiveTab(tab);
+    setErrorMsg('');
+    setRestrictedMsg('');
+    if (
+      !identifier.trim() ||
+      identifier === 'lananh.ph@example.vn' ||
+      identifier === 'minhkhoi.gs@example.vn' ||
+      identifier === 'ngocbich.gs@example.vn'
+    ) {
+      setIdentifier(tab === 'tutor' ? 'minhkhoi.gs@example.vn' : 'lananh.ph@example.vn');
+    }
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1439,7 +1596,7 @@ export const LoginPage: React.FC = () => {
       return;
     }
     setSubmitting(true);
-    const res = await loginAccount(identifier.trim(), password);
+    const res = await loginAccount(identifier.trim(), password, activeTab);
     setSubmitting(false);
     if (!res.ok) {
       if (res.restrictedMsg) setRestrictedMsg(res.restrictedMsg);
@@ -1449,10 +1606,52 @@ export const LoginPage: React.FC = () => {
     navigate(nextUrl || res.redirectTo || '/');
   };
 
+  const tabLabel = activeTab === 'parent' ? 'Phụ huynh' : 'Gia sư';
+
   return (
-    <div className="mx-auto max-w-[560px] px-4 py-10 sm:px-6">
+    <div className="mx-auto max-w-[580px] px-4 py-10 sm:px-6">
       <div className="rounded-xl border border-[#D8DFDC] bg-white p-6 shadow-[var(--shadow-surface)] sm:p-8">
-        <h1 className="text-[32px] font-bold text-[#0F241D]">Đăng nhập TikTeach</h1>
+        <p className="tt-kicker text-[#1B5E4A]">Cổng Khách · Phụ huynh &amp; Gia sư</p>
+        <h1 className="mt-1.5 text-[30px] font-bold text-[#0F241D]">Đăng nhập tài khoản</h1>
+        <p className="mt-1.5 text-[14px] text-[#51605A]">
+          Một địa chỉ email có thể đăng ký và đăng nhập riêng ở cả hai tab Phụ huynh và Gia sư.
+        </p>
+
+        {/* 2 Customer Role Tabs */}
+        <div
+          role="tablist"
+          aria-label="Chọn cổng đăng nhập khách"
+          className="mt-5 grid grid-cols-2 rounded-xl border border-[#D8DFDC] bg-[#F6F8F7] p-1"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'parent'}
+            onClick={() => handleTabSwitch('parent')}
+            className={`inline-flex min-h-[44px] items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 text-[15px] font-bold transition-colors ${
+              activeTab === 'parent'
+                ? 'bg-[#C84B28] text-white'
+                : 'text-[#51605A] hover:text-[#0F241D]'
+            }`}
+          >
+            <Users className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Phụ huynh</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'tutor'}
+            onClick={() => handleTabSwitch('tutor')}
+            className={`inline-flex min-h-[44px] items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 text-[15px] font-bold transition-colors ${
+              activeTab === 'tutor'
+                ? 'bg-[#0F241D] text-white'
+                : 'text-[#51605A] hover:text-[#0F241D]'
+            }`}
+          >
+            <GraduationCap className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Gia sư</span>
+          </button>
+        </div>
 
         {restrictedMsg && (
           <div role="alert" className="mt-5 rounded-lg border border-[#F0C4B4] bg-[#FDF0EA] p-4 text-[15px] text-[#9A3412]">
@@ -1473,7 +1672,7 @@ export const LoginPage: React.FC = () => {
         <form onSubmit={handleLogin} noValidate className="mt-6 space-y-4">
           <div>
             <label htmlFor="login-user" className="block text-[14px] font-semibold text-[#0F241D]">
-              Email hoặc số điện thoại
+              Email hoặc số điện thoại ({tabLabel})
             </label>
             <input
               id="login-user"
@@ -1509,48 +1708,55 @@ export const LoginPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center justify-between pt-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
             <a
-              href="/quen-mat-khau"
+              href={`/quen-mat-khau?vaiTro=${activeTab}`}
               onClick={(e) => {
                 e.preventDefault();
-                navigate('/quen-mat-khau');
+                navigate(`/quen-mat-khau?vaiTro=${activeTab}`);
               }}
               className="text-[14px] font-semibold text-[#1B5E4A] underline-offset-4 hover:text-[#C84B28] hover:underline"
             >
               Quên mật khẩu?
             </a>
             <a
-              href="/dang-ky"
+              href={`/dang-ky?vaiTro=${activeTab}`}
               onClick={(e) => {
                 e.preventDefault();
-                navigate('/dang-ky');
+                navigate(`/dang-ky?vaiTro=${activeTab}`);
               }}
               className="text-[14px] font-semibold text-[#0F241D] underline-offset-4 hover:underline"
             >
-              Chưa có tài khoản? Đăng ký
+              Đăng ký làm {tabLabel}
             </a>
           </div>
 
           <button
             type="submit"
             disabled={submitting}
-            className="tt-press mt-2 min-h-[48px] w-full rounded-lg bg-[#0F241D] px-6 text-[16px] font-semibold text-white hover:bg-[#1B5E4A] disabled:opacity-60"
+            className={`tt-press mt-2 min-h-[48px] w-full rounded-lg px-6 text-[16px] font-semibold text-white disabled:opacity-60 ${
+              activeTab === 'parent'
+                ? 'bg-[#C84B28] hover:bg-[#A33A1C]'
+                : 'bg-[#0F241D] hover:bg-[#1B5E4A]'
+            }`}
           >
-            {submitting ? 'Đang xác thực…' : 'Đăng nhập'}
+            {submitting ? 'Đang xác thực…' : `Đăng nhập với vai trò ${tabLabel}`}
           </button>
         </form>
 
-        {/* Quick demo identity fill */}
+        {/* Customer-only Quick demo fill */}
         <div className="mt-6 border-t border-[#D8DFDC] pt-4">
-          <p className="text-[14px] font-semibold text-[#51605A]">Điền nhanh tài khoản mẫu (mật khẩu mặc định: TikTeach2026):</p>
+          <p className="text-[14px] font-semibold text-[#51605A]">
+            Tài khoản mẫu {tabLabel} (mật khẩu: TikTeach2026):
+          </p>
           <div className="mt-2 flex flex-wrap gap-2">
-            {[
-              { label: 'Phụ huynh', email: 'lananh.ph@example.vn' },
-              { label: 'Gia sư', email: 'minhkhoi.gs@example.vn' },
-              { label: 'Quản trị', email: 'quantri@tikteach.vn' },
-              { label: 'Tài khoản hạn chế', email: 'ngocbich.gs@example.vn' },
-            ].map((item) => (
+            {(activeTab === 'parent'
+              ? [{ label: 'Phụ huynh Lan Anh', email: 'lananh.ph@example.vn' }]
+              : [
+                  { label: 'Gia sư Minh Khôi', email: 'minhkhoi.gs@example.vn' },
+                  { label: 'Gia sư tạm hạn chế (Ngọc Bích)', email: 'ngocbich.gs@example.vn' },
+                ]
+            ).map((item) => (
               <button
                 key={item.email}
                 type="button"
@@ -1567,6 +1773,157 @@ export const LoginPage: React.FC = () => {
             ))}
           </div>
         </div>
+
+        {/* Dedicated Staff Portal Link */}
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-[#D8DFDC] pt-4 text-[13px] text-[#51605A]">
+          <span>Cổng Nhân viên vận hành &amp; kiểm duyệt:</span>
+          <a
+            href="/nhan-vien/dang-nhap"
+            onClick={(e) => {
+              e.preventDefault();
+              navigate('/nhan-vien/dang-nhap');
+            }}
+            className="inline-flex items-center gap-1.5 font-semibold text-[#0F241D] underline underline-offset-4 hover:text-[#C84B28]"
+          >
+            <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Đăng nhập Nhân viên hệ thống</span>
+          </a>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* ============================================================================
+ * PG-05B · CỔNG NHÂN VIÊN HỆ THỐNG (RIÊNG BIỆT VỚI CỔNG KHÁCH)
+ * ========================================================================== */
+export const StaffPortalLoginPage: React.FC<{ redirectTo?: string }> = ({ redirectTo }) => {
+  const { navigate, loginAccount } = useTikTeach();
+  const [identifier, setIdentifier] = useState('quantri@tikteach.vn');
+  const [password, setPassword] = useState('TikTeach2026');
+  const [showPw, setShowPw] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleStaffLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    if (!identifier.trim() || !password) {
+      setErrorMsg('Vui lòng nhập đầy đủ email nhân viên và mật khẩu.');
+      return;
+    }
+    setSubmitting(true);
+    const res = await loginAccount(identifier.trim(), password, 'admin');
+    setSubmitting(false);
+    if (!res.ok) {
+      setErrorMsg(res.error || 'Tài khoản hoặc mật khẩu nhân viên chưa đúng.');
+      return;
+    }
+    navigate(redirectTo || res.redirectTo || '/quan-tri');
+  };
+
+  return (
+    <div className="mx-auto max-w-[540px] px-4 py-10 sm:px-6">
+      <div className="rounded-xl border border-[#0F241D]/25 bg-white p-6 shadow-[var(--shadow-surface)] sm:p-8">
+        <div className="flex items-center gap-2 text-[#C84B28]">
+          <ShieldCheck className="h-5 w-5 shrink-0" aria-hidden="true" />
+          <span className="tt-kicker text-[#C84B28]">Cổng 1 · Nội bộ hệ thống</span>
+        </div>
+        <h1 className="mt-2 text-[30px] font-bold text-[#0F241D]">Cổng Nhân viên hệ thống</h1>
+        <p className="mt-1.5 text-[15px] text-[#51605A]">
+          Dành riêng cho nhân viên vận hành, kiểm duyệt bài đăng, đối chiếu CCCD OCR và xử lý sau dạy thử.
+        </p>
+
+        {errorMsg && (
+          <div role="alert" className="mt-5 rounded-lg border border-[#C22E2E]/40 bg-[#FDECEC] p-4 text-[15px] text-[#C22E2E]">
+            {errorMsg}
+          </div>
+        )}
+
+        <form onSubmit={handleStaffLogin} noValidate className="mt-6 space-y-4">
+          <div>
+            <label htmlFor="staff-user" className="block text-[14px] font-semibold text-[#0F241D]">
+              Email công vụ nhân viên
+            </label>
+            <input
+              id="staff-user"
+              type="email"
+              autoComplete="username"
+              value={identifier}
+              onChange={(e) => setIdentifier(e.target.value)}
+              className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#D8DFDC] px-3 text-[16px]"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="staff-pw" className="block text-[14px] font-semibold text-[#0F241D]">
+              Mật khẩu
+            </label>
+            <div className="relative mt-1.5 flex items-center">
+              <input
+                id="staff-pw"
+                type={showPw ? 'text' : 'password'}
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="min-h-[44px] w-full rounded-lg border border-[#D8DFDC] pl-3 pr-12 text-[16px]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPw((s) => !s)}
+                aria-label={showPw ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                className="tt-press absolute right-1 inline-flex h-9 w-9 items-center justify-center rounded-md text-[#0F241D] hover:bg-[#ECEFED]"
+              >
+                {showPw ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between pt-1">
+            <a
+              href="/quen-mat-khau?vaiTro=admin"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate('/quen-mat-khau?vaiTro=admin');
+              }}
+              className="text-[14px] font-semibold text-[#1B5E4A] underline-offset-4 hover:text-[#C84B28] hover:underline"
+            >
+              Quên mật khẩu nhân viên?
+            </a>
+            <button
+              type="button"
+              onClick={() => {
+                setIdentifier('quantri@tikteach.vn');
+                setPassword('TikTeach2026');
+                setErrorMsg('');
+              }}
+              className="text-[13px] font-semibold text-[#51605A] underline-offset-4 hover:text-[#0F241D] hover:underline"
+            >
+              Điền tài khoản mẫu
+            </button>
+          </div>
+
+          <button
+            type="submit"
+            disabled={submitting}
+            className="tt-press mt-2 min-h-[48px] w-full rounded-lg bg-[#0F241D] px-6 text-[16px] font-semibold text-white hover:bg-[#1B5E4A] disabled:opacity-60"
+          >
+            {submitting ? 'Đang xác thực nhân viên…' : 'Vào bàn làm việc nhân viên'}
+          </button>
+        </form>
+
+        <div className="mt-6 border-t border-[#D8DFDC] pt-4 text-[14px]">
+          <a
+            href="/dang-nhap"
+            onClick={(e) => {
+              e.preventDefault();
+              navigate('/dang-nhap');
+            }}
+            className="font-semibold text-[#1B5E4A] underline underline-offset-4 hover:text-[#C84B28]"
+          >
+            ← Quay lại Cổng Khách (Phụ huynh &amp; Gia sư)
+          </a>
+        </div>
       </div>
     </div>
   );
@@ -1576,8 +1933,13 @@ export const LoginPage: React.FC = () => {
  * PG-06 · QUÊN VÀ ĐẶT LẠI MẬT KHẨU (MÃ OTP THỰC TẾ 15 PHÚT)
  * ========================================================================== */
 export const ForgotPasswordPage: React.FC = () => {
-  const { navigate, forgotPasswordRequest, resetPasswordWithOtp } = useTikTeach();
+  const { queryParams, navigate, forgotPasswordRequest, resetPasswordWithOtp } = useTikTeach();
+  const qRole = queryParams.get('vaiTro');
+  const initialRole: 'auto' | 'parent' | 'tutor' | 'admin' =
+    qRole === 'parent' || qRole === 'tutor' || qRole === 'admin' ? qRole : 'auto';
+
   const [step, setStep] = useState<'request' | 'reset' | 'expired' | 'done'>('request');
+  const [targetRole, setTargetRole] = useState<'auto' | 'parent' | 'tutor' | 'admin'>(initialRole);
   const [email, setEmail] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -1609,6 +1971,8 @@ export const ForgotPasswordPage: React.FC = () => {
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   };
 
+  const roleArg = targetRole === 'auto' ? undefined : targetRole;
+
   const handleRequestOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
@@ -1617,7 +1981,7 @@ export const ForgotPasswordPage: React.FC = () => {
     }
     setError('');
     setSubmitting(true);
-    const res = await forgotPasswordRequest(email.trim());
+    const res = await forgotPasswordRequest(email.trim(), roleArg);
     setSubmitting(false);
     if (!res.ok) {
       setError(res.error || 'Không thể gửi mã đặt lại mật khẩu.');
@@ -1652,6 +2016,7 @@ export const ForgotPasswordPage: React.FC = () => {
       email: email.trim(),
       code: otpCode.trim(),
       newPassword,
+      role: roleArg,
     });
     setSubmitting(false);
     if (!res.ok) {
@@ -1665,6 +2030,13 @@ export const ForgotPasswordPage: React.FC = () => {
     setStep('done');
   };
 
+  const loginReturnPath =
+    targetRole === 'admin'
+      ? '/nhan-vien/dang-nhap'
+      : targetRole === 'tutor'
+      ? '/dang-nhap?vaiTro=tutor'
+      : '/dang-nhap';
+
   return (
     <div className="mx-auto max-w-[540px] px-4 py-10 sm:px-6">
       <div className="rounded-xl border border-[#D8DFDC] bg-white p-6 shadow-[var(--shadow-surface)] sm:p-8">
@@ -1675,6 +2047,22 @@ export const ForgotPasswordPage: React.FC = () => {
             <p className="text-[16px] text-[#51605A]">
               Nhập địa chỉ email tài khoản để nhận mã xác thực 6 chữ số có hiệu lực trong 15 phút.
             </p>
+            <div>
+              <label htmlFor="fp-role" className="block text-[14px] font-semibold text-[#0F241D]">
+                Vai trò tài khoản cần khôi phục
+              </label>
+              <select
+                id="fp-role"
+                value={targetRole}
+                onChange={(e) => setTargetRole(e.target.value as typeof targetRole)}
+                className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#D8DFDC] bg-white px-3 text-[15px] font-medium"
+              >
+                <option value="auto">Tất cả vai trò dùng chung email (Khách)</option>
+                <option value="parent">Phụ huynh</option>
+                <option value="tutor">Gia sư</option>
+                <option value="admin">Nhân viên hệ thống</option>
+              </select>
+            </div>
             <div>
               <label htmlFor="fp-email" className="block text-[14px] font-semibold text-[#0F241D]">
                 Email tài khoản
@@ -1814,10 +2202,10 @@ export const ForgotPasswordPage: React.FC = () => {
               </p>
             </div>
             <a
-              href="/dang-nhap"
+              href={loginReturnPath}
               onClick={(e) => {
                 e.preventDefault();
-                navigate('/dang-nhap');
+                navigate(loginReturnPath);
               }}
               className="tt-press inline-flex min-h-[44px] items-center rounded-lg bg-[#0F241D] px-6 text-[15px] font-semibold text-white hover:bg-[#1B5E4A]"
             >

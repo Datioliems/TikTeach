@@ -56,8 +56,6 @@ export const TestingToolbar: React.FC = () => {
     switchRole,
     navigate,
     resetDemoData,
-    webEdition,
-    setWebEdition,
   } = useTikTeach();
   const [open, setOpen] = useState(false);
 
@@ -93,59 +91,6 @@ export const TestingToolbar: React.FC = () => {
           </div>
 
           <div className="mt-3 space-y-3">
-            <div>
-              <p className="text-[13px] font-semibold text-[#51605A]">Phiên bản giao diện</p>
-              <div className="mt-1.5 grid grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setWebEdition('editorial');
-                    if (
-                      ![
-                        '/',
-                        '/lop-hoc',
-                        '/doi-ngu-gia-su',
-                        '/quy-trinh',
-                        '/tap-chi',
-                        '/van-phong',
-                      ].includes(currentPath) &&
-                      !currentPath.startsWith('/an-pham')
-                    ) {
-                      navigate('/');
-                    }
-                  }}
-                  className={`tt-press min-h-[38px] rounded-lg border px-2 text-[13px] font-semibold ${
-                    webEdition === 'editorial'
-                      ? 'border-[#C84B28] bg-[#FDF0EA] text-[#0F241D]'
-                      : 'border-[#D8DFDC] bg-white text-[#0F241D] hover:bg-[#ECEFED]'
-                  }`}
-                >
-                  Giao diện chính
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setWebEdition('standard');
-                    if (
-                      currentPath.startsWith('/an-pham') ||
-                      ['/doi-ngu-gia-su', '/quy-trinh', '/tap-chi', '/van-phong'].includes(
-                        currentPath
-                      )
-                    ) {
-                      navigate('/');
-                    }
-                  }}
-                  className={`tt-press min-h-[38px] rounded-lg border px-2 text-[13px] font-semibold ${
-                    webEdition === 'standard'
-                      ? 'border-[#0F241D] bg-[#0F241D] text-white'
-                      : 'border-[#D8DFDC] bg-white text-[#0F241D] hover:bg-[#ECEFED]'
-                  }`}
-                >
-                  Giao diện quản lý
-                </button>
-              </div>
-            </div>
-
             <div>
               <p className="text-[13px] font-semibold text-[#51605A]">Chuyển nhanh vai trò</p>
               <div className="mt-1.5 grid grid-cols-2 gap-1.5">

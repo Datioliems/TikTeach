@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { createSeedState, LEGACY_IMAGE_MAP } from '../data/seedData';
 import {
+  AccountRecord,
   AccountRestriction,
   AppNotification,
   ClassMessage,
@@ -12,10 +13,7 @@ import {
 } from '../types/tikteach';
 import { daysBetween } from '../utils/format';
 
-const EDITION_STORAGE_KEY = 'tikteach_web_edition_v1';
 const SHORTLIST_STORAGE_KEY = 'tikteach_shortlist_v1';
-
-export type WebEdition = 'editorial' | 'standard';
 
 export interface PaymentIntentPreview {
   id: string;
@@ -39,14 +37,15 @@ interface TikTeachContextValue {
   queryParams: URLSearchParams;
   viewSimMode: ViewSimMode;
   liveMessage: string;
-  webEdition: WebEdition;
   shortlistedClassIds: string[];
   shortlistOpen: boolean;
   wsConnected: boolean;
   typingByClass: Record<string, { senderName: string; senderRole: string } | null>;
   browserNotiPermission: NotificationPermission | 'unsupported';
+  currentAccount: AccountRecord | null;
+  peerCustomerRole: 'parent' | 'tutor' | null;
+  hasPeerCustomerAccount: boolean;
   setViewSimMode: (mode: ViewSimMode) => void;
-  setWebEdition: (edition: WebEdition) => void;
   setShortlistOpen: (open: boolean) => void;
   toggleShortlistClass: (classId: string, openDrawer?: boolean) => void;
   moveShortlistClass: (classId: string, dir: 'up' | 'down') => void;
@@ -54,6 +53,8 @@ interface TikTeachContextValue {
   announce: (msg: string) => void;
   navigate: (to: string, opts?: { replace?: boolean }) => void;
   switchRole: (role: UserRole) => void;
+  switchCustomerRole: (targetRole: 'parent' | 'tutor') => Promise<{ ok: boolean; error?: string; needsActivation?: boolean }>;
+  activatePeerRole: (targetRole: 'parent' | 'tutor') => Promise<{ ok: boolean; error?: string }>;
   resetDemoData: () => Promise<void>;
   refreshState: () => Promise<void>;
   // Auth & Security (PG-04..07)
@@ -63,14 +64,18 @@ interface TikTeachContextValue {
     email: string;
     phone: string;
     password: string;
-  }) => Promise<{ ok: boolean; error?: string; verificationOtpPreview?: string }>;
+  }) => Promise<{ ok: boolean; error?: string; code?: string; verificationOtpPreview?: string }>;
   verifyEmailOtp: (code: string) => Promise<{ ok: boolean; error?: string }>;
   resendEmailOtp: () => Promise<{ ok: boolean; error?: string; verificationOtpPreview?: string }>;
   loginAccount: (
     identifier: string,
-    password: string
+    password: string,
+    portalRole?: 'parent' | 'tutor' | 'admin'
   ) => Promise<{ ok: boolean; error?: string; restrictedMsg?: string; redirectTo?: string }>;
-  forgotPasswordRequest: (email: string) => Promise<{
+  forgotPasswordRequest: (
+    email: string,
+    role?: 'parent' | 'tutor' | 'admin'
+  ) => Promise<{
     ok: boolean;
     error?: string;
     message?: string;
@@ -81,6 +86,7 @@ interface TikTeachContextValue {
     email: string;
     code: string;
     newPassword: string;
+    role?: 'parent' | 'tutor' | 'admin';
   }) => Promise<{ ok: boolean; error?: string; expired?: boolean }>;
   changePassword: (payload: {
     oldPassword: string;
@@ -236,16 +242,6 @@ function normalizeServerState(incoming: TikTeachState): TikTeachState {
   };
 }
 
-function loadInitialEdition(): WebEdition {
-  try {
-    const raw = window.localStorage.getItem(EDITION_STORAGE_KEY);
-    if (raw === 'standard' || raw === 'editorial') return raw;
-  } catch {
-    // ignore
-  }
-  return 'editorial';
-}
-
 function loadInitialShortlist(): string[] {
   try {
     const raw = window.localStorage.getItem(SHORTLIST_STORAGE_KEY);
@@ -267,7 +263,6 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }));
   const [viewSimMode, setViewSimMode] = useState<ViewSimMode>('normal');
   const [liveMessage, setLiveMessage] = useState('');
-  const [webEdition, setWebEditionState] = useState<WebEdition>(loadInitialEdition);
   const [shortlistedClassIds, setShortlistedClassIds] = useState<string[]>(loadInitialShortlist);
   const [shortlistOpen, setShortlistOpen] = useState(false);
   const [wsConnected, setWsConnected] = useState(false);
@@ -456,14 +451,6 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(EDITION_STORAGE_KEY, webEdition);
-    } catch {
-      // ignore
-    }
-  }, [webEdition]);
-
-  useEffect(() => {
-    try {
       window.localStorage.setItem(SHORTLIST_STORAGE_KEY, JSON.stringify(shortlistedClassIds));
     } catch {
       // ignore
@@ -484,18 +471,6 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const announce = useCallback((msg: string) => {
     setLiveMessage(msg);
   }, []);
-
-  const setWebEdition = useCallback(
-    (edition: WebEdition) => {
-      setWebEditionState(edition);
-      announce(
-        edition === 'editorial'
-          ? 'Đã chuyển sang giao diện chính.'
-          : 'Đã chuyển sang giao diện quản lý đầy đủ.'
-      );
-    },
-    [announce]
-  );
 
   const toggleShortlistClass = useCallback(
     (classId: string, openDrawer = false) => {
@@ -550,6 +525,11 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const switchRole = useCallback(
     (role: UserRole) => {
+      if (role === 'admin') {
+        navigate('/nhan-vien/dang-nhap');
+        announce('Vui lòng đăng nhập tại Cổng Nhân viên hệ thống.');
+        return;
+      }
       setState((prev) => ({ ...prev, currentRole: role }));
       void apiFetch<{ token: string | null }>('/api/auth/switch-role', {
         method: 'POST',
@@ -564,12 +544,10 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           ? 'Khách chưa đăng nhập'
           : role === 'parent'
           ? 'Phụ huynh'
-          : role === 'tutor'
-          ? 'Gia sư'
-          : 'Quản trị viên';
+          : 'Gia sư';
       announce(`Đã chuyển sang góc nhìn ${label}.`);
     },
-    [apiFetch, announce]
+    [apiFetch, announce, navigate]
   );
 
   const resetDemoData = useCallback(async () => {
@@ -584,13 +562,18 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     async ({ role, fullName, email, phone, password }) => {
       const res = await apiFetch<{
         token?: string;
+        code?: string;
         verificationOtpPreview?: string;
       }>('/api/auth/register', {
         method: 'POST',
         body: JSON.stringify({ role, fullName, email, phone, password }),
       });
       if (!res.ok) {
-        return { ok: false, error: res.error || 'Không thể tạo tài khoản.' };
+        return {
+          ok: false,
+          code: res.code,
+          error: res.error || 'Không thể tạo tài khoản.',
+        };
       }
       if (res.token) authTokenRef.current = res.token;
       announce('Tạo tài khoản thành công.');
@@ -628,14 +611,14 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, [apiFetch]);
 
   const loginAccount: TikTeachContextValue['loginAccount'] = useCallback(
-    async (identifier, password) => {
+    async (identifier, password, portalRole) => {
       const res = await apiFetch<{
         token?: string;
         redirectTo?: string;
         restrictedMsg?: string;
       }>('/api/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ identifier, password }),
+        body: JSON.stringify({ identifier, password, portalRole }),
       });
       if (!res.ok) {
         return {
@@ -653,15 +636,58 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [apiFetch, announce]
   );
 
+  const switchCustomerRole: TikTeachContextValue['switchCustomerRole'] = useCallback(
+    async (targetRole) => {
+      const res = await apiFetch<{ token?: string; needsActivation?: boolean }>(
+        '/api/auth/switch-customer-role',
+        {
+          method: 'POST',
+          body: JSON.stringify({ targetRole }),
+        }
+      );
+      if (!res.ok) {
+        return { ok: false, error: res.error, needsActivation: res.needsActivation };
+      }
+      if (res.token) authTokenRef.current = res.token;
+      announce(
+        targetRole === 'tutor'
+          ? 'Đã chuyển sang vai trò Gia sư trên cùng email.'
+          : 'Đã chuyển sang vai trò Phụ huynh trên cùng email.'
+      );
+      return { ok: true };
+    },
+    [apiFetch, announce]
+  );
+
+  const activatePeerRole: TikTeachContextValue['activatePeerRole'] = useCallback(
+    async (targetRole) => {
+      const res = await apiFetch<{ token?: string }>('/api/auth/activate-peer-role', {
+        method: 'POST',
+        body: JSON.stringify({ targetRole }),
+      });
+      if (!res.ok) {
+        return { ok: false, error: res.error || 'Không thể kích hoạt vai trò mới.' };
+      }
+      if (res.token) authTokenRef.current = res.token;
+      announce(
+        targetRole === 'tutor'
+          ? 'Đã đăng ký và kích hoạt thêm vai trò Gia sư bằng email của bạn.'
+          : 'Đã đăng ký và kích hoạt thêm vai trò Phụ huynh bằng email của bạn.'
+      );
+      return { ok: true };
+    },
+    [apiFetch, announce]
+  );
+
   const forgotPasswordRequest: TikTeachContextValue['forgotPasswordRequest'] = useCallback(
-    async (email) => {
+    async (email, role) => {
       const res = await apiFetch<{
         message?: string;
         expiresAt?: string;
         previewInboxOtp?: string;
       }>('/api/auth/forgot-password', {
         method: 'POST',
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email, role }),
       });
       return {
         ok: res.ok,
@@ -675,10 +701,10 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const resetPasswordWithOtp: TikTeachContextValue['resetPasswordWithOtp'] = useCallback(
-    async ({ email, code, newPassword }) => {
+    async ({ email, code, newPassword, role }) => {
       const res = await apiFetch<{ expired?: boolean }>('/api/auth/reset-password', {
         method: 'POST',
-        body: JSON.stringify({ email, code, newPassword }),
+        body: JSON.stringify({ email, code, newPassword, role }),
       });
       if (res.ok) announce('Đã đặt lại mật khẩu thành công.');
       return { ok: res.ok, error: res.error, expired: res.expired };
@@ -1284,6 +1310,39 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const queryParams = new URLSearchParams(urlState.search);
 
+  const currentAccount: AccountRecord | null = (() => {
+    if (state.currentRole === 'guest') return null;
+    if (state.currentAccountId) {
+      const found = state.accounts.find((a) => a.id === state.currentAccountId);
+      if (found) return found;
+    }
+    if (state.currentRole === 'parent') {
+      return state.accounts.find((a) => a.id === state.currentParentId) || state.accounts.find((a) => a.role === 'parent') || null;
+    }
+    if (state.currentRole === 'tutor') {
+      const t = state.tutors.find((x) => x.id === state.currentTutorId);
+      return (t ? state.accounts.find((a) => a.id === t.userId) : null) || state.accounts.find((a) => a.role === 'tutor') || null;
+    }
+    return state.accounts.find((a) => a.role === 'admin') || null;
+  })();
+
+  const peerCustomerRole: 'parent' | 'tutor' | null =
+    currentAccount && (currentAccount.role === 'parent' || currentAccount.role === 'tutor')
+      ? currentAccount.role === 'parent'
+        ? 'tutor'
+        : 'parent'
+      : null;
+
+  const hasPeerCustomerAccount = Boolean(
+    currentAccount &&
+      peerCustomerRole &&
+      state.accounts.some(
+        (a) =>
+          a.email.toLowerCase() === currentAccount.email.toLowerCase() &&
+          a.role === peerCustomerRole
+      )
+  );
+
   return (
     <TikTeachContext.Provider
       value={{
@@ -1292,14 +1351,15 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         queryParams,
         viewSimMode,
         liveMessage,
-        webEdition,
         shortlistedClassIds,
         shortlistOpen,
         wsConnected,
         typingByClass,
         browserNotiPermission,
+        currentAccount,
+        peerCustomerRole,
+        hasPeerCustomerAccount,
         setViewSimMode,
-        setWebEdition,
         setShortlistOpen,
         toggleShortlistClass,
         moveShortlistClass,
@@ -1307,6 +1367,8 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         announce,
         navigate,
         switchRole,
+        switchCustomerRole,
+        activatePeerRole,
         resetDemoData,
         refreshState,
         registerAccount,

@@ -77,7 +77,7 @@
       "violations": [
         {
           "id": "vio-1",
-          "date": "2026-11-29T17:33:50.817Z",
+          "date": "2026-12-11T09:11:19.637Z",
           "note": "Cập nhật lịch dạy thử trễ 4 giờ so với thỏa thuận",
           "level": "Cảnh báo"
         }
@@ -102,7 +102,7 @@
       "violations": [
         {
           "id": "vio-2",
-          "date": "2026-12-01T17:33:50.817Z",
+          "date": "2026-12-13T09:11:19.637Z",
           "note": "Ảnh căn cước bị lóa sáng ở góc trên khi đối chiếu OCR",
           "level": "Tạm hạn chế"
         }
@@ -451,9 +451,9 @@
       "studentNote": "Học sinh nam, chăm học nhưng hay mất điểm phần hình học không gian.",
       "status": "Đã ứng tuyển",
       "moderationStatus": "Đã duyệt",
-      "createdAt": "2026-12-01T11:33:50.817Z",
-      "approvalDeadline": "2026-12-03T11:33:50.817Z",
-      "applicationDeadline": "2026-12-04T17:33:50.817Z",
+      "createdAt": "2026-12-13T03:11:19.637Z",
+      "approvalDeadline": "2026-12-15T03:11:19.637Z",
+      "applicationDeadline": "2026-12-16T09:11:19.637Z",
       "selectedTutorIds": [],
       "protectedParentPhoneRef": "0912345678",
       "parentConfirmation": {
@@ -479,9 +479,9 @@
       "studentNote": "Học sinh nữ, ngại giao tiếp nhưng tiếp thu từ vựng tốt.",
       "status": "Đang tuyển",
       "moderationStatus": "Đã duyệt",
-      "createdAt": "2026-12-01T21:33:50.817Z",
-      "approvalDeadline": "2026-12-03T13:33:50.817Z",
-      "applicationDeadline": "2026-12-05T05:33:50.817Z",
+      "createdAt": "2026-12-13T13:11:19.637Z",
+      "approvalDeadline": "2026-12-15T05:11:19.637Z",
+      "applicationDeadline": "2026-12-16T21:11:19.637Z",
       "selectedTutorIds": [],
       "protectedParentPhoneRef": "0912345678",
       "parentConfirmation": {
@@ -507,15 +507,15 @@
       "studentNote": "Cần củng cố phần động lực học.",
       "status": "Được chọn",
       "moderationStatus": "Đã duyệt",
-      "createdAt": "2026-11-30T15:33:50.817Z",
-      "approvalDeadline": "2026-12-01T15:33:50.817Z",
-      "applicationDeadline": "2026-12-03T17:33:50.817Z",
+      "createdAt": "2026-12-12T07:11:19.637Z",
+      "approvalDeadline": "2026-12-13T07:11:19.637Z",
+      "applicationDeadline": "2026-12-15T09:11:19.637Z",
       "selectedTutorIds": [
         "tutor-1",
         "tutor-2"
       ],
       "assignedTutorId": "tutor-1",
-      "paymentDeadline": "2026-12-03T02:33:50.817Z",
+      "paymentDeadline": "2026-12-14T18:11:19.637Z",
       "protectedParentPhoneRef": "0912345678",
       "parentConfirmation": {
         "submitted": false
@@ -540,15 +540,15 @@
       "studentNote": "Mục tiêu vào THPT Yên Hòa.",
       "status": "Đã mở thông tin",
       "moderationStatus": "Đã duyệt",
-      "createdAt": "2026-11-29T09:33:50.817Z",
-      "approvalDeadline": "2026-11-30T05:33:50.817Z",
-      "applicationDeadline": "2026-12-02T07:33:50.817Z",
+      "createdAt": "2026-12-11T01:11:19.637Z",
+      "approvalDeadline": "2026-12-11T21:11:19.637Z",
+      "applicationDeadline": "2026-12-13T23:11:19.637Z",
       "selectedTutorIds": [
         "tutor-1"
       ],
       "assignedTutorId": "tutor-1",
-      "paymentDeadline": "2026-12-01T21:33:50.817Z",
-      "unlockedAt": "2026-12-01T23:33:50.817Z",
+      "paymentDeadline": "2026-12-13T13:11:19.637Z",
+      "unlockedAt": "2026-12-13T15:11:19.637Z",
       "protectedParentPhoneRef": "0912345678",
       "parentConfirmation": {
         "submitted": false
@@ -573,14 +573,14 @@
       "studentNote": "Học sinh đã có nền tảng trung bình khá.",
       "status": "Chờ dạy thử",
       "moderationStatus": "Đã duyệt",
-      "createdAt": "2026-11-27T17:33:50.817Z",
-      "approvalDeadline": "2026-11-28T13:33:50.817Z",
-      "applicationDeadline": "2026-12-01T01:33:50.817Z",
+      "createdAt": "2026-12-09T09:11:19.637Z",
+      "approvalDeadline": "2026-12-10T05:11:19.637Z",
+      "applicationDeadline": "2026-12-12T17:11:19.637Z",
       "selectedTutorIds": [
         "tutor-1"
       ],
       "assignedTutorId": "tutor-1",
-      "unlockedAt": "2026-12-01T05:33:50.817Z",
+      "unlockedAt": "2026-12-12T21:11:19.637Z",
       "protectedParentPhoneRef": "0912345678",
       "parentConfirmation": {
         "submitted": false
@@ -605,24 +605,24 @@
       "studentNote": "Chưa biết lập trình trước đó.",
       "status": "Dạy chính thức",
       "moderationStatus": "Đã duyệt",
-      "createdAt": "2026-11-22T17:33:50.817Z",
-      "approvalDeadline": "2026-11-23T13:33:50.817Z",
-      "applicationDeadline": "2026-11-25T05:33:50.817Z",
+      "createdAt": "2026-12-04T09:11:19.637Z",
+      "approvalDeadline": "2026-12-05T05:11:19.637Z",
+      "applicationDeadline": "2026-12-06T21:11:19.637Z",
       "selectedTutorIds": [
         "tutor-1"
       ],
       "assignedTutorId": "tutor-1",
-      "unlockedAt": "2026-11-26T01:33:50.817Z",
+      "unlockedAt": "2026-12-07T17:11:19.637Z",
       "protectedParentPhoneRef": "0912345678",
       "parentConfirmation": {
         "submitted": true,
         "decision": "Tiếp tục",
-        "submittedAt": "2026-11-28T13:33:50.817Z"
+        "submittedAt": "2026-12-10T05:11:19.637Z"
       },
       "tutorConfirmation": {
         "submitted": true,
         "decision": "Tiếp tục",
-        "submittedAt": "2026-11-28T15:33:50.817Z"
+        "submittedAt": "2026-12-10T07:11:19.637Z"
       }
     },
     {
@@ -641,14 +641,14 @@
       "studentNote": "Cần rèn chữ viết và diễn đạt mạch lạc.",
       "status": "Chờ xử lý",
       "moderationStatus": "Đã duyệt",
-      "createdAt": "2026-11-24T09:33:50.817Z",
-      "approvalDeadline": "2026-11-25T05:33:50.817Z",
-      "applicationDeadline": "2026-11-27T17:33:50.817Z",
+      "createdAt": "2026-12-06T01:11:19.637Z",
+      "approvalDeadline": "2026-12-06T21:11:19.637Z",
+      "applicationDeadline": "2026-12-09T09:11:19.637Z",
       "selectedTutorIds": [
         "tutor-2"
       ],
       "assignedTutorId": "tutor-2",
-      "unlockedAt": "2026-11-28T17:33:50.817Z",
+      "unlockedAt": "2026-12-10T09:11:19.637Z",
       "protectedParentPhoneRef": "0912345678",
       "parentConfirmation": {
         "submitted": true,
@@ -657,14 +657,14 @@
         "involvesOtherParty": true,
         "evidenceNote": "Phụ huynh đợi từ 17:30 đến 18:05 nhưng gia sư báo bận đột xuất sát giờ học.",
         "evidenceFileName": "tin_nhan_hen_lich.png",
-        "submittedAt": "2026-12-02T05:33:50.817Z"
+        "submittedAt": "2026-12-13T21:11:19.637Z"
       },
       "tutorConfirmation": {
         "submitted": true,
         "decision": "Không tiếp tục",
         "reason": "Lịch sinh hoạt cá nhân thay đổi",
         "involvesOtherParty": false,
-        "submittedAt": "2026-12-02T07:33:50.817Z"
+        "submittedAt": "2026-12-13T23:11:19.637Z"
       }
     },
     {
@@ -683,24 +683,24 @@
       "studentNote": "Học sinh cần kèm nhẹ nhàng.",
       "status": "Đã kết thúc",
       "moderationStatus": "Đã duyệt",
-      "createdAt": "2026-11-07T17:33:50.817Z",
-      "approvalDeadline": "2026-11-08T13:33:50.817Z",
-      "applicationDeadline": "2026-11-11T21:33:50.817Z",
+      "createdAt": "2026-11-19T09:11:19.637Z",
+      "approvalDeadline": "2026-11-20T05:11:19.637Z",
+      "applicationDeadline": "2026-11-23T13:11:19.637Z",
       "selectedTutorIds": [
         "tutor-1"
       ],
       "assignedTutorId": "tutor-1",
-      "unlockedAt": "2026-11-12T17:33:50.817Z",
+      "unlockedAt": "2026-11-24T09:11:19.637Z",
       "protectedParentPhoneRef": "0912345678",
       "parentConfirmation": {
         "submitted": true,
         "decision": "Tiếp tục",
-        "submittedAt": "2026-11-15T05:33:50.817Z"
+        "submittedAt": "2026-11-26T21:11:19.637Z"
       },
       "tutorConfirmation": {
         "submitted": true,
         "decision": "Tiếp tục",
-        "submittedAt": "2026-11-15T07:33:50.817Z"
+        "submittedAt": "2026-11-26T23:11:19.637Z"
       }
     },
     {
@@ -720,9 +720,9 @@
       "status": "Đã hủy",
       "moderationStatus": "Đã duyệt",
       "cancelReason": "Phụ huynh chủ động đóng lớp do học sinh thay đổi lịch học ở trường.",
-      "createdAt": "2026-11-19T09:33:50.817Z",
-      "approvalDeadline": "2026-11-20T05:33:50.817Z",
-      "applicationDeadline": "2026-11-21T21:33:50.817Z",
+      "createdAt": "2026-12-01T01:11:19.637Z",
+      "approvalDeadline": "2026-12-01T21:11:19.637Z",
+      "applicationDeadline": "2026-12-03T13:11:19.637Z",
       "selectedTutorIds": [],
       "protectedParentPhoneRef": "0912345678",
       "parentConfirmation": {
@@ -748,9 +748,9 @@
       "studentNote": "Đang chờ quản trị viên duyệt bài trong 24 giờ.",
       "status": "Đang tuyển",
       "moderationStatus": "Chờ duyệt",
-      "createdAt": "2026-12-01T20:33:50.817Z",
-      "approvalDeadline": "2026-12-02T20:33:50.817Z",
-      "applicationDeadline": "2026-12-05T17:33:50.817Z",
+      "createdAt": "2026-12-13T12:11:19.637Z",
+      "approvalDeadline": "2026-12-14T12:11:19.637Z",
+      "applicationDeadline": "2026-12-17T09:11:19.637Z",
       "selectedTutorIds": [],
       "protectedParentPhoneRef": "0912345678",
       "parentConfirmation": {
@@ -777,9 +777,9 @@
       "status": "Đang tuyển",
       "moderationStatus": "Yêu cầu sửa",
       "moderationReason": "Nội dung ghi 2 buổi/tuần nhưng lịch học dự kiến mới nêu 1 khung giờ tối thứ 4. Vui lòng bổ sung buổi thứ 2 để gia sư sắp xếp.",
-      "createdAt": "2026-12-02T01:33:50.817Z",
-      "approvalDeadline": "2026-12-03T01:33:50.817Z",
-      "applicationDeadline": "2026-12-05T17:33:50.817Z",
+      "createdAt": "2026-12-13T17:11:19.637Z",
+      "approvalDeadline": "2026-12-14T17:11:19.637Z",
+      "applicationDeadline": "2026-12-17T09:11:19.637Z",
       "selectedTutorIds": [],
       "protectedParentPhoneRef": "0912345678",
       "parentConfirmation": {
@@ -805,14 +805,14 @@
       "studentNote": "Lớp chờ thanh toán phí nhận lớp của gia sư khác.",
       "status": "Chờ thanh toán",
       "moderationStatus": "Đã duyệt",
-      "createdAt": "2026-12-01T01:33:50.817Z",
-      "approvalDeadline": "2026-12-02T01:33:50.817Z",
-      "applicationDeadline": "2026-12-03T13:33:50.817Z",
+      "createdAt": "2026-12-12T17:11:19.637Z",
+      "approvalDeadline": "2026-12-13T17:11:19.637Z",
+      "applicationDeadline": "2026-12-15T05:11:19.637Z",
       "selectedTutorIds": [
         "tutor-1"
       ],
       "assignedTutorId": "tutor-1",
-      "paymentDeadline": "2026-12-02T20:03:50.817Z",
+      "paymentDeadline": "2026-12-14T11:41:19.637Z",
       "protectedParentPhoneRef": "0912345678",
       "parentConfirmation": {
         "submitted": false
@@ -832,7 +832,7 @@
         "Tối T2",
         "Tối T6"
       ],
-      "createdAt": "2026-12-02T05:33:50.817Z",
+      "createdAt": "2026-12-13T21:11:19.637Z",
       "matchScore": 95,
       "matchCriteria": [
         {
@@ -866,7 +866,7 @@
         "Tối T3",
         "Tối T5"
       ],
-      "createdAt": "2026-12-02T07:33:50.817Z",
+      "createdAt": "2026-12-13T23:11:19.637Z",
       "matchScore": 84,
       "matchCriteria": [
         {
@@ -900,7 +900,7 @@
         "Tối T2",
         "Tối T4"
       ],
-      "createdAt": "2026-12-02T09:33:50.817Z",
+      "createdAt": "2026-12-14T01:11:19.637Z",
       "matchScore": 80,
       "matchCriteria": [
         {
@@ -933,7 +933,7 @@
       "availableSlots": [
         "Tối T5"
       ],
-      "createdAt": "2026-12-02T11:33:50.817Z",
+      "createdAt": "2026-12-14T03:11:19.637Z",
       "matchScore": 62,
       "matchCriteria": [
         {
@@ -963,24 +963,24 @@
     {
       "id": "sch-5",
       "classId": "cls-5",
-      "date": "2026-12-04",
+      "date": "2026-12-16",
       "time": "19:00",
       "mode": "Trực tiếp",
       "location": "Phố Bạch Mai, Hai Bà Trưng, Hà Nội (theo địa chỉ đã mở)",
-      "proposedAt": "2026-12-02T05:33:50.817Z",
-      "autoConfirmAt": "2026-12-03T17:33:50.817Z",
+      "proposedAt": "2026-12-13T21:11:19.637Z",
+      "autoConfirmAt": "2026-12-15T09:11:19.637Z",
       "isOver14Days": false,
       "parentStatus": "Chờ phản hồi"
     },
     {
       "id": "sch-6",
       "classId": "cls-6",
-      "date": "2026-11-26",
+      "date": "2026-12-08",
       "time": "09:00",
       "mode": "Trực tuyến",
       "location": "Phòng học trực tuyến nội bộ TikTeach",
-      "proposedAt": "2026-11-26T11:33:50.817Z",
-      "autoConfirmAt": "2026-11-27T11:33:50.817Z",
+      "proposedAt": "2026-12-08T03:11:19.637Z",
+      "autoConfirmAt": "2026-12-09T03:11:19.637Z",
       "isOver14Days": false,
       "parentStatus": "Đã xác nhận"
     }
@@ -989,7 +989,7 @@
     {
       "id": "log-5",
       "classId": "cls-5",
-      "sessionDate": "2026-12-02",
+      "sessionDate": "2026-12-14",
       "durationMinutes": 60,
       "content": "Kiểm tra đầu vào phần Este - Lipit và cân bằng phương trình hữu cơ.",
       "tutorComment": "Học sinh nắm tốt lý thuyết cơ bản, cần luyện thêm tốc độ bấm máy.",
@@ -998,7 +998,7 @@
     {
       "id": "log-6",
       "classId": "cls-6",
-      "sessionDate": "2026-11-26",
+      "sessionDate": "2026-12-08",
       "durationMinutes": 60,
       "content": "Làm quen biến, kiểu dữ liệu và vòng lặp for trong Python.",
       "tutorComment": "Học sinh tiếp thu nhanh, tự hoàn thành 4/5 bài tập mẫu ngay trong buổi.",
@@ -1007,7 +1007,7 @@
     {
       "id": "log-7",
       "classId": "cls-7",
-      "sessionDate": "2026-12-01",
+      "sessionDate": "2026-12-13",
       "durationMinutes": 0,
       "content": "Buổi dạy thử bị hoãn do gia sư không có mặt đúng giờ.",
       "tutorComment": "Xin lỗi phụ huynh vì sự cố giao thông đột xuất.",
@@ -1025,7 +1025,7 @@
       "amount": 260000,
       "method": "Chuyển khoản VietQR",
       "status": "Thành công",
-      "paidAt": "2026-12-01T23:33:50.817Z",
+      "paidAt": "2026-12-13T15:11:19.637Z",
       "refundEligible": true,
       "refundStatus": "Chưa yêu cầu"
     },
@@ -1039,7 +1039,7 @@
       "amount": 230000,
       "method": "Ví điện tử",
       "status": "Thành công",
-      "paidAt": "2026-11-26T01:33:50.817Z",
+      "paidAt": "2026-12-07T17:11:19.637Z",
       "refundEligible": false,
       "refundStatus": "Chưa yêu cầu"
     },
@@ -1053,21 +1053,21 @@
       "amount": 220000,
       "method": "Chuyển khoản VietQR",
       "status": "Đang hoàn tiền",
-      "paidAt": "2026-11-28T17:33:50.817Z",
+      "paidAt": "2026-12-10T09:11:19.637Z",
       "refundEligible": true,
       "refundStatus": "Đang xem xét",
       "refundReason": "Lớp đang ở trạng thái Chờ xử lý sau dạy thử.",
       "refundTimeline": [
         {
-          "time": "2026-11-28T17:33:50.817Z",
+          "time": "2026-12-10T09:11:19.637Z",
           "label": "Thanh toán phí nhận lớp thành công"
         },
         {
-          "time": "2026-12-02T07:33:50.817Z",
+          "time": "2026-12-13T23:11:19.637Z",
           "label": "Ghi nhận không tiếp tục sau dạy thử"
         },
         {
-          "time": "2026-12-02T09:33:50.817Z",
+          "time": "2026-12-14T01:11:19.637Z",
           "label": "Quản trị viên đang đối soát quyết định hoàn tiền"
         }
       ]
@@ -1082,7 +1082,7 @@
       "amount": 180000,
       "method": "Thẻ nội địa",
       "status": "Thành công",
-      "paidAt": "2026-11-12T17:33:50.817Z",
+      "paidAt": "2026-11-24T09:11:19.637Z",
       "refundEligible": false,
       "refundStatus": "Chưa yêu cầu"
     }
@@ -1101,7 +1101,7 @@
         "lich_su_cuoc_goi.jpg"
       ],
       "status": "Đang mở",
-      "createdAt": "2026-12-02T08:33:50.817Z"
+      "createdAt": "2026-12-14T00:11:19.637Z"
     },
     {
       "id": "dsp-2",
@@ -1116,7 +1116,7 @@
       ],
       "status": "Cần bổ sung thông tin",
       "adminRequestNote": "Vui lòng bổ sung ảnh chụp đoạn trao đổi xác nhận thời điểm phụ huynh thông báo dừng lớp để làm căn cứ hoàn phí.",
-      "createdAt": "2026-12-01T05:33:50.817Z"
+      "createdAt": "2026-12-12T21:11:19.637Z"
     }
   ],
   "reviews": [
@@ -1130,7 +1130,7 @@
       "targetName": "Trần Minh Khôi",
       "rating": 5,
       "comment": "Thầy Khôi giảng bài rất rõ ràng, chuẩn bị đề cương chu đáo trước mỗi buổi và gửi nhận xét chi tiết cho gia đình.",
-      "createdAt": "2026-11-16T21:33:50.817Z"
+      "createdAt": "2026-11-28T13:11:19.637Z"
     },
     {
       "id": "rev-2",
@@ -1142,7 +1142,7 @@
       "targetName": "Trần Minh Khôi",
       "rating": 5,
       "comment": "Con rất thích học lập trình cùng thầy, tiến bộ rõ sau 4 tuần.",
-      "createdAt": "2026-11-28T23:33:50.817Z"
+      "createdAt": "2026-12-10T15:11:19.637Z"
     }
   ],
   "notifications": [
@@ -1155,7 +1155,7 @@
       "deadlineText": "Còn 48 giờ",
       "linkTo": "/phu-huynh/bai-dang/cls-1",
       "read": false,
-      "createdAt": "2026-12-02T11:33:50.817Z",
+      "createdAt": "2026-12-14T03:11:19.637Z",
       "channelsDelivered": [
         "in-app",
         "email"
@@ -1170,7 +1170,7 @@
       "deadlineText": "Tự xác nhận sau 24 giờ",
       "linkTo": "/phu-huynh/lop/cls-5/day-thu",
       "read": false,
-      "createdAt": "2026-12-02T12:33:50.817Z",
+      "createdAt": "2026-12-14T04:11:19.637Z",
       "channelsDelivered": [
         "in-app",
         "email",
@@ -1186,7 +1186,7 @@
       "deadlineText": "Còn 8 giờ",
       "linkTo": "/phu-huynh/bai-dang",
       "read": true,
-      "createdAt": "2026-12-02T03:33:50.817Z",
+      "createdAt": "2026-12-13T19:11:19.637Z",
       "channelsDelivered": [
         "in-app",
         "email"
@@ -1201,7 +1201,7 @@
       "deadlineText": "Còn 9 giờ",
       "linkTo": "/gia-su/lop/cls-3/thanh-toan",
       "read": false,
-      "createdAt": "2026-12-02T14:33:50.817Z",
+      "createdAt": "2026-12-14T06:11:19.637Z",
       "channelsDelivered": [
         "in-app",
         "email"
@@ -1216,7 +1216,7 @@
       "deadlineText": "Nên đặt lịch trong 14 ngày",
       "linkTo": "/gia-su/lop/cls-4/day-thu",
       "read": false,
-      "createdAt": "2026-12-01T23:33:50.817Z",
+      "createdAt": "2026-12-13T15:11:19.637Z",
       "channelsDelivered": [
         "in-app"
       ]
@@ -1230,7 +1230,7 @@
       "deadlineText": "Còn 3 giờ",
       "linkTo": "/quan-tri/bai-dang",
       "read": false,
-      "createdAt": "2026-12-02T16:33:50.817Z",
+      "createdAt": "2026-12-14T08:11:19.637Z",
       "channelsDelivered": [
         "in-app"
       ]
@@ -1243,7 +1243,7 @@
       "senderRole": "tutor",
       "senderName": "Trần Minh Khôi",
       "content": "Em chào chị Lan Anh, em đã nhận thông tin lớp Toán 9. Chị cho em hỏi tuần này con rảnh tối thứ 4 lúc 18:30 để dạy thử được không ạ?",
-      "createdAt": "2026-12-02T00:33:50.817Z",
+      "createdAt": "2026-12-13T16:11:19.637Z",
       "readBy": [
         "parent",
         "tutor"
@@ -1255,7 +1255,7 @@
       "senderRole": "parent",
       "senderName": "Chị Nguyễn Thị Lan Anh",
       "content": "Chào em Khôi, tối thứ 4 lúc 18:30 con rảnh nhé. Em tạo lịch dạy thử trên hệ thống để chị bấm xác nhận luôn.",
-      "createdAt": "2026-12-02T01:33:50.817Z",
+      "createdAt": "2026-12-13T17:11:19.637Z",
       "readBy": [
         "parent",
         "tutor"
@@ -1267,7 +1267,7 @@
       "senderRole": "tutor",
       "senderName": "Trần Minh Khôi",
       "content": "Em đã ghi lịch dạy thử lớp Hóa 12 trên hệ thống, chị kiểm tra và xác nhận giúp em ạ.",
-      "createdAt": "2026-12-02T06:33:50.817Z",
+      "createdAt": "2026-12-13T22:11:19.637Z",
       "readBy": [
         "tutor"
       ]
@@ -1280,17 +1280,17 @@
       "actorRole": "Quản trị viên",
       "action": "Duyệt bài đăng",
       "target": "TT-2026-01 (Toán 11 — Cầu Giấy)",
-      "detail": "Bài đạt chuẩn POL01 và POL02, chuyển sang Đang tuyển.",
-      "createdAt": "2026-12-01T12:33:50.817Z"
+      "detail": "Nội dung bài đạt chuẩn, chuyển sang Đang tuyển.",
+      "createdAt": "2026-12-13T04:11:19.637Z"
     },
     {
       "id": "aud-2",
       "actor": "Hệ thống thanh toán",
       "actorRole": "Hệ thống",
-      "action": "Mở thông tin liên hệ (POL10)",
+      "action": "Mở thông tin liên hệ",
       "target": "TT-2026-04 — Gia sư Trần Minh Khôi",
       "detail": "Ghi nhận thanh toán 260.000 đ hợp lệ, mở quyền xem SĐT phụ huynh.",
-      "createdAt": "2026-12-01T23:33:50.817Z"
+      "createdAt": "2026-12-13T15:11:19.637Z"
     },
     {
       "id": "aud-3",
@@ -1299,7 +1299,7 @@
       "action": "Yêu cầu sửa bài đăng",
       "target": "TT-2026-11 (Vật lý 11 — Ba Đình)",
       "detail": "Thiếu khung giờ cho buổi học thứ 2 trong tuần.",
-      "createdAt": "2026-12-02T02:33:50.817Z"
+      "createdAt": "2026-12-13T18:11:19.637Z"
     }
   ],
   "config": {

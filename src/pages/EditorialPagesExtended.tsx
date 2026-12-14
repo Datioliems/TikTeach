@@ -1707,6 +1707,7 @@ export const EditorialTutorProfilePage: React.FC<{ tutorId: string }> = ({ tutor
 
   const tutor = state.tutors.find((t) => t.id === tutorId) || state.tutors[0];
   const tutorReviews = state.reviews.filter((r) => r.targetTutorId === tutor.id);
+  const isRestricted = tutor.restriction === 'Tạm hạn chế' || tutor.restriction === 'Chặn';
   const matchingClasses = useMemo(
     () =>
       state.classes.filter(
@@ -1755,6 +1756,18 @@ export const EditorialTutorProfilePage: React.FC<{ tutorId: string }> = ({ tutor
           Mã hồ sơ {tutor.id.toUpperCase()}
         </span>
       </div>
+
+      {isRestricted && (
+        <div
+          role="alert"
+          className="mb-6 rounded-xl border border-[#F0C4B4] bg-[#FDF0EA] p-4 text-[15px] text-[#9A3412]"
+        >
+          <p className="font-bold">Hồ sơ đang tạm hạn chế hiển thị</p>
+          <p className="mt-1">
+            Hồ sơ này đang trong quá trình rà soát lại thông tin. Vui lòng ưu tiên các gia sư đã xác minh đầy đủ.
+          </p>
+        </div>
+      )}
 
       <div className="grid gap-10 lg:grid-cols-12 lg:items-start">
         {/* Left Column (60%): Portrait, OCR Verification, Interactive Availability & Reviews */}

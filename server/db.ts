@@ -149,6 +149,7 @@ export class TikTeachServerDb {
     return {
       ...this.state,
       currentRole: effectiveRole,
+      currentAccountId: viewer.accountId || null,
       currentParentId:
         effectiveRole === 'parent' && viewer.accountId
           ? viewer.accountId

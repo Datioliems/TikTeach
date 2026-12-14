@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeftRight,
   Bell,
   CheckCheck,
   CheckCircle2,
@@ -21,15 +22,28 @@ import { formatDateTimeVi, formatDateVi } from '../utils/format';
  * PG-07 · CÀI ĐẶT TÀI KHOẢN
  * ========================================================================== */
 export const AccountSettingsPage: React.FC = () => {
-  const { state, updateAccountSettings, changePassword, viewSimMode } = useTikTeach();
+  const {
+    state,
+    currentAccount,
+    peerCustomerRole,
+    hasPeerCustomerAccount,
+    switchCustomerRole,
+    activatePeerRole,
+    navigate,
+    updateAccountSettings,
+    changePassword,
+    viewSimMode,
+  } = useTikTeach();
   const currentAccId =
-    state.currentRole === 'parent'
+    currentAccount?.id ||
+    (state.currentRole === 'parent'
       ? state.currentParentId
       : state.currentRole === 'tutor'
       ? state.tutors.find((t) => t.id === state.currentTutorId)?.userId || 'acc-tutor-1'
-      : 'acc-admin-1';
+      : 'acc-admin-1');
 
-  const account = state.accounts.find((a) => a.id === currentAccId) || state.accounts[0];
+  const account = currentAccount || state.accounts.find((a) => a.id === currentAccId) || state.accounts[0];
+  const [roleSwitchBusy, setRoleSwitchBusy] = useState(false);
 
   const [fullName, setFullName] = useState(account.fullName);
   const [phone, setPhone] = useState(account.phone);
@@ -119,7 +133,12 @@ export const AccountSettingsPage: React.FC = () => {
     <div className="mx-auto max-w-[780px] px-4 py-8 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#D8DFDC] pb-5">
         <div>
-          <h1 className="text-[32px] font-bold text-[#0F241D]">Cài đặt tài khoản</h1>
+          <p className="tt-kicker text-[#1B5E4A]">
+            {account.role === 'admin'
+              ? 'Cổng Nhân viên hệ thống'
+              : `Cổng Khách · ${account.role === 'parent' ? 'Phụ huynh' : 'Gia sư'}`}
+          </p>
+          <h1 className="mt-1 text-[32px] font-bold text-[#0F241D]">Cài đặt tài khoản</h1>
           <p className="mt-1 text-[16px] text-[#51605A]">
             Cập nhật thông tin liên hệ, đổi mật khẩu và kênh nhận thông báo.
           </p>
@@ -135,6 +154,49 @@ export const AccountSettingsPage: React.FC = () => {
           <span>{account.emailVerified !== false ? 'Email đã xác thực' : 'Email chưa xác thực'}</span>
         </span>
       </div>
+
+      {currentAccount && (currentAccount.role === 'parent' || currentAccount.role === 'tutor') && peerCustomerRole && (
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#1B5E4A]/30 bg-[#E8F2EE]/60 p-4">
+          <div className="min-w-0 flex-1">
+            <p className="text-[14px] font-bold text-[#0F241D]">
+              Email {currentAccount.email} — dùng chung Phụ huynh &amp; Gia sư
+            </p>
+            <p className="mt-0.5 text-[13px] text-[#51605A]">
+              {hasPeerCustomerAccount
+                ? `Email này đã kích hoạt cả hai vai trò Phụ huynh và Gia sư. Hiện tại bạn đang ở vai trò ${currentAccount.role === 'parent' ? 'Phụ huynh' : 'Gia sư'}.`
+                : `Bạn có thể kích hoạt thêm vai trò ${peerCustomerRole === 'tutor' ? 'Gia sư' : 'Phụ huynh'} trên cùng địa chỉ email này.`}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={roleSwitchBusy}
+            onClick={async () => {
+              setSaveErr('');
+              setSavedMsg('');
+              setRoleSwitchBusy(true);
+              const res = hasPeerCustomerAccount
+                ? await switchCustomerRole(peerCustomerRole)
+                : await activatePeerRole(peerCustomerRole);
+              setRoleSwitchBusy(false);
+              if (!res.ok) {
+                setSaveErr(res.error || 'Không thể chuyển vai trò.');
+                return;
+              }
+              navigate(peerCustomerRole === 'parent' ? '/phu-huynh/bai-dang' : '/gia-su/ho-so');
+            }}
+            className="tt-press inline-flex min-h-[40px] items-center gap-2 whitespace-nowrap rounded-lg bg-[#0F241D] px-4 text-[13px] font-semibold text-white hover:bg-[#1B5E4A] disabled:opacity-60"
+          >
+            <ArrowLeftRight className="h-4 w-4 text-[#E0633C]" aria-hidden="true" />
+            <span>
+              {roleSwitchBusy
+                ? 'Đang xử lý…'
+                : hasPeerCustomerAccount
+                ? `Chuyển sang ${peerCustomerRole === 'tutor' ? 'Gia sư' : 'Phụ huynh'}`
+                : `Kích hoạt thêm ${peerCustomerRole === 'tutor' ? 'Gia sư' : 'Phụ huynh'}`}
+            </span>
+          </button>
+        </div>
+      )}
 
       {savedMsg && (
         <div role="status" aria-live="polite" className="mt-5 rounded-xl border border-[#235699] bg-[#EBF2FB] p-4 text-[15px] font-semibold text-[#235699]">

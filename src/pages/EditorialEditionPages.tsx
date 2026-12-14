@@ -3,23 +3,38 @@ import { createPortal } from 'react-dom';
 import {
   ArrowRight,
   BarChart3,
+  Bell,
   Bookmark,
+  BookOpen,
   Calculator,
   Check,
   CheckCircle2,
   ChevronDown,
+  ClipboardCheck,
   Clock,
+  CreditCard,
+  FileCheck2,
+  FileText,
   Heart,
   Layers,
+  LayoutDashboard,
   Lock,
   Mail,
   MapPin,
   Menu,
+  MessageSquareWarning,
   Phone,
+  PlusCircle,
   Quote,
+  Scale,
+  ScrollText,
   Search,
+  Settings,
   ShieldCheck,
+  Sliders,
   Star,
+  User,
+  Users,
   X,
 } from 'lucide-react';
 import { IMAGE_ASSETS } from '../data/seedData';
@@ -50,22 +65,44 @@ import {
 } from '../components/ui/EditorialSkeletons';
 import { OsmClassMap } from '../components/OsmClassMap';
 import { TuitionAnalyticsCharts } from '../components/TuitionAnalyticsCharts';
-import { ResilientImage, StateGuard, StatusBadge } from '../components/ui/SharedUI';
+import { Breadcrumbs, DeadlineText, ResilientImage, StateGuard, StatusBadge } from '../components/ui/SharedUI';
 import { HANOI_GEO_POINTS, calculateHanoiCommute, findHanoiPoint } from '../utils/hanoiMap';
 import { getClassCoverImage } from '../utils/textbookCovers';
 
+export type ShellVariant = 'public' | 'parent' | 'tutor' | 'admin';
+
+interface EditorialShellProps {
+  shell?: ShellVariant;
+  pageTitle?: string;
+  breadcrumbs?: { label: string; to?: string }[];
+  isWorkspaceRoute?: boolean;
+  hideMobileBottomTabs?: boolean;
+  children: React.ReactNode;
+}
+
 /* ============================================================================
- * EDITORIAL SHELL (Pure 3-Zone Header + Minimalist 4-Col Footer per DESIGN.md)
+ * EDITORIAL SHELL (Unified 3-Zone Header + Role Workspaces + 4-Col Footer)
  * ========================================================================== */
-export const EditorialShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+export const EditorialShell: React.FC<EditorialShellProps> = ({
+  shell = 'public',
+  pageTitle = '',
+  breadcrumbs,
+  isWorkspaceRoute = false,
+  hideMobileBottomTabs = false,
+  children,
+}) => {
   const {
     state,
+    currentAccount,
+    peerCustomerRole,
+    hasPeerCustomerAccount,
     currentPath,
     navigate,
     shortlistedClassIds,
     setShortlistOpen,
     switchRole,
-    setWebEdition,
+    switchCustomerRole,
+    activatePeerRole,
     liveMessage,
   } = useTikTeach();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -264,29 +301,109 @@ export const EditorialShell: React.FC<{ children: React.ReactNode }> = ({ childr
               <span>Tìm nhanh lớp học và gia sư...</span>
             </button>
 
-            <div className="mb-3 rounded-lg border border-[#D8DFDC] bg-[#F6F8F7] p-3">
-              <p className="text-[12px] font-semibold text-[#51605A]">Vai trò trải nghiệm</p>
-              <div className="mt-2 grid grid-cols-4 gap-1.5">
-                {([
-                  { id: 'guest', label: 'Khách' },
-                  { id: 'parent', label: 'Phụ huynh' },
-                  { id: 'tutor', label: 'Gia sư' },
-                  { id: 'admin', label: 'Quản trị' },
-                ] as { id: UserRole; label: string }[]).map((r) => (
+            <div className="mb-3 space-y-2.5 rounded-lg border border-[#D8DFDC] bg-[#F6F8F7] p-3">
+              {state.currentRole === 'admin' ? (
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[12px] font-bold text-[#C84B28]">Cổng Nhân viên hệ thống</p>
+                    <p className="text-[13px] font-semibold text-[#0F241D]">
+                      {currentAccount?.email || 'quantri@tikteach.vn'}
+                    </p>
+                  </div>
                   <button
-                    key={r.id}
                     type="button"
-                    onClick={() => switchRole(r.id)}
-                    className={`min-h-[34px] rounded-md border text-[12px] font-semibold ${
-                      state.currentRole === r.id
-                        ? 'border-[#0F241D] bg-[#0F241D] text-white'
-                        : 'border-[#D8DFDC] bg-white text-[#0F241D]'
-                    }`}
+                    onClick={() => {
+                      navigate('/quan-tri');
+                      setMobileMenuOpen(false);
+                    }}
+                    className="min-h-[36px] rounded-md bg-[#0F241D] px-3 text-[12px] font-semibold text-white"
                   >
-                    {r.label}
+                    Bảng quản trị
                   </button>
-                ))}
-              </div>
+                </div>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[12px] font-bold text-[#1B5E4A]">
+                      Cổng Khách · Phụ huynh &amp; Gia sư
+                    </p>
+                    {currentAccount && (
+                      <span className="text-[11px] font-medium text-[#51605A]">
+                        {currentAccount.email}
+                      </span>
+                    )}
+                  </div>
+
+                  {currentAccount && (currentAccount.role === 'parent' || currentAccount.role === 'tutor') && peerCustomerRole ? (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = hasPeerCustomerAccount
+                          ? await switchCustomerRole(peerCustomerRole)
+                          : await activatePeerRole(peerCustomerRole);
+                        if (res.ok) {
+                          navigate(
+                            peerCustomerRole === 'parent'
+                              ? '/phu-huynh/bai-dang'
+                              : '/gia-su/lop-cua-toi'
+                          );
+                          setMobileMenuOpen(false);
+                        }
+                      }}
+                      className="min-h-[38px] w-full rounded-md border border-[#1B5E4A]/40 bg-white px-3 text-[13px] font-semibold text-[#1B5E4A]"
+                    >
+                      {hasPeerCustomerAccount
+                        ? `Chuyển sang ${peerCustomerRole === 'tutor' ? 'Gia sư' : 'Phụ huynh'} (cùng email)`
+                        : `Dùng email này đăng ký thêm ${peerCustomerRole === 'tutor' ? 'Gia sư' : 'Phụ huynh'}`}
+                    </button>
+                  ) : (
+                    <>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {([
+                          { id: 'guest', label: 'Khách' },
+                          { id: 'parent', label: 'Phụ huynh' },
+                          { id: 'tutor', label: 'Gia sư' },
+                        ] as { id: UserRole; label: string }[]).map((r) => (
+                          <button
+                            key={r.id}
+                            type="button"
+                            onClick={() => switchRole(r.id)}
+                            className={`min-h-[34px] rounded-md border text-[12px] font-semibold ${
+                              state.currentRole === r.id
+                                ? 'border-[#0F241D] bg-[#0F241D] text-white'
+                                : 'border-[#D8DFDC] bg-white text-[#0F241D]'
+                            }`}
+                          >
+                            {r.label}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigate('/dang-nhap?vaiTro=parent');
+                            setMobileMenuOpen(false);
+                          }}
+                          className="min-h-[36px] rounded-md bg-[#C84B28] px-2 text-[12px] font-semibold text-white"
+                        >
+                          Đăng nhập PH
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigate('/dang-nhap?vaiTro=tutor');
+                            setMobileMenuOpen(false);
+                          }}
+                          className="min-h-[36px] rounded-md bg-[#0F241D] px-2 text-[12px] font-semibold text-white"
+                        >
+                          Đăng nhập Gia sư
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </>
+              )}
             </div>
 
             <nav aria-label="Menu di động" className="flex flex-col gap-1.5">
@@ -299,7 +416,10 @@ export const EditorialShell: React.FC<{ children: React.ReactNode }> = ({ childr
                 { to: '/van-phong', label: 'Hỗ trợ & Liên hệ' },
                 { to: '/phu-huynh/bai-dang', label: 'Cổng Phụ huynh' },
                 { to: '/gia-su/lop-cua-toi', label: 'Cổng Gia sư' },
-                { to: '/quan-tri', label: 'Quản trị hệ thống' },
+                {
+                  to: state.currentRole === 'admin' ? '/quan-tri' : '/nhan-vien/dang-nhap',
+                  label: 'Cổng Nhân viên hệ thống',
+                },
               ].map((item) => (
                 <a
                   key={item.to}
@@ -324,8 +444,250 @@ export const EditorialShell: React.FC<{ children: React.ReactNode }> = ({ childr
       {/* Smooth-Scrolling Viewport Wrapper (GSAP ScrollSmoother) */}
       <div id="smooth-wrapper" ref={smoothWrapperRef}>
         <div id="smooth-content" ref={smoothContentRef} className="flex min-h-screen flex-col">
-          {/* Main Content (GSAP Route Entry) */}
-          <main ref={mainRef} className="flex-1 pt-[70px]">{children}</main>
+          {/* Role Workspace Sub-Navigation Strip (Parent / Tutor workflows) */}
+          {(() => {
+            const isAdminShell = shell === 'admin';
+            const showRoleBar =
+              !isAdminShell &&
+              isWorkspaceRoute &&
+              (shell === 'parent' || shell === 'tutor');
+            const showMobileTabs =
+              !isAdminShell &&
+              !hideMobileBottomTabs &&
+              isWorkspaceRoute &&
+              (shell === 'parent' || shell === 'tutor');
+
+            const adminItems = [
+              { to: '/quan-tri', label: 'Tổng quan', icon: LayoutDashboard },
+              { to: '/quan-tri/bai-dang', label: 'Duyệt bài', icon: FileCheck2 },
+              { to: '/quan-tri/ho-so', label: 'Duyệt hồ sơ', icon: ClipboardCheck },
+              { to: '/quan-tri/sau-day-thu', label: 'Sau dạy thử', icon: Scale },
+              { to: '/quan-tri/giao-dich', label: 'Giao dịch', icon: CreditCard },
+              { to: '/quan-tri/khieu-nai', label: 'Khiếu nại', icon: MessageSquareWarning },
+              { to: '/quan-tri/tai-khoan', label: 'Tài khoản', icon: Users },
+              { to: '/quan-tri/bao-cao', label: 'Báo cáo', icon: FileText },
+              { to: '/quan-tri/nhat-ky', label: 'Nhật ký', icon: ScrollText },
+              { to: '/quan-tri/cau-hinh', label: 'Cấu hình', icon: Sliders },
+            ];
+
+            const roleNavLinks =
+              shell === 'parent'
+                ? [
+                    { to: '/phu-huynh/bai-dang', label: 'Bài đăng của tôi' },
+                    { to: '/phu-huynh/dang-bai', label: 'Đăng nhu cầu' },
+                    { to: '/doi-ngu-gia-su', label: 'Tìm gia sư' },
+                    { to: '/danh-gia', label: 'Đánh giá' },
+                    { to: '/khieu-nai', label: 'Khiếu nại' },
+                    { to: '/thong-bao', label: 'Thông báo' },
+                    { to: '/cai-dat', label: 'Cài đặt' },
+                  ]
+                : [
+                    { to: '/lop-hoc', label: 'Tìm lớp' },
+                    { to: '/gia-su/lop-cua-toi', label: 'Lớp của tôi' },
+                    { to: '/gia-su/giao-dich', label: 'Giao dịch' },
+                    { to: '/gia-su/ho-so', label: 'Hồ sơ' },
+                    { to: '/gia-su/xac-minh', label: 'Xác minh OCR' },
+                    { to: '/danh-gia', label: 'Uy tín' },
+                    { to: '/khieu-nai', label: 'Khiếu nại' },
+                  ];
+
+            const mobileTabs =
+              shell === 'parent'
+                ? [
+                    { to: '/phu-huynh/bai-dang', label: 'Bài đăng', icon: BookOpen },
+                    { to: '/phu-huynh/dang-bai', label: 'Đăng bài', icon: PlusCircle },
+                    { to: '/thong-bao', label: 'Thông báo', icon: Bell },
+                    { to: '/danh-gia', label: 'Đánh giá', icon: Star },
+                    { to: '/cai-dat', label: 'Tài khoản', icon: Settings },
+                  ]
+                : [
+                    { to: '/lop-hoc', label: 'Tìm lớp', icon: Search },
+                    { to: '/gia-su/lop-cua-toi', label: 'Lớp tôi', icon: BookOpen },
+                    { to: '/gia-su/giao-dich', label: 'Giao dịch', icon: CreditCard },
+                    { to: '/gia-su/ho-so', label: 'Hồ sơ', icon: User },
+                    { to: '/thong-bao', label: 'Thông báo', icon: Bell },
+                  ];
+
+            return (
+              <>
+                <main
+                  ref={mainRef}
+                  className={`flex-1 pt-[70px] ${showMobileTabs ? 'pb-16 md:pb-0' : ''}`}
+                >
+                  {isAdminShell ? (
+                    <div className="bg-[#F6F8F7]">
+                      <div className="mx-auto flex min-h-[calc(100vh-70px)] max-w-[1440px]">
+                        <aside className="hidden w-[250px] shrink-0 border-r border-[#D8DFDC] bg-white lg:block">
+                          <div className="border-b border-[#D8DFDC] px-4 py-3.5">
+                            <p className="text-[12px] font-bold uppercase tracking-wider text-[#C84B28]">
+                              Cổng Nhân viên hệ thống
+                            </p>
+                            <p className="mt-0.5 truncate text-[13px] font-semibold text-[#0F241D]">
+                              {currentAccount?.fullName || 'Quản trị viên TikTeach'}
+                            </p>
+                          </div>
+                          <nav aria-label="Điều hướng nhân viên hệ thống" className="flex flex-col gap-1 p-3">
+                            {adminItems.map((item) => {
+                              const Icon = item.icon;
+                              const active = currentPath === item.to;
+                              return (
+                                <a
+                                  key={item.to}
+                                  href={item.to}
+                                  aria-current={active ? 'page' : undefined}
+                                  onClick={(e) => {
+                                    e.preventDefault();
+                                    navigate(item.to);
+                                  }}
+                                  className={`flex min-h-[42px] items-center gap-3 rounded-lg px-3.5 text-[14px] font-semibold transition-colors ${
+                                    active
+                                      ? 'bg-[#0F241D] text-white shadow-xs'
+                                      : 'text-[#0F241D] hover:bg-[#ECEFED]'
+                                  }`}
+                                >
+                                  <Icon
+                                    className={`h-4 w-4 shrink-0 ${
+                                      active ? 'text-[#E0633C]' : 'text-[#1B5E4A]'
+                                    }`}
+                                    aria-hidden="true"
+                                  />
+                                  <span className="truncate">{item.label}</span>
+                                </a>
+                              );
+                            })}
+                          </nav>
+                        </aside>
+
+                        <div className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
+                          {/* Mobile / Tablet Staff Nav Strip */}
+                          <nav
+                            aria-label="Điều hướng nhanh nhân viên"
+                            className="mb-4 flex gap-2 overflow-x-auto border-b border-[#D8DFDC] pb-3 lg:hidden"
+                          >
+                            {adminItems.map((item) => {
+                              const active = currentPath === item.to;
+                              return (
+                                <a
+                                  key={item.to}
+                                  href={item.to}
+                                  onClick={(e) => {
+                                    e.preventDefault();
+                                    navigate(item.to);
+                                  }}
+                                  className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-2 text-[13px] font-semibold ${
+                                    active
+                                      ? 'bg-[#0F241D] text-white'
+                                      : 'border border-[#D8DFDC] bg-white text-[#0F241D]'
+                                  }`}
+                                >
+                                  {item.label}
+                                </a>
+                              );
+                            })}
+                          </nav>
+
+                          <Breadcrumbs
+                            items={
+                              breadcrumbs || [
+                                { label: 'Quản trị', to: '/quan-tri' },
+                                { label: pageTitle || 'Bảng điều khiển' },
+                              ]
+                            }
+                          />
+                          {children}
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      {showRoleBar && (
+                        <div className="border-b border-[#D8DFDC] bg-[#F6F8F7]">
+                          <div className="mx-auto flex max-w-[1280px] items-center justify-between gap-4 px-4 py-2 sm:px-6">
+                            <span className="hidden shrink-0 text-[12px] font-bold uppercase tracking-wider text-[#C84B28] sm:inline">
+                              {shell === 'parent' ? 'Không gian Phụ huynh' : 'Không gian Gia sư'}
+                            </span>
+                            <nav
+                              aria-label={
+                                shell === 'parent' ? 'Điều hướng phụ huynh' : 'Điều hướng gia sư'
+                              }
+                              className="flex flex-1 items-center gap-2 overflow-x-auto"
+                            >
+                              {roleNavLinks.map((item) => {
+                                const active =
+                                  currentPath === item.to ||
+                                  (item.to !== '/' && currentPath.startsWith(`${item.to}/`));
+                                return (
+                                  <a
+                                    key={item.to}
+                                    href={item.to}
+                                    aria-current={active ? 'page' : undefined}
+                                    onClick={(e) => {
+                                      e.preventDefault();
+                                      navigate(item.to);
+                                    }}
+                                    className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-[13px] font-semibold transition-colors ${
+                                      active
+                                        ? 'bg-[#0F241D] text-white'
+                                        : 'text-[#51605A] hover:bg-white hover:text-[#0F241D]'
+                                    }`}
+                                  >
+                                    {item.label}
+                                  </a>
+                                );
+                              })}
+                            </nav>
+                          </div>
+                        </div>
+                      )}
+
+                      {breadcrumbs && breadcrumbs.length >= 3 && (
+                        <div className="mx-auto max-w-[1280px] px-4 pt-6 sm:px-6">
+                          <Breadcrumbs items={breadcrumbs} />
+                        </div>
+                      )}
+
+                      {children}
+                    </>
+                  )}
+                </main>
+
+                {showMobileTabs &&
+                  typeof document !== 'undefined' &&
+                  createPortal(
+                    <nav
+                      aria-label="Thanh điều hướng nhanh di động"
+                      className="fixed bottom-0 left-0 right-0 z-20 flex border-t border-[#D8DFDC] bg-white shadow-[0_-6px_18px_rgba(15,36,29,0.06)] md:hidden"
+                    >
+                      {mobileTabs.map((tab) => {
+                        const Icon = tab.icon;
+                        const active = currentPath === tab.to;
+                        return (
+                          <a
+                            key={tab.to}
+                            href={tab.to}
+                            aria-current={active ? 'page' : undefined}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              navigate(tab.to);
+                            }}
+                            className={`flex min-h-[54px] flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-semibold ${
+                              active ? 'bg-[#FDF0EA]/75 text-[#0F241D]' : 'text-[#51605A]'
+                            }`}
+                          >
+                            <Icon
+                              className={`h-4 w-4 shrink-0 ${active ? 'text-[#C84B28]' : ''}`}
+                              aria-hidden="true"
+                            />
+                            <span className="truncate">{tab.label}</span>
+                          </a>
+                        );
+                      })}
+                    </nav>,
+                    document.body
+                  )}
+              </>
+            );
+          })()}
 
       {/* Minimalist 4-Column Footer (Section 3.6 DESIGN.md) */}
       <footer className="border-t-2 border-[#E0633C] bg-[#0F241D] text-white">
@@ -486,27 +848,39 @@ export const EditorialShell: React.FC<{ children: React.ReactNode }> = ({ childr
               <h2 className="font-sans text-[14px] font-bold text-white">Hệ thống</h2>
               <ul className="mt-4 space-y-2.5 text-[14px] text-[#BAC4C0]">
                 <li>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setWebEdition('standard');
-                      navigate('/');
-                    }}
-                    className="text-left font-semibold text-[#E0633C] underline underline-offset-4 hover:text-white"
-                  >
-                    Chuyển giao diện quản lý
-                  </button>
-                </li>
-                <li>
                   <a
-                    href="/quan-tri"
+                    href="/lop-hoc"
                     onClick={(e) => {
                       e.preventDefault();
-                      navigate('/quan-tri');
+                      navigate('/lop-hoc');
                     }}
                     className="hover:text-white"
                   >
-                    Quản trị hệ thống
+                    Tìm lớp đang tuyển
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href="/thong-bao"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigate('/thong-bao');
+                    }}
+                    className="hover:text-white"
+                  >
+                    Trung tâm thông báo
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href={state.currentRole === 'admin' ? '/quan-tri' : '/nhan-vien/dang-nhap'}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigate(state.currentRole === 'admin' ? '/quan-tri' : '/nhan-vien/dang-nhap');
+                    }}
+                    className="hover:text-white"
+                  >
+                    Cổng Nhân viên hệ thống
                   </a>
                 </li>
                 <li>
@@ -649,7 +1023,35 @@ export const EditorialHomePage: React.FC = () => {
                 </span>
               </h1>
 
-              <div data-gsap="hero-cta" className="mt-8 flex flex-wrap items-center gap-5">
+              <div data-gsap="hero-cta" className="mt-8 flex flex-wrap items-center gap-4">
+                {state.currentRole !== 'guest' && (
+                  <a
+                    href={
+                      state.currentRole === 'parent'
+                        ? '/phu-huynh/bai-dang'
+                        : state.currentRole === 'tutor'
+                        ? '/gia-su/lop-cua-toi'
+                        : '/quan-tri'
+                    }
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigate(
+                        state.currentRole === 'parent'
+                          ? '/phu-huynh/bai-dang'
+                          : state.currentRole === 'tutor'
+                          ? '/gia-su/lop-cua-toi'
+                          : '/quan-tri'
+                      );
+                    }}
+                    className="group tt-press inline-flex min-h-[48px] items-center gap-2 rounded-lg bg-[#C84B28] px-6 text-[15px] font-semibold text-white shadow-sm hover:bg-[#A33A1C]"
+                  >
+                    <span>Vào bảng điều khiển</span>
+                    <ArrowRight
+                      className="h-4 w-4 transition-transform group-hover:translate-x-0.5"
+                      aria-hidden="true"
+                    />
+                  </a>
+                )}
                 <a
                   href="/lop-hoc"
                   data-gsap="magnetic"
@@ -675,6 +1077,18 @@ export const EditorialHomePage: React.FC = () => {
                 >
                   Đăng nhu cầu tìm gia sư
                 </a>
+                {state.currentRole === 'guest' && (
+                  <a
+                    href="/dang-ky"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigate('/dang-ky');
+                    }}
+                    className="inline-flex min-h-[44px] items-center border-b-2 border-[#1B5E4A] pb-0.5 text-[15px] font-semibold text-[#1B5E4A] hover:text-[#0F241D]"
+                  >
+                    Tạo tài khoản ngay
+                  </a>
+                )}
               </div>
 
               {/* 3-Column Editorial Metrics Index Strip with GSAP Count-Up */}
@@ -969,6 +1383,109 @@ export const EditorialHomePage: React.FC = () => {
             })}
           </div>
         )}
+      </section>
+
+      {/* Section 2.2: 3-Block Role Band (Phụ huynh | Học tại nhà | Gia sư) */}
+      <section className="border-t border-[#D8DFDC] bg-white py-12">
+        <div className="mx-auto max-w-[1280px] px-4 sm:px-6">
+          <div data-gsap="reveal-up" className="grid gap-0 overflow-hidden rounded-xl border border-[#D8DFDC] shadow-[var(--shadow-surface)] lg:grid-cols-3">
+            {/* Block 1: Phụ huynh */}
+            <div className="flex flex-col justify-between border-b border-[#D8DFDC] bg-white p-8 lg:border-b-0 lg:border-r">
+              <div>
+                <p className="tt-kicker text-[#C84B28]">Dành cho phụ huynh</p>
+                <h3 className="font-display mt-3 text-[25px] font-bold leading-tight text-[#0F241D]">
+                  Đăng nhu cầu trong 3 bước, chọn gia sư có lý do rõ ràng
+                </h3>
+                <p className="mt-4 text-[15px] text-[#51605A]">
+                  Bài đăng được duyệt trong 24 giờ. Khi có ứng viên, hệ thống hiển thị điểm phù hợp kèm các tiêu chí cụ thể để gia đình yên tâm lựa chọn.
+                </p>
+              </div>
+              <div className="mt-7 flex flex-wrap gap-3">
+                <a
+                  href="/phu-huynh/dang-bai"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate('/phu-huynh/dang-bai');
+                  }}
+                  className="tt-press inline-flex min-h-[44px] items-center rounded-lg bg-[#0F241D] px-5 text-[14px] font-semibold text-white hover:bg-[#1B5E4A]"
+                >
+                  Đăng nhu cầu tìm gia sư
+                </a>
+                <a
+                  href="/dang-ky?vaiTro=parent"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate('/dang-ky?vaiTro=parent');
+                  }}
+                  className="inline-flex min-h-[44px] items-center rounded-lg border border-[#D8DFDC] px-4 text-[14px] font-semibold text-[#0F241D] hover:bg-[#F6F8F7]"
+                >
+                  Tài khoản Phụ huynh
+                </a>
+              </div>
+            </div>
+
+            {/* Block 2: Editorial Home Learning Photo */}
+            <div className="border-b border-[#D8DFDC] bg-[#FDF0EA] lg:border-b-0 lg:border-r">
+              <ResilientImage
+                src={IMAGE_ASSETS.parentStudent}
+                alt="Phụ huynh và học sinh cùng học bài tại nhà ở Hà Nội"
+                width={640}
+                height={800}
+                lazy
+                className="h-full max-h-[420px] w-full rounded-none object-cover"
+              />
+            </div>
+
+            {/* Block 3: Gia sư & Bìa giáo trình */}
+            <div className="flex flex-col justify-between bg-[#0F241D] p-8 text-white">
+              <div>
+                <p className="tt-kicker text-[#E0633C]">Dành cho gia sư</p>
+                <h3 className="font-display mt-3 text-[25px] font-bold leading-tight">
+                  Tìm lớp phù hợp, rõ mức phí và quyền lợi hoàn phí
+                </h3>
+                <div className="mt-5 grid grid-cols-3 gap-2.5 overflow-hidden rounded-lg border border-white/15 bg-[#0E1F19] p-3">
+                  {[
+                    getClassCoverImage('Toán', 'Lớp 12'),
+                    getClassCoverImage('Tiếng Anh', 'Lớp 12'),
+                    getClassCoverImage('Ngữ văn', 'Lớp 12'),
+                  ].map((item) => (
+                    <ResilientImage
+                      key={item.src}
+                      src={item.src}
+                      alt={item.alt}
+                      width={180}
+                      height={240}
+                      lazy
+                      className="h-28 w-full rounded bg-white/5 object-contain p-0.5"
+                    />
+                  ))}
+                </div>
+              </div>
+              <div className="mt-6 flex flex-wrap gap-3">
+                <a
+                  href="/lop-hoc"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate('/lop-hoc');
+                  }}
+                  className="tt-press inline-flex min-h-[44px] items-center rounded-lg bg-[#E0633C] px-5 text-[14px] font-bold text-[#0F241D] hover:bg-[#f0764f]"
+                >
+                  Xem lớp đang tuyển
+                </a>
+                <a
+                  href="/dang-ky?vaiTro=tutor"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate('/dang-ky?vaiTro=tutor');
+                  }}
+                  className="inline-flex min-h-[44px] items-center rounded-lg border border-white/25 px-4 text-[14px] font-semibold text-white hover:bg-white/10"
+                >
+                  Đăng ký Gia sư
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
       </section>
 
       {/* Section 2.5: Interactive 4-Stage Transparent Lifecycle (GSAP Panel Swap + Stagger) */}
@@ -1422,14 +1939,24 @@ export const EditorialHomePage: React.FC = () => {
  * ED-02 · BỘ SƯU TẬP LỚP HỌC (DESIGN.md Section 3.2 Collection Grid)
  * ========================================================================== */
 export const EditorialClassCatalogPage: React.FC = () => {
-  const { state, queryParams, navigate, shortlistedClassIds, toggleShortlistClass } = useTikTeach();
+  const { state, queryParams, navigate, switchRole, shortlistedClassIds, toggleShortlistClass } = useTikTeach();
   const [activeCategory, setActiveCategory] = useState<string>(queryParams.get('mon') || 'Tất cả');
+  const [gradeFilter, setGradeFilter] = useState<string>(queryParams.get('cap') || 'Tất cả');
   const [districtFilter, setDistrictFilter] = useState<string>(queryParams.get('khuvuc') || 'Tất cả');
   const [modeFilter, setModeFilter] = useState<'Tất cả' | 'Trực tiếp' | 'Trực tuyến'>(
     (queryParams.get('hinhthuc') as 'Tất cả' | 'Trực tiếp' | 'Trực tuyến') || 'Tất cả'
   );
-  const [feeRangeFilter, setFeeRangeFilter] = useState<'Tất cả' | 'duoi250' | '250den300' | 'tren300'>(
-    (queryParams.get('hocphi') as 'Tất cả' | 'duoi250' | '250den300' | 'tren300') || 'Tất cả'
+  const [feeRangeFilter, setFeeRangeFilter] = useState<
+    'Tất cả' | 'duoi200' | '200den250' | 'duoi250' | '250den300' | 'tren250' | 'tren300'
+  >(
+    (queryParams.get('hocphi') as
+      | 'Tất cả'
+      | 'duoi200'
+      | '200den250'
+      | 'duoi250'
+      | '250den300'
+      | 'tren250'
+      | 'tren300') || 'Tất cả'
   );
   const [sortBy, setSortBy] = useState<'newest' | 'fee-desc' | 'fee-asc' | 'apps' | 'distance'>(
     (queryParams.get('sapXep') as 'newest' | 'fee-desc' | 'fee-asc' | 'apps' | 'distance') || 'newest'
@@ -1450,7 +1977,17 @@ export const EditorialClassCatalogPage: React.FC = () => {
   const estimatorRef = useRef<HTMLDivElement>(null);
   const mapPanelRef = useRef<HTMLDivElement>(null);
   const isCatalogLoading = usePerceivedLoading(
-    [activeCategory, districtFilter, modeFilter, feeRangeFilter, sortBy, keyword, originDistrict, maxDistanceKm],
+    [
+      activeCategory,
+      gradeFilter,
+      districtFilter,
+      modeFilter,
+      feeRangeFilter,
+      sortBy,
+      keyword,
+      originDistrict,
+      maxDistanceKm,
+    ],
     180
   );
 
@@ -1459,6 +1996,7 @@ export const EditorialClassCatalogPage: React.FC = () => {
   useFilterStagger(gridRef, '[data-gsap="catalog-card"]', [isCatalogLoading, visibleCount]);
   const captureFlip = useFlipLayout(gridRef, '[data-gsap="catalog-card"]', [
     activeCategory,
+    gradeFilter,
     districtFilter,
     modeFilter,
     feeRangeFilter,
@@ -1473,6 +2011,7 @@ export const EditorialClassCatalogPage: React.FC = () => {
     const next = new URLSearchParams();
     if (keyword.trim()) next.set('tuKhoa', keyword.trim());
     if (activeCategory !== 'Tất cả') next.set('mon', activeCategory);
+    if (gradeFilter !== 'Tất cả') next.set('cap', gradeFilter);
     if (districtFilter !== 'Tất cả') next.set('khuvuc', districtFilter);
     if (modeFilter !== 'Tất cả') next.set('hinhthuc', modeFilter);
     if (feeRangeFilter !== 'Tất cả') next.set('hocphi', feeRangeFilter);
@@ -1487,6 +2026,7 @@ export const EditorialClassCatalogPage: React.FC = () => {
   }, [
     keyword,
     activeCategory,
+    gradeFilter,
     districtFilter,
     modeFilter,
     feeRangeFilter,
@@ -1499,11 +2039,40 @@ export const EditorialClassCatalogPage: React.FC = () => {
   // Reset pagination when filter criteria change
   useEffect(() => {
     setVisibleCount(6);
-  }, [activeCategory, districtFilter, modeFilter, feeRangeFilter, keyword, originDistrict, maxDistanceKm, sortBy]);
+  }, [
+    activeCategory,
+    gradeFilter,
+    districtFilter,
+    modeFilter,
+    feeRangeFilter,
+    keyword,
+    originDistrict,
+    maxDistanceKm,
+    sortBy,
+  ]);
 
-  const categories = ['Tất cả', 'Toán', 'Tiếng Anh', 'Vật lý', 'Hóa học', 'Ngữ văn', 'Trực tuyến'];
+  const categories = ['Tất cả', 'Toán', 'Tiếng Anh', 'Vật lý', 'Hóa học', 'Ngữ văn', 'Tin học', 'Trực tuyến'];
+  const grades = ['Tất cả', 'Tiểu học', 'THCS', 'THPT', 'Lớp 6', 'Lớp 7', 'Lớp 8', 'Lớp 9', 'Lớp 10', 'Lớp 11', 'Lớp 12'];
   const districts = ['Tất cả', ...HANOI_GEO_POINTS.map((p) => p.id)];
   const originGeo = useMemo(() => findHanoiPoint(originDistrict), [originDistrict]);
+
+  const matchesClassGrade = (clsGrade: string, filter: string) => {
+    if (filter === 'Tất cả') return true;
+    if (filter === 'Tiểu học') return /Lớp [1-5]\b|Tiểu học/i.test(clsGrade);
+    if (filter === 'THCS') return /Lớp [6-9]\b|THCS/i.test(clsGrade);
+    if (filter === 'THPT') return /Lớp 1[0-2]\b|THPT/i.test(clsGrade);
+    return clsGrade === filter;
+  };
+
+  const matchesClassFee = (fee: number, tier: typeof feeRangeFilter) => {
+    if (tier === 'duoi200') return fee < 200000;
+    if (tier === '200den250') return fee >= 200000 && fee <= 250000;
+    if (tier === 'duoi250') return fee < 250000;
+    if (tier === '250den300') return fee >= 250000 && fee <= 300000;
+    if (tier === 'tren250') return fee > 250000;
+    if (tier === 'tren300') return fee > 300000;
+    return true;
+  };
 
   const filteredClasses = useMemo(() => {
     const enriched = state.classes
@@ -1524,13 +2093,10 @@ export const EditorialClassCatalogPage: React.FC = () => {
         ) {
           return false;
         }
+        if (!matchesClassGrade(c.grade, gradeFilter)) return false;
         if (districtFilter !== 'Tất cả' && c.district !== districtFilter) return false;
         if (modeFilter !== 'Tất cả' && c.mode !== modeFilter) return false;
-        if (feeRangeFilter === 'duoi250' && c.feePerSession >= 250000) return false;
-        if (feeRangeFilter === '250den300' && (c.feePerSession < 250000 || c.feePerSession > 300000)) {
-          return false;
-        }
-        if (feeRangeFilter === 'tren300' && c.feePerSession <= 300000) return false;
+        if (!matchesClassFee(c.feePerSession, feeRangeFilter)) return false;
         if (maxDistanceKm !== null && c.mode !== 'Trực tuyến' && commute.km > maxDistanceKm) {
           return false;
         }
@@ -1562,6 +2128,7 @@ export const EditorialClassCatalogPage: React.FC = () => {
     state.classes,
     state.applications,
     activeCategory,
+    gradeFilter,
     districtFilter,
     modeFilter,
     feeRangeFilter,
@@ -1571,9 +2138,21 @@ export const EditorialClassCatalogPage: React.FC = () => {
     maxDistanceKm,
   ]);
 
+  const feeChipLabelMap: Record<string, string> = {
+    duoi200: 'Dưới 200.000 đ',
+    '200den250': '200.000 – 250.000 đ',
+    duoi250: 'Dưới 250.000 đ',
+    '250den300': '250.000 – 300.000 đ',
+    tren250: 'Trên 250.000 đ',
+    tren300: 'Trên 300.000 đ',
+  };
+
   const activeChips: { key: string; label: string; onRemove: () => void }[] = [
     ...(activeCategory !== 'Tất cả'
       ? [{ key: 'cat', label: `Môn: ${activeCategory}`, onRemove: () => { captureFlip(); setActiveCategory('Tất cả'); } }]
+      : []),
+    ...(gradeFilter !== 'Tất cả'
+      ? [{ key: 'cap', label: `Cấp: ${gradeFilter}`, onRemove: () => { captureFlip(); setGradeFilter('Tất cả'); } }]
       : []),
     ...(districtFilter !== 'Tất cả'
       ? [{ key: 'dist', label: `Quận: ${districtFilter}`, onRemove: () => { captureFlip(); setDistrictFilter('Tất cả'); } }]
@@ -1588,12 +2167,7 @@ export const EditorialClassCatalogPage: React.FC = () => {
       ? [
           {
             key: 'fee',
-            label:
-              feeRangeFilter === 'duoi250'
-                ? 'Dưới 250.000 đ'
-                : feeRangeFilter === '250den300'
-                ? '250.000 đến 300.000 đ'
-                : 'Trên 300.000 đ',
+            label: feeChipLabelMap[feeRangeFilter] || feeRangeFilter,
             onRemove: () => {
               captureFlip();
               setFeeRangeFilter('Tất cả');
@@ -1609,6 +2183,7 @@ export const EditorialClassCatalogPage: React.FC = () => {
   const resetAllFilters = () => {
     captureFlip();
     setActiveCategory('Tất cả');
+    setGradeFilter('Tất cả');
     setDistrictFilter('Tất cả');
     setModeFilter('Tất cả');
     setFeeRangeFilter('Tất cả');
@@ -1723,8 +2298,8 @@ export const EditorialClassCatalogPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Secondary Precision Filters (Origin, District, Mode, Fee Tier, Sort) */}
-        <div className="grid gap-3 border-t border-[#D8DFDC] pt-3 sm:grid-cols-2 lg:grid-cols-5">
+        {/* Secondary Precision Filters (Origin, Grade, District, Mode, Fee Tier, Sort) */}
+        <div className="grid gap-3 border-t border-[#D8DFDC] pt-3 sm:grid-cols-2 lg:grid-cols-6">
           <select
             value={originDistrict}
             onChange={(e) => {
@@ -1732,11 +2307,27 @@ export const EditorialClassCatalogPage: React.FC = () => {
               setOriginDistrict(e.target.value);
             }}
             aria-label="Điểm xuất phát tính khoảng cách"
-            className="min-h-[44px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[15px] font-semibold text-[#0F241D]"
+            className="min-h-[44px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[14px] font-semibold text-[#0F241D]"
           >
             {HANOI_GEO_POINTS.map((p) => (
               <option key={p.id} value={p.id}>
                 Xuất phát: {p.id}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={gradeFilter}
+            onChange={(e) => {
+              captureFlip();
+              setGradeFilter(e.target.value);
+            }}
+            aria-label="Lọc theo cấp lớp"
+            className="min-h-[44px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[14px] font-semibold text-[#0F241D]"
+          >
+            {grades.map((g) => (
+              <option key={g} value={g}>
+                {g === 'Tất cả' ? 'Tất cả cấp lớp' : g}
               </option>
             ))}
           </select>
@@ -1748,7 +2339,7 @@ export const EditorialClassCatalogPage: React.FC = () => {
               setDistrictFilter(e.target.value);
             }}
             aria-label="Lọc theo quận Hà Nội"
-            className="min-h-[44px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[15px] font-semibold text-[#0F241D]"
+            className="min-h-[44px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[14px] font-semibold text-[#0F241D]"
           >
             {districts.map((d) => (
               <option key={d} value={d}>
@@ -1764,7 +2355,7 @@ export const EditorialClassCatalogPage: React.FC = () => {
               setModeFilter(e.target.value as typeof modeFilter);
             }}
             aria-label="Lọc theo hình thức dạy"
-            className="min-h-[44px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[15px] font-semibold text-[#0F241D]"
+            className="min-h-[44px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[14px] font-semibold text-[#0F241D]"
           >
             <option value="Tất cả">Mọi hình thức dạy</option>
             <option value="Trực tiếp">Dạy trực tiếp tại nhà</option>
@@ -1778,11 +2369,12 @@ export const EditorialClassCatalogPage: React.FC = () => {
               setFeeRangeFilter(e.target.value as typeof feeRangeFilter);
             }}
             aria-label="Lọc theo mức học phí"
-            className="min-h-[44px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[15px] font-semibold text-[#0F241D]"
+            className="min-h-[44px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[14px] font-semibold text-[#0F241D]"
           >
             <option value="Tất cả">Mọi mức học phí</option>
-            <option value="duoi250">Dưới 250.000 đ / buổi</option>
-            <option value="250den300">250.000 đến 300.000 đ / buổi</option>
+            <option value="duoi200">Dưới 200.000 đ / buổi</option>
+            <option value="200den250">200.000 – 250.000 đ / buổi</option>
+            <option value="250den300">250.000 – 300.000 đ / buổi</option>
             <option value="tren300">Trên 300.000 đ / buổi</option>
           </select>
 
@@ -1793,7 +2385,7 @@ export const EditorialClassCatalogPage: React.FC = () => {
               setSortBy(e.target.value as typeof sortBy);
             }}
             aria-label="Sắp xếp danh sách lớp"
-            className="min-h-[44px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[15px] font-semibold text-[#0F241D]"
+            className="min-h-[44px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[14px] font-semibold text-[#0F241D]"
           >
             <option value="newest">Sắp xếp: Mới nhất</option>
             <option value="distance">Gần vị trí nhất</option>
@@ -1876,11 +2468,10 @@ export const EditorialClassCatalogPage: React.FC = () => {
             }}
             classes={state.classes.filter((c) => {
               if (c.moderationStatus !== 'Đã duyệt' || c.status === 'Đã hủy') return false;
+              if (!matchesClassGrade(c.grade, gradeFilter)) return false;
               if (districtFilter !== 'Tất cả' && c.district !== districtFilter) return false;
               if (modeFilter !== 'Tất cả' && c.mode !== modeFilter) return false;
-              if (feeRangeFilter === 'duoi250' && c.feePerSession >= 250000) return false;
-              if (feeRangeFilter === '250den300' && (c.feePerSession < 250000 || c.feePerSession > 300000)) return false;
-              if (feeRangeFilter === 'tren300' && c.feePerSession <= 300000) return false;
+              if (!matchesClassFee(c.feePerSession, feeRangeFilter)) return false;
               return true;
             })}
           />
@@ -1987,7 +2578,8 @@ export const EditorialClassCatalogPage: React.FC = () => {
                         </span>
                       </div>
 
-                      <p className="mt-1.5 text-[15px] text-[#51605A]">
+                      <p className="mt-1 text-[12px] font-medium text-[#1B5E4A]">{cover.bookTitle}</p>
+                      <p className="mt-1 text-[14px] text-[#51605A]">
                         {cls.district}, {cls.scheduleText}
                       </p>
 
@@ -2012,7 +2604,7 @@ export const EditorialClassCatalogPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => toggleShortlistClass(cls.id, !saved)}
-                        className={`tt-press inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border px-3.5 text-[14px] font-semibold ${
+                        className={`tt-press inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border px-3 text-[13px] font-semibold ${
                           saved
                             ? 'border-[#235699] bg-[#EBF2FB] text-[#235699]'
                             : 'border-[#D8DFDC] bg-white text-[#0F241D] hover:border-[#0F241D] hover:bg-[#ECEFED]'
@@ -2021,16 +2613,38 @@ export const EditorialClassCatalogPage: React.FC = () => {
                         {saved ? <Check className="h-4 w-4" aria-hidden="true" /> : <Bookmark className="h-4 w-4" aria-hidden="true" />}
                         <span>{saved ? 'Đã lưu' : 'Lưu chọn'}</span>
                       </button>
-                      <a
-                        href={`/lop-hoc/${cls.id}`}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          navigate(`/lop-hoc/${cls.id}`);
-                        }}
-                        className="tt-press inline-flex min-h-[44px] items-center rounded-lg bg-[#0F241D] px-4 text-[14px] font-semibold text-white hover:bg-[#1B5E4A]"
-                      >
-                        Chi tiết lớp
-                      </a>
+                      <div className="flex items-center gap-2">
+                        {(cls.status === 'Đang tuyển' || cls.status === 'Đã ứng tuyển') &&
+                        state.currentRole !== 'parent' ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (state.currentRole === 'guest') {
+                                navigate(`/dang-nhap?tiepTuc=${encodeURIComponent(`/lop-hoc/${cls.id}`)}`);
+                                return;
+                              }
+                              if (state.currentRole !== 'tutor') {
+                                switchRole('tutor');
+                              }
+                              navigate(`/lop-hoc/${cls.id}`);
+                            }}
+                            className="tt-press inline-flex min-h-[44px] items-center rounded-lg bg-[#0F241D] px-4 text-[13px] font-semibold text-white hover:bg-[#1B5E4A]"
+                          >
+                            Ứng tuyển
+                          </button>
+                        ) : (
+                          <a
+                            href={`/lop-hoc/${cls.id}`}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              navigate(`/lop-hoc/${cls.id}`);
+                            }}
+                            className="tt-press inline-flex min-h-[44px] items-center rounded-lg bg-[#0F241D] px-4 text-[13px] font-semibold text-white hover:bg-[#1B5E4A]"
+                          >
+                            Chi tiết lớp
+                          </a>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </article>
@@ -2079,8 +2693,22 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
   useScrollChoreography(detailRef, [classId, isDetailLoading]);
 
   const cls = state.classes.find((c) => c.id === classId) || state.classes[0];
+  const currentTutor = state.tutors.find((t) => t.id === state.currentTutorId) || state.tutors[0];
   const saved = shortlistedClassIds.includes(cls.id);
   const apps = state.applications.filter((a) => a.classId === cls.id);
+  const alreadyApplied =
+    Boolean(currentTutor) &&
+    state.currentRole === 'tutor' &&
+    apps.some((a) => a.tutorId === currentTutor.id);
+  const isClosed = !['Đang tuyển', 'Đã ứng tuyển'].includes(cls.status);
+  const profileComplete = Boolean(
+    currentTutor?.university && currentTutor?.subjects.length && currentTutor?.bio
+  );
+  const ocrOk = currentTutor?.ocrStatus === 'Đã xác minh';
+  const accountOk =
+    currentTutor?.restriction !== 'Tạm hạn chế' && currentTutor?.restriction !== 'Chặn';
+  const eligible = profileComplete && ocrOk && accountOk;
+
   const candidateTutors = useMemo(() => {
     const appliedTutors = apps
       .map((a) => ({
@@ -2112,6 +2740,7 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
   const [introText, setIntroText] = useState(
     'Tôi có kinh nghiệm kèm sát lộ trình và hệ thống bài tập phù hợp mục tiêu học tập của học sinh.'
   );
+  const [slots, setSlots] = useState<string[]>(['Tối T2', 'Tối T5']);
   const [applyNotice, setApplyNotice] = useState('');
 
   useEffect(() => {
@@ -2129,10 +2758,15 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
       navigate(`/dang-nhap?tiepTuc=${encodeURIComponent(`/lop-hoc/${cls.id}`)}`);
       return;
     }
+    if (!introText.trim()) {
+      setApplyNotice('Vui lòng viết lời giới thiệu ngắn gửi phụ huynh.');
+      return;
+    }
     if (state.currentRole !== 'tutor') {
       switchRole('tutor');
     }
-    const res = applyToClass(cls.id, introText, [cls.scheduleText]);
+    const chosenSlots = slots.length > 0 ? slots : [cls.scheduleText];
+    const res = applyToClass(cls.id, introText.trim(), chosenSlots);
     if (!res.ok) {
       setApplyNotice(res.error || 'Vui lòng hoàn thiện hồ sơ gia sư trước khi ứng tuyển.');
       return;
@@ -2159,9 +2793,13 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
         >
           <span>← Quay lại Danh sách lớp</span>
         </a>
-        <span className="font-mono-tabular text-[13px] font-medium text-[#51605A]">
-          Đăng ngày {formatDateVi(cls.createdAt)}
-        </span>
+        <div className="flex flex-wrap items-center gap-4 text-[13px] font-medium text-[#51605A]">
+          <span className="font-mono-tabular">Đăng ngày {formatDateVi(cls.createdAt)}</span>
+          <span aria-hidden="true">·</span>
+          <span>
+            Hạn ứng tuyển: <DeadlineText deadlineIso={cls.applicationDeadline} />
+          </span>
+        </div>
       </div>
 
       {/* 60 / 40 Asymmetric Split Layout (Section 3.3 DESIGN.md) */}
@@ -2331,6 +2969,16 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
                     {activeCandidate.tutor.university}, {activeCandidate.tutor.major}
                   </p>
                   <p className="mt-1 line-clamp-2 text-[#51605A]">{activeCandidate.app.intro}</p>
+                  {activeCandidate.app.matchCriteria.length > 0 && (
+                    <ul className="mt-2 space-y-1 border-t border-[#D8DFDC] pt-2 text-[12px] text-[#0F241D]">
+                      {activeCandidate.app.matchCriteria.map((item) => (
+                        <li key={item.label} className="flex items-center justify-between gap-2">
+                          <span className="text-[#51605A]">{item.label}</span>
+                          <span className="font-mono-tabular font-semibold text-[#1B5E4A]">+{item.points}đ</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                   {commute && (
                     <p className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-[#D8DFDC] bg-white px-2.5 py-1 text-[12px] font-semibold text-[#1B5E4A]">
                       <MapPin className="h-3.5 w-3.5 text-[#C84B28]" aria-hidden="true" />
@@ -2363,42 +3011,116 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
             </div>
           )}
 
-          {/* Primary CTA Row */}
-          <div className="mt-5 flex items-center gap-2.5">
-            {state.currentRole === 'parent' ? (
-              <button
-                type="button"
-                onClick={() => navigate(`/phu-huynh/bai-dang/${cls.id}`)}
-                className="tt-press min-h-[48px] flex-1 rounded-lg bg-[#0F241D] px-5 text-[15px] font-semibold text-white hover:bg-[#1B5E4A]"
-              >
-                Chọn tối đa 3 gia sư
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setApplyOpen((v) => !v)}
-                className="tt-press min-h-[48px] flex-1 rounded-lg bg-[#0F241D] px-5 text-[15px] font-semibold text-white hover:bg-[#1B5E4A]"
-              >
-                {applyOpen ? 'Thu gọn biểu mẫu ứng tuyển' : 'Ứng tuyển lớp học này'}
-              </button>
-            )}
+          {/* Tutor Eligibility Checklist */}
+          {state.currentRole === 'tutor' && currentTutor && !isClosed && (
+            <div className="mt-4 rounded-lg border border-[#D8DFDC] bg-[#F6F8F7] p-3.5 text-[13px]">
+              <p className="font-bold text-[#0F241D]">Điều kiện ứng tuyển</p>
+              <ul className="mt-2 space-y-1.5">
+                <li className="flex items-center justify-between gap-2">
+                  <span className="text-[#51605A]">1. Hồ sơ đạt tối thiểu</span>
+                  {profileComplete ? (
+                    <span className="font-semibold text-[#235699]">Đạt</span>
+                  ) : (
+                    <a
+                      href="/gia-su/ho-so"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navigate('/gia-su/ho-so');
+                      }}
+                      className="font-semibold text-[#C22E2E] underline"
+                    >
+                      Cập nhật ngay
+                    </a>
+                  )}
+                </li>
+                <li className="flex items-center justify-between gap-2">
+                  <span className="text-[#51605A]">2. Xác minh căn cước OCR</span>
+                  {ocrOk ? (
+                    <span className="font-semibold text-[#235699]">Đã xác minh</span>
+                  ) : (
+                    <a
+                      href="/gia-su/xac-minh"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navigate('/gia-su/xac-minh');
+                      }}
+                      className="font-semibold text-[#C22E2E] underline"
+                    >
+                      {currentTutor.ocrStatus} — Hoàn tất OCR
+                    </a>
+                  )}
+                </li>
+                <li className="flex items-center justify-between gap-2">
+                  <span className="text-[#51605A]">3. Trạng thái tài khoản</span>
+                  <span className={`font-semibold ${accountOk ? 'text-[#235699]' : 'text-[#C22E2E]'}`}>
+                    {currentTutor.restriction}
+                  </span>
+                </li>
+              </ul>
+            </div>
+          )}
 
-            <button
-              type="button"
-              onClick={() => toggleShortlistClass(cls.id, !saved)}
-              aria-label={saved ? 'Bỏ lưu lớp khỏi danh sách quan tâm' : 'Lưu lớp vào danh sách quan tâm'}
-              className={`tt-press inline-flex h-[48px] w-[48px] shrink-0 items-center justify-center rounded-lg border ${
-                saved
-                  ? 'border-[#C84B28] bg-[#FDF0EA] text-[#C84B28]'
-                  : 'border-[#D8DFDC] bg-white text-[#0F241D] hover:bg-[#ECEFED]'
-              }`}
-            >
-              <Heart className={`h-5 w-5 ${saved ? 'fill-[#C84B28]' : ''}`} aria-hidden="true" />
-            </button>
-          </div>
+          {/* Primary CTA Row */}
+          {isClosed && state.currentRole !== 'parent' ? (
+            <div className="mt-5 rounded-lg border border-[#D8DFDC] bg-[#F6F8F7] p-3.5 text-[14px] font-semibold text-[#51605A]">
+              Lớp này đã có gia sư hoặc đã ngừng tuyển ứng viên mới.
+            </div>
+          ) : alreadyApplied ? (
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#235699]/35 bg-[#EBF2FB] p-3.5">
+              <div className="flex items-center gap-2 text-[#235699]">
+                <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" />
+                <span className="text-[13px] font-bold">
+                  Bạn đã ứng tuyển lớp này.
+                </span>
+              </div>
+              <a
+                href="/gia-su/lop-cua-toi"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate('/gia-su/lop-cua-toi');
+                }}
+                className="tt-press inline-flex min-h-[38px] items-center rounded-lg border border-[#0F241D] bg-white px-3.5 text-[13px] font-semibold text-[#0F241D] hover:bg-[#ECEFED]"
+              >
+                Xem Lớp của tôi
+              </a>
+            </div>
+          ) : (
+            <div className="mt-5 flex items-center gap-2.5">
+              {state.currentRole === 'parent' ? (
+                <button
+                  type="button"
+                  onClick={() => navigate(`/phu-huynh/bai-dang/${cls.id}`)}
+                  className="tt-press min-h-[48px] flex-1 rounded-lg bg-[#0F241D] px-5 text-[15px] font-semibold text-white hover:bg-[#1B5E4A]"
+                >
+                  Chọn tối đa 3 gia sư
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setApplyOpen((v) => !v)}
+                  className="tt-press min-h-[48px] flex-1 rounded-lg bg-[#0F241D] px-5 text-[15px] font-semibold text-white hover:bg-[#1B5E4A]"
+                >
+                  {applyOpen ? 'Thu gọn biểu mẫu ứng tuyển' : 'Ứng tuyển lớp học này'}
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => toggleShortlistClass(cls.id, !saved)}
+                aria-label={saved ? 'Bỏ lưu lớp khỏi danh sách quan tâm' : 'Lưu lớp vào danh sách quan tâm'}
+                className={`tt-press inline-flex h-[48px] w-[48px] shrink-0 items-center justify-center rounded-lg border ${
+                  saved
+                    ? 'border-[#C84B28] bg-[#FDF0EA] text-[#C84B28]'
+                    : 'border-[#D8DFDC] bg-white text-[#0F241D] hover:bg-[#ECEFED]'
+                }`}
+              >
+                <Heart className={`h-5 w-5 ${saved ? 'fill-[#C84B28]' : ''}`} aria-hidden="true" />
+              </button>
+            </div>
+          )}
 
           {/* Inline Quick Apply Form */}
-          {applyOpen && (
+          {applyOpen && !alreadyApplied && !isClosed && (
             <form onSubmit={handleQuickApply} className="mt-4 space-y-3 rounded-lg border border-[#D8DFDC] bg-[#F6F8F7] p-4">
               <label htmlFor="ed-apply-intro" className="block text-[13px] font-semibold text-[#0F241D]">
                 Lời giới thiệu gửi phụ huynh
@@ -2410,17 +3132,49 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
                 onChange={(e) => setIntroText(e.target.value)}
                 className="w-full rounded-lg border border-[#D8DFDC] bg-white px-3 py-2 text-[14px]"
               />
+              <fieldset>
+                <legend className="text-[13px] font-semibold text-[#0F241D]">Khung giờ có thể dạy</legend>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {['Tối T2', 'Tối T3', 'Tối T4', 'Tối T5', 'Tối T6', 'Chiều T7', 'Sáng CN'].map((s) => (
+                    <label
+                      key={s}
+                      className={`tt-press inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-[13px] font-medium ${
+                        slots.includes(s)
+                          ? 'border-[#0F241D] bg-[#E8F2EE] text-[#0F241D]'
+                          : 'border-[#D8DFDC] bg-white text-[#51605A] hover:bg-[#ECEFED]'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={slots.includes(s)}
+                        onChange={() =>
+                          setSlots((prev) =>
+                            prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]
+                          )
+                        }
+                        className="h-3.5 w-3.5 accent-[#0F241D]"
+                      />
+                      <span>{s}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
               <div className="flex flex-wrap gap-2">
                 <button
                   type="submit"
-                  className="tt-press min-h-[42px] flex-1 rounded-lg bg-[#C84B28] px-4 text-[14px] font-semibold text-white hover:bg-[#A33A1C]"
+                  disabled={state.currentRole === 'tutor' && !eligible}
+                  className="tt-press min-h-[42px] flex-1 rounded-lg bg-[#C84B28] px-4 text-[14px] font-semibold text-white hover:bg-[#A33A1C] disabled:opacity-50"
                 >
-                  Gửi hồ sơ ứng tuyển
+                  {state.currentRole === 'guest' ? 'Đăng nhập để ứng tuyển' : 'Gửi hồ sơ ứng tuyển'}
                 </button>
                 <a
-                  href={`/lop-hoc/${cls.id}`}
+                  href="/gia-su/ho-so"
                   onClick={(e) => {
                     e.preventDefault();
+                    if (state.currentRole === 'guest') {
+                      navigate('/dang-nhap');
+                      return;
+                    }
                     switchRole('tutor');
                     navigate('/gia-su/ho-so');
                   }}

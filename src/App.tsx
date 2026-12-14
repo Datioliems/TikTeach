@@ -1,11 +1,11 @@
 import React from 'react';
 import { EditorialShortlistDrawer } from './components/EditorialShortlistDrawer';
-import { AppShell, ShellVariant } from './components/shells/AppShell';
 import {
   EditorialClassCatalogPage,
   EditorialClassDetailPage,
   EditorialHomePage,
   EditorialShell,
+  ShellVariant,
 } from './pages/EditorialEditionPages';
 import {
   EditorialContactPage,
@@ -33,12 +33,10 @@ import {
   ParentTrialSchedulePage,
 } from './pages/ParentPages';
 import {
-  ClassSearchPage,
   ForgotPasswordPage,
-  HomePage,
   LoginPage,
-  PublicTutorProfilePage,
   RegisterPage,
+  StaffPortalLoginPage,
 } from './pages/PublicPages';
 import {
   AccountSettingsPage,
@@ -50,7 +48,6 @@ import {
   SystemStatusErrorPage,
 } from './pages/SharedWorkflowPages';
 import {
-  TutorClassApplyPage,
   TutorMyClassesPage,
   TutorOcrVerificationPage,
   TutorPaymentPage,
@@ -65,11 +62,12 @@ interface RouteMatch {
   pageTitle: string;
   breadcrumbs?: { label: string; to?: string }[];
   node: React.ReactNode;
-  isEditorial?: boolean;
+  isWorkspaceRoute?: boolean;
+  hideMobileBottomTabs?: boolean;
 }
 
 const TikTeachRouter: React.FC = () => {
-  const { state, currentPath, webEdition } = useTikTeach();
+  const { state, currentPath } = useTikTeach();
 
   const roleShell: ShellVariant =
     state.currentRole === 'parent'
@@ -81,40 +79,36 @@ const TikTeachRouter: React.FC = () => {
       : 'public';
 
   const resolveRoute = (): RouteMatch => {
-    // ED-01..ED-03: Tuyến đường trực tiếp
-    if (currentPath === '/an-pham') {
+    // Tuyến đường trực tiếp
+    if (currentPath === '/an-pham' || currentPath === '/' || currentPath === '') {
       return {
         shell: 'public',
         pageTitle: 'Trang chủ',
         node: <EditorialHomePage />,
-        isEditorial: true,
       };
     }
-    if (currentPath === '/an-pham/lop-hoc') {
+    if (currentPath === '/an-pham/lop-hoc' || currentPath === '/lop-hoc') {
       return {
-        shell: 'public',
+        shell: state.currentRole === 'tutor' ? 'tutor' : 'public',
         pageTitle: 'Tìm lớp học',
         node: <EditorialClassCatalogPage />,
-        isEditorial: true,
       };
     }
     const editorialDetailMatch = currentPath.match(/^\/an-pham\/lop\/([^/]+)$/);
     if (editorialDetailMatch) {
       return {
-        shell: 'public',
+        shell: state.currentRole === 'tutor' ? 'tutor' : roleShell,
         pageTitle: 'Chi tiết lớp học',
         node: <EditorialClassDetailPage classId={editorialDetailMatch[1]} />,
-        isEditorial: true,
+        hideMobileBottomTabs: true,
       };
     }
 
-    // ED-04..ED-07: Các trang mở rộng
     if (currentPath === '/doi-ngu-gia-su' || currentPath === '/an-pham/gia-su') {
       return {
         shell: 'public',
         pageTitle: 'Danh sách gia sư',
         node: <EditorialTutorsDirectoryPage />,
-        isEditorial: true,
       };
     }
     if (currentPath === '/quy-trinh' || currentPath === '/an-pham/quy-trinh') {
@@ -122,7 +116,6 @@ const TikTeachRouter: React.FC = () => {
         shell: 'public',
         pageTitle: 'Quy trình & Tiêu chuẩn kiểm duyệt',
         node: <EditorialProcessPage />,
-        isEditorial: true,
       };
     }
     if (currentPath === '/tap-chi' || currentPath === '/an-pham/tap-chi') {
@@ -130,7 +123,6 @@ const TikTeachRouter: React.FC = () => {
         shell: 'public',
         pageTitle: 'Kinh nghiệm dạy & học',
         node: <EditorialJournalPage />,
-        isEditorial: true,
       };
     }
     if (currentPath === '/van-phong' || currentPath === '/an-pham/van-phong') {
@@ -138,69 +130,40 @@ const TikTeachRouter: React.FC = () => {
         shell: 'public',
         pageTitle: 'Hỗ trợ & Liên hệ',
         node: <EditorialContactPage />,
-        isEditorial: true,
       };
     }
 
-    // PG-01: Trang chủ
-    if (currentPath === '/' || currentPath === '') {
-      if (webEdition === 'editorial') {
-        return {
-          shell: 'public',
-          pageTitle: 'Trang chủ',
-          node: <EditorialHomePage />,
-          isEditorial: true,
-        };
-      }
-      return { shell: 'public', pageTitle: 'Trang chủ', node: <HomePage /> };
-    }
-    // PG-02: Tìm kiếm lớp học
-    if (currentPath === '/lop-hoc') {
-      if (webEdition === 'editorial') {
-        return {
-          shell: state.currentRole === 'tutor' ? 'tutor' : 'public',
-          pageTitle: 'Tìm lớp học',
-          node: <EditorialClassCatalogPage />,
-          isEditorial: true,
-        };
-      }
-      return {
-        shell: state.currentRole === 'tutor' ? 'tutor' : 'public',
-        pageTitle: 'Tìm lớp học',
-        node: <ClassSearchPage />,
-      };
-    }
     // PG-03: Hồ sơ gia sư công khai (/gia-su/:id)
     const publicTutorMatch = currentPath.match(/^\/gia-su\/([^/]+)$/);
     if (
       publicTutorMatch &&
       !['ho-so', 'xac-minh', 'lop-cua-toi', 'giao-dich'].includes(publicTutorMatch[1])
     ) {
-      if (webEdition === 'editorial') {
-        return {
-          shell: roleShell,
-          pageTitle: 'Hồ sơ gia sư',
-          node: <EditorialTutorProfilePage tutorId={publicTutorMatch[1]} />,
-          isEditorial: true,
-        };
-      }
       return {
         shell: roleShell,
         pageTitle: 'Hồ sơ gia sư',
         breadcrumbs: [
           { label: 'Trang chủ', to: '/' },
-          { label: 'Tìm lớp học', to: '/lop-hoc' },
+          { label: 'Đội ngũ gia sư', to: '/doi-ngu-gia-su' },
           { label: 'Hồ sơ gia sư' },
         ],
-        node: <PublicTutorProfilePage tutorId={publicTutorMatch[1]} />,
+        node: <EditorialTutorProfilePage tutorId={publicTutorMatch[1]} />,
       };
     }
+
     // PG-04, PG-05, PG-06
     if (currentPath === '/dang-ky') {
       return { shell: 'public', pageTitle: 'Đăng ký tài khoản', node: <RegisterPage /> };
     }
     if (currentPath === '/dang-nhap') {
-      return { shell: 'public', pageTitle: 'Đăng nhập', node: <LoginPage /> };
+      return { shell: 'public', pageTitle: 'Đăng nhập Cổng Khách', node: <LoginPage /> };
+    }
+    if (currentPath === '/nhan-vien/dang-nhap') {
+      return {
+        shell: 'public',
+        pageTitle: 'Cổng Nhân viên hệ thống',
+        node: <StaffPortalLoginPage />,
+      };
     }
     if (currentPath === '/quen-mat-khau') {
       return { shell: 'public', pageTitle: 'Quên mật khẩu', node: <ForgotPasswordPage /> };
@@ -212,6 +175,7 @@ const TikTeachRouter: React.FC = () => {
         shell: roleShell === 'public' ? 'parent' : roleShell,
         pageTitle: 'Cài đặt tài khoản',
         node: <AccountSettingsPage />,
+        isWorkspaceRoute: true,
       };
     }
 
@@ -221,6 +185,7 @@ const TikTeachRouter: React.FC = () => {
         shell: 'parent',
         pageTitle: 'Đăng nhu cầu tìm gia sư',
         node: <ParentCreatePostPage />,
+        isWorkspaceRoute: true,
       };
     }
     // PG-09: Quản lý bài đăng của tôi
@@ -229,6 +194,7 @@ const TikTeachRouter: React.FC = () => {
         shell: 'parent',
         pageTitle: 'Bài đăng của tôi',
         node: <ParentMyPostsPage />,
+        isWorkspaceRoute: true,
       };
     }
     // PG-10: Chi tiết bài đăng & chọn tối đa 3 gia sư
@@ -243,6 +209,7 @@ const TikTeachRouter: React.FC = () => {
           { label: 'Chọn gia sư' },
         ],
         node: <ParentPostDetailPage classId={parentDetailMatch[1]} />,
+        isWorkspaceRoute: true,
       };
     }
     // PG-11: Xác nhận lịch dạy thử (Phụ huynh)
@@ -257,6 +224,7 @@ const TikTeachRouter: React.FC = () => {
           { label: 'Xác nhận lịch' },
         ],
         node: <ParentTrialSchedulePage classId={parentTrialMatch[1]} />,
+        isWorkspaceRoute: true,
       };
     }
 
@@ -267,17 +235,26 @@ const TikTeachRouter: React.FC = () => {
         shell: roleShell === 'public' ? 'parent' : roleShell,
         pageTitle: 'Xác nhận sau dạy thử',
         breadcrumbs: [
-          { label: 'Lớp học', to: state.currentRole === 'tutor' ? '/gia-su/lop-cua-toi' : '/phu-huynh/bai-dang' },
+          {
+            label: 'Lớp học',
+            to: state.currentRole === 'tutor' ? '/gia-su/lop-cua-toi' : '/phu-huynh/bai-dang',
+          },
           { label: 'Sau dạy thử' },
           { label: 'Xác nhận kết quả' },
         ],
         node: <PostTrialConfirmationPage classId={postTrialConfirmMatch[1]} />,
+        isWorkspaceRoute: true,
       };
     }
 
     // PG-13, PG-14: Hồ sơ & OCR gia sư
     if (currentPath === '/gia-su/ho-so') {
-      return { shell: 'tutor', pageTitle: 'Hồ sơ gia sư', node: <TutorProfileEditPage /> };
+      return {
+        shell: 'tutor',
+        pageTitle: 'Hồ sơ gia sư',
+        node: <TutorProfileEditPage />,
+        isWorkspaceRoute: true,
+      };
     }
     if (currentPath === '/gia-su/xac-minh') {
       return {
@@ -289,33 +266,27 @@ const TikTeachRouter: React.FC = () => {
           { label: 'Xác minh OCR' },
         ],
         node: <TutorOcrVerificationPage />,
+        isWorkspaceRoute: true,
       };
     }
     // PG-15: Chi tiết lớp & Ứng tuyển (/lop-hoc/:id)
     const classApplyMatch = currentPath.match(/^\/lop-hoc\/([^/]+)$/);
     if (classApplyMatch) {
-      if (webEdition === 'editorial') {
-        return {
-          shell: state.currentRole === 'tutor' ? 'tutor' : roleShell,
-          pageTitle: 'Chi tiết lớp học',
-          node: <EditorialClassDetailPage classId={classApplyMatch[1]} />,
-          isEditorial: true,
-        };
-      }
       return {
         shell: state.currentRole === 'tutor' ? 'tutor' : roleShell,
-        pageTitle: 'Chi tiết lớp & Ứng tuyển',
-        breadcrumbs: [
-          { label: 'Tìm lớp học', to: '/lop-hoc' },
-          { label: 'Chi tiết lớp' },
-          { label: 'Ứng tuyển' },
-        ],
-        node: <TutorClassApplyPage classId={classApplyMatch[1]} />,
+        pageTitle: 'Chi tiết lớp học',
+        node: <EditorialClassDetailPage classId={classApplyMatch[1]} />,
+        hideMobileBottomTabs: true,
       };
     }
     // PG-16: Lớp của tôi
     if (currentPath === '/gia-su/lop-cua-toi') {
-      return { shell: 'tutor', pageTitle: 'Lớp của tôi', node: <TutorMyClassesPage /> };
+      return {
+        shell: 'tutor',
+        pageTitle: 'Lớp của tôi',
+        node: <TutorMyClassesPage />,
+        isWorkspaceRoute: true,
+      };
     }
     // PG-17: Thanh toán phí nhận lớp
     const tutorPayMatch = currentPath.match(/^\/gia-su\/lop\/([^/]+)\/thanh-toan$/);
@@ -329,6 +300,7 @@ const TikTeachRouter: React.FC = () => {
           { label: 'Thanh toán' },
         ],
         node: <TutorPaymentPage classId={tutorPayMatch[1]} />,
+        isWorkspaceRoute: true,
       };
     }
     // PG-18: Thông tin phụ huynh, Lịch & Nhật ký dạy thử
@@ -343,11 +315,17 @@ const TikTeachRouter: React.FC = () => {
           { label: 'Lịch & Nhật ký dạy thử' },
         ],
         node: <TutorTrialAndLogPage classId={tutorTrialMatch[1]} />,
+        isWorkspaceRoute: true,
       };
     }
     // PG-19: Lịch sử giao dịch & Hoàn tiền (Gia sư)
     if (currentPath === '/gia-su/giao-dich') {
-      return { shell: 'tutor', pageTitle: 'Giao dịch & Hoàn tiền', node: <TutorTransactionsPage /> };
+      return {
+        shell: 'tutor',
+        pageTitle: 'Giao dịch & Hoàn tiền',
+        node: <TutorTransactionsPage />,
+        isWorkspaceRoute: true,
+      };
     }
 
     // PG-20..PG-23: Shared Workflows
@@ -356,6 +334,7 @@ const TikTeachRouter: React.FC = () => {
         shell: roleShell === 'public' ? 'parent' : roleShell,
         pageTitle: 'Thông báo',
         node: <NotificationsPage />,
+        isWorkspaceRoute: true,
       };
     }
     const msgMatch = currentPath.match(/^\/lop\/([^/]+)\/tin-nhan$/);
@@ -364,11 +343,15 @@ const TikTeachRouter: React.FC = () => {
         shell: roleShell === 'public' ? 'tutor' : roleShell,
         pageTitle: 'Nhắn tin trong lớp',
         breadcrumbs: [
-          { label: 'Lớp học', to: state.currentRole === 'tutor' ? '/gia-su/lop-cua-toi' : '/phu-huynh/bai-dang' },
+          {
+            label: 'Lớp học',
+            to: state.currentRole === 'tutor' ? '/gia-su/lop-cua-toi' : '/phu-huynh/bai-dang',
+          },
           { label: 'Trao đổi' },
           { label: 'Tin nhắn trong lớp' },
         ],
         node: <ClassMessagingPage classId={msgMatch[1]} />,
+        isWorkspaceRoute: true,
       };
     }
     if (currentPath === '/khieu-nai') {
@@ -376,6 +359,7 @@ const TikTeachRouter: React.FC = () => {
         shell: roleShell === 'public' ? 'parent' : roleShell,
         pageTitle: 'Khiếu nại & Minh chứng',
         node: <DisputesPage />,
+        isWorkspaceRoute: true,
       };
     }
     if (currentPath === '/danh-gia') {
@@ -383,79 +367,108 @@ const TikTeachRouter: React.FC = () => {
         shell: roleShell === 'public' ? 'parent' : roleShell,
         pageTitle: 'Đánh giá & Điểm uy tín',
         node: <RatingsAndReputationPage />,
+        isWorkspaceRoute: true,
       };
     }
 
-    // PG-24..PG-33: Admin Pages
+    // PG-24..PG-33: Staff / Admin Portal (requires staff authentication)
+    if (currentPath === '/quan-tri' || currentPath.startsWith('/quan-tri/')) {
+      if (state.currentRole !== 'admin') {
+        return {
+          shell: 'public',
+          pageTitle: 'Cổng Nhân viên hệ thống',
+          node: <StaffPortalLoginPage redirectTo={currentPath} />,
+        };
+      }
+    }
     if (currentPath === '/quan-tri') {
       return {
         shell: 'admin',
         pageTitle: 'Tổng quan',
         breadcrumbs: [{ label: 'Quản trị', to: '/quan-tri' }, { label: 'Tổng quan' }],
         node: <AdminDashboardPage />,
+        isWorkspaceRoute: true,
       };
     }
     if (currentPath === '/quan-tri/bai-dang') {
       return {
         shell: 'admin',
         pageTitle: 'Duyệt bài đăng',
+        breadcrumbs: [{ label: 'Quản trị', to: '/quan-tri' }, { label: 'Duyệt bài đăng' }],
         node: <AdminModeratePostsPage />,
+        isWorkspaceRoute: true,
       };
     }
     if (currentPath === '/quan-tri/ho-so') {
       return {
         shell: 'admin',
         pageTitle: 'Duyệt hồ sơ & OCR',
+        breadcrumbs: [{ label: 'Quản trị', to: '/quan-tri' }, { label: 'Duyệt hồ sơ & OCR' }],
         node: <AdminOcrReviewPage />,
+        isWorkspaceRoute: true,
       };
     }
     if (currentPath === '/quan-tri/sau-day-thu') {
       return {
         shell: 'admin',
         pageTitle: 'Xử lý sau dạy thử',
+        breadcrumbs: [{ label: 'Quản trị', to: '/quan-tri' }, { label: 'Sau dạy thử' }],
         node: <AdminPostTrialSettlePage />,
+        isWorkspaceRoute: true,
       };
     }
     if (currentPath === '/quan-tri/giao-dich') {
       return {
         shell: 'admin',
         pageTitle: 'Giao dịch & Hoàn tiền',
+        breadcrumbs: [{ label: 'Quản trị', to: '/quan-tri' }, { label: 'Giao dịch & Hoàn tiền' }],
         node: <AdminTransactionsPage />,
+        isWorkspaceRoute: true,
       };
     }
     if (currentPath === '/quan-tri/khieu-nai') {
       return {
         shell: 'admin',
         pageTitle: 'Xử lý khiếu nại',
+        breadcrumbs: [{ label: 'Quản trị', to: '/quan-tri' }, { label: 'Khiếu nại' }],
         node: <AdminDisputesPage />,
+        isWorkspaceRoute: true,
       };
     }
     if (currentPath === '/quan-tri/tai-khoan') {
       return {
         shell: 'admin',
         pageTitle: 'Quản lý tài khoản',
+        breadcrumbs: [{ label: 'Quản trị', to: '/quan-tri' }, { label: 'Quản lý tài khoản' }],
         node: <AdminAccountsPage />,
+        isWorkspaceRoute: true,
       };
     }
     if (currentPath === '/quan-tri/bao-cao') {
       return {
         shell: 'admin',
         pageTitle: 'Báo cáo & Thống kê',
+        breadcrumbs: [{ label: 'Quản trị', to: '/quan-tri' }, { label: 'Báo cáo & Thống kê' }],
         node: <AdminReportsPage />,
+        isWorkspaceRoute: true,
       };
     }
     if (currentPath === '/quan-tri/nhat-ky') {
       return {
         shell: 'admin',
         pageTitle: 'Nhật ký hệ thống',
+        breadcrumbs: [{ label: 'Quản trị', to: '/quan-tri' }, { label: 'Nhật ký hệ thống' }],
         node: <AdminAuditLogsPage />,
+        isWorkspaceRoute: true,
       };
     }
     if (currentPath === '/quan-tri/cau-hinh') {
       return {
         shell: 'admin',
         pageTitle: 'Cấu hình hệ thống',
+        breadcrumbs: [{ label: 'Quản trị', to: '/quan-tri' }, { label: 'Cấu hình hệ thống' }],
         node: <AdminConfigPage />,
+        isWorkspaceRoute: true,
       };
     }
 
@@ -493,13 +506,15 @@ const TikTeachRouter: React.FC = () => {
 
   return (
     <>
-      {match.isEditorial ? (
-        <EditorialShell>{match.node}</EditorialShell>
-      ) : (
-        <AppShell shell={match.shell} pageTitle={match.pageTitle} breadcrumbs={match.breadcrumbs}>
-          {match.node}
-        </AppShell>
-      )}
+      <EditorialShell
+        shell={match.shell}
+        pageTitle={match.pageTitle}
+        breadcrumbs={match.breadcrumbs}
+        isWorkspaceRoute={match.isWorkspaceRoute}
+        hideMobileBottomTabs={match.hideMobileBottomTabs}
+      >
+        {match.node}
+      </EditorialShell>
       <EditorialShortlistDrawer />
     </>
   );
