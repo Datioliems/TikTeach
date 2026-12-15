@@ -2716,24 +2716,11 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
         app: a,
       }))
       .filter((x): x is { tutor: NonNullable<typeof x.tutor>; app: typeof x.app } => Boolean(x.tutor));
-    if (appliedTutors.length > 0) return appliedTutors;
-    return state.tutors.slice(0, 3).map((t, idx) => ({
-      tutor: t,
-      app: {
-        id: `preview-${t.id}`,
-        classId: cls.id,
-        tutorId: t.id,
-        matchScore: 95 - idx * 4,
-        intro: t.bio,
-        availableSlots: t.availability,
-        createdAt: cls.createdAt,
-        matchCriteria: [{ label: 'Đúng chuyên môn và khu vực giảng dạy', points: 40 }],
-      },
-    }));
-  }, [apps, state.tutors, cls.id, cls.createdAt]);
+    return appliedTutors;
+  }, [apps, state.tutors]);
 
   const [selectedTutorId, setSelectedTutorId] = useState<string>(
-    candidateTutors[0]?.tutor.id || state.tutors[0]?.id || ''
+    candidateTutors[0]?.tutor.id || ''
   );
   const [openAccordion, setOpenAccordion] = useState<'schedule' | 'privacy' | 'trial'>('schedule');
   const [applyOpen, setApplyOpen] = useState(false);
@@ -2744,7 +2731,7 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
   const [applyNotice, setApplyNotice] = useState('');
 
   useEffect(() => {
-    setSelectedTutorId(candidateTutors[0]?.tutor.id || state.tutors[0]?.id || '');
+    setSelectedTutorId(candidateTutors[0]?.tutor.id || '');
     setApplyOpen(false);
     setApplyNotice('');
   }, [classId]);
@@ -2919,6 +2906,9 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
               )}
             </div>
 
+            {candidateTutors.length === 0 && (
+              <p className="mt-3 text-sm text-[#51605A]">Hiện chưa có hồ sơ ứng tuyển được hiển thị.</p>
+            )}
             <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-2">
               {candidateTutors.map(({ tutor, app }) => {
                 const isSelected = activeCandidate?.tutor.id === tutor.id;

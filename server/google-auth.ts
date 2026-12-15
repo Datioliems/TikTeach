@@ -15,8 +15,12 @@ import type { Request } from 'express';
 export const GOOGLE_STATE_COOKIE = 'tt_google_state';
 export const GOOGLE_CALLBACK_PATH = '/api/auth/google/callback';
 
+const clientId = () => (process.env.GOOGLE_CLIENT_ID || '').trim();
+const clientSecret = () => (process.env.GOOGLE_CLIENT_SECRET || '').trim()
+  || (process.env.tikteach_secreat || '').trim();
+
 export function googleEnabled(): boolean {
-  return Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
+  return Boolean(clientId() && clientSecret());
 }
 
 export function publicOrigin(req: Request): string {
@@ -45,7 +49,7 @@ export function safeNextPath(value: unknown): string | undefined {
 
 export function buildGoogleAuthUrl(req: Request, nonce: string): string {
   const params = new URLSearchParams({
-    client_id: process.env.GOOGLE_CLIENT_ID || '',
+    client_id: clientId(),
     redirect_uri: publicOrigin(req) + GOOGLE_CALLBACK_PATH,
     response_type: 'code',
     scope: 'openid email profile',
@@ -72,8 +76,8 @@ export async function exchangeGoogleCode(req: Request, code: string): Promise<Go
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
       code,
-      client_id: process.env.GOOGLE_CLIENT_ID || '',
-      client_secret: process.env.GOOGLE_CLIENT_SECRET || '',
+      client_id: clientId(),
+      client_secret: clientSecret(),
       redirect_uri: publicOrigin(req) + GOOGLE_CALLBACK_PATH,
       grant_type: 'authorization_code',
     }),
@@ -88,7 +92,7 @@ export async function exchangeGoogleCode(req: Request, code: string): Promise<Go
   if (!['accounts.google.com', 'https://accounts.google.com'].includes(String(claims.iss))) {
     throw new Error('id_token không do Google phát hành.');
   }
-  if (claims.aud !== process.env.GOOGLE_CLIENT_ID) throw new Error('id_token không dành cho TikTeach.');
+  if (claims.aud !== clientId()) throw new Error('id_token không dành cho TikTeach.');
   if (typeof claims.exp !== 'number' || claims.exp * 1000 < Date.now()) throw new Error('id_token đã hết hạn.');
   if (claims.email_verified !== true || typeof claims.email !== 'string') {
     throw new Error('Email Google chưa được xác minh.');

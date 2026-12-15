@@ -35,8 +35,12 @@ services:
         sync: false
       # Đăng nhập bằng Google (OAuth client trong Google Cloud Console)
       - key: GOOGLE_CLIENT_ID
-        sync: false
+        value: 511863387124-ttn6k2md4ag7pob0g3j6004co4mjjncn.apps.googleusercontent.com
       - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: tikteach_secreat
+        sync: false
+      - key: TikTeach_Gmail
         sync: false
       - key: DATABASE_SCHEMA
         value: tikteach

@@ -1028,6 +1028,7 @@ export const RegisterPage: React.FC = () => {
       ? 'tutor'
       : 'parent';
 
+  const googleEnabled = useGoogleEnabled();
   const [role, setRole] = useState<'parent' | 'tutor'>(initialRole);
   const [fullName, setFullName] = useState(() =>
     currentAccount && currentAccount.role !== 'admin' ? currentAccount.fullName : ''
@@ -1380,6 +1381,13 @@ export const RegisterPage: React.FC = () => {
               </button>
             </div>
           </div>
+        )}
+
+        {googleEnabled && (
+          <a href={`/api/auth/google?vaiTro=${role}`}
+             className="mt-5 flex min-h-[48px] items-center justify-center rounded-lg border border-[#D8DFDC] font-semibold">
+            Đăng ký bằng Google
+          </a>
         )}
 
         <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-6">
@@ -1789,7 +1797,7 @@ export const LoginPage: React.FC = () => {
  * ========================================================================== */
 export const StaffPortalLoginPage: React.FC<{ redirectTo?: string }> = ({ redirectTo }) => {
   const { navigate, loginAccount } = useTikTeach();
-  const [identifier, setIdentifier] = useState('quantri@tikteach.vn');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -1880,17 +1888,6 @@ export const StaffPortalLoginPage: React.FC<{ redirectTo?: string }> = ({ redire
             >
               Quên mật khẩu nhân viên?
             </a>
-            <button
-              type="button"
-              onClick={() => {
-                setIdentifier('quantri@tikteach.vn');
-                setPassword('TikTeach2026');
-                setErrorMsg('');
-              }}
-              className="text-[13px] font-semibold text-[#51605A] underline-offset-4 hover:text-[#0F241D] hover:underline"
-            >
-              Điền tài khoản mẫu
-            </button>
           </div>
 
           <button
