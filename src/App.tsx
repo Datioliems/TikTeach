@@ -1,19 +1,19 @@
+import { EditorialClassDetailPage } from './pages/detail/EditorialClassDetailPage';
 import React from 'react';
 import { EditorialShortlistDrawer } from './components/EditorialShortlistDrawer';
 import {
   EditorialClassCatalogPage,
-  EditorialClassDetailPage,
   EditorialHomePage,
   EditorialShell,
   ShellVariant,
-} from './pages/EditorialEditionPages';
+} from './pages/menu/EditorialEditionPages';
 import {
   EditorialContactPage,
   EditorialJournalPage,
   EditorialProcessPage,
   EditorialTutorProfilePage,
   EditorialTutorsDirectoryPage,
-} from './pages/EditorialPagesExtended';
+} from './pages/menu/EditorialPagesExtended';
 import {
   AdminAccountsPage,
   AdminAuditLogsPage,
@@ -25,19 +25,19 @@ import {
   AdminPostTrialSettlePage,
   AdminReportsPage,
   AdminTransactionsPage,
-} from './pages/AdminPages';
+} from './pages/workspace/admin/AdminPages';
 import {
   ParentCreatePostPage,
   ParentMyPostsPage,
   ParentPostDetailPage,
   ParentTrialSchedulePage,
-} from './pages/ParentPages';
+} from './pages/workspace/parent/ParentPages';
 import {
   ForgotPasswordPage,
   LoginPage,
   RegisterPage,
   StaffPortalLoginPage,
-} from './pages/PublicPages';
+} from './pages/auth/PublicPages';
 import {
   AccountSettingsPage,
   ClassMessagingPage,
@@ -46,7 +46,7 @@ import {
   PostTrialConfirmationPage,
   RatingsAndReputationPage,
   SystemStatusErrorPage,
-} from './pages/SharedWorkflowPages';
+} from './pages/shared/SharedWorkflowPages';
 import {
   TutorMyClassesPage,
   TutorOcrVerificationPage,
@@ -54,7 +54,7 @@ import {
   TutorProfileEditPage,
   TutorTransactionsPage,
   TutorTrialAndLogPage,
-} from './pages/TutorPages';
+} from './pages/workspace/tutor/TutorPages';
 import { TikTeachProvider, useTikTeach } from './store/TikTeachContext';
 
 interface RouteMatch {

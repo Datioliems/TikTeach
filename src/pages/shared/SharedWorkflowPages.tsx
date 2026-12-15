@@ -13,10 +13,10 @@ import {
   Star,
   X,
 } from 'lucide-react';
-import { useTikTeach } from '../store/TikTeachContext';
-import { usePerceivedLoading } from '../components/ui/EditorialSkeletons';
-import { StateGuard, StatusBadge } from '../components/ui/SharedUI';
-import { formatDateTimeVi, formatDateVi } from '../utils/format';
+import { useTikTeach } from '../../store/TikTeachContext';
+import { usePerceivedLoading } from '../../components/ui/EditorialSkeletons';
+import { StateGuard, StatusBadge } from '../../components/ui/SharedUI';
+import { formatDateTimeVi, formatDateVi } from '../../utils/format';
 
 /* ============================================================================
  * PG-07 · CÀI ĐẶT TÀI KHOẢN

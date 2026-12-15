@@ -13,20 +13,20 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { IMAGE_ASSETS } from '../data/seedData';
-import { useTikTeach } from '../store/TikTeachContext';
+import { IMAGE_ASSETS } from '../../data/seedData';
+import { useTikTeach } from '../../store/TikTeachContext';
 import {
   useFilterStagger,
   useHeroChoreography,
   useScrollChoreography,
-} from '../utils/gsapAnimations';
-import { MascotScene } from '../components/three/MascotScene';
-import { OsmClassMap } from '../components/OsmClassMap';
-import { usePerceivedLoading } from '../components/ui/EditorialSkeletons';
-import { ResilientImage, StateGuard, StatusBadge } from '../components/ui/SharedUI';
-import { formatDateVi, formatVnd } from '../utils/format';
-import { HANOI_GEO_POINTS, calculateHanoiCommute, findHanoiPoint } from '../utils/hanoiMap';
-import { getClassCoverImage } from '../utils/textbookCovers';
+} from '../../utils/gsapAnimations';
+import { MascotScene } from '../../components/three/MascotScene';
+import { OsmClassMap } from '../../components/OsmClassMap';
+import { usePerceivedLoading } from '../../components/ui/EditorialSkeletons';
+import { ResilientImage, StateGuard, StatusBadge } from '../../components/ui/SharedUI';
+import { formatDateVi, formatVnd } from '../../utils/format';
+import { HANOI_GEO_POINTS, calculateHanoiCommute, findHanoiPoint } from '../../utils/hanoiMap';
+import { getClassCoverImage } from '../../utils/textbookCovers';
 
 /* ============================================================================
  * PG-01 · TRANG CHỦ (MARKETING MODE)

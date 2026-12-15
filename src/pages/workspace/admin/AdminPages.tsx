@@ -10,18 +10,18 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
-import { IMAGE_ASSETS } from '../data/seedData';
-import { useTikTeach } from '../store/TikTeachContext';
-import { AccountRestriction, SystemConfig } from '../types/tikteach';
-import { TuitionAnalyticsCharts } from '../components/TuitionAnalyticsCharts';
-import { usePerceivedLoading } from '../components/ui/EditorialSkeletons';
+import { IMAGE_ASSETS } from '../../../data/seedData';
+import { useTikTeach } from '../../../store/TikTeachContext';
+import { AccountRestriction, SystemConfig } from '../../../types/tikteach';
+import { TuitionAnalyticsCharts } from '../../../components/TuitionAnalyticsCharts';
+import { usePerceivedLoading } from '../../../components/ui/EditorialSkeletons';
 import {
   ConfirmModal,
   DeadlineText,
   ResilientImage,
   StateGuard,
   StatusBadge,
-} from '../components/ui/SharedUI';
+} from '../../../components/ui/SharedUI';
 import {
   exportCsv,
   formatDateTimeVi,
@@ -29,7 +29,7 @@ import {
   formatNumberVi,
   formatVnd,
   getCountdownInfo,
-} from '../utils/format';
+} from '../../../utils/format';
 
 /* ============================================================================
  * PG-24 · TỔNG QUAN QUẢN TRỊ

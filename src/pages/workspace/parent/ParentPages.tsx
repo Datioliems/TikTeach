@@ -8,24 +8,24 @@ import {
   ShieldCheck,
   Smartphone,
 } from 'lucide-react';
-import { IMAGE_ASSETS } from '../data/seedData';
-import { useTikTeach } from '../store/TikTeachContext';
-import { ClassPosting } from '../types/tikteach';
-import { usePerceivedLoading } from '../components/ui/EditorialSkeletons';
+import { IMAGE_ASSETS } from '../../../data/seedData';
+import { useTikTeach } from '../../../store/TikTeachContext';
+import { ClassPosting } from '../../../types/tikteach';
+import { usePerceivedLoading } from '../../../components/ui/EditorialSkeletons';
 import {
   ConfirmModal,
   DeadlineText,
   ResilientImage,
   StateGuard,
   StatusBadge,
-} from '../components/ui/SharedUI';
+} from '../../../components/ui/SharedUI';
 import {
   detectContactViolation,
   formatDateTimeVi,
   formatDateVi,
   formatVnd,
-} from '../utils/format';
-import { HANOI_GEO_POINTS, calculateHanoiCommute, findHanoiPoint } from '../utils/hanoiMap';
+} from '../../../utils/format';
+import { HANOI_GEO_POINTS, calculateHanoiCommute, findHanoiPoint } from '../../../utils/hanoiMap';
 
 /* ============================================================================
  * PG-08 · ĐĂNG BÀI TÌM GIA SƯ (3 BƯỚC)

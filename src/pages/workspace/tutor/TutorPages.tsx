@@ -13,24 +13,24 @@ import {
   ShieldCheck,
   Upload,
 } from 'lucide-react';
-import { IMAGE_ASSETS } from '../data/seedData';
-import { PaymentIntentPreview, useTikTeach } from '../store/TikTeachContext';
-import { usePerceivedLoading } from '../components/ui/EditorialSkeletons';
+import { IMAGE_ASSETS } from '../../../data/seedData';
+import { PaymentIntentPreview, useTikTeach } from '../../../store/TikTeachContext';
+import { usePerceivedLoading } from '../../../components/ui/EditorialSkeletons';
 import {
   ConfirmModal,
   DeadlineText,
   ResilientImage,
   StateGuard,
   StatusBadge,
-} from '../components/ui/SharedUI';
+} from '../../../components/ui/SharedUI';
 import {
   daysBetween,
   formatDateTimeVi,
   formatDateVi,
   formatVnd,
   getCountdownInfo,
-} from '../utils/format';
-import { getClassCoverImage } from '../utils/textbookCovers';
+} from '../../../utils/format';
+import { getClassCoverImage } from '../../../utils/textbookCovers';
 
 const WEEKLY_SLOTS = [
   'Sáng T2',

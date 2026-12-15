@@ -22,31 +22,31 @@ import {
   Star,
   X,
 } from 'lucide-react';
-import { IMAGE_ASSETS } from '../data/seedData';
-import { useTikTeach } from '../store/TikTeachContext';
-import { TutorProfile } from '../types/tikteach';
-import { formatVnd } from '../utils/format';
-import { HANOI_GEO_POINTS, calculateHanoiCommute, findHanoiPoint } from '../utils/hanoiMap';
+import { IMAGE_ASSETS } from '../../data/seedData';
+import { useTikTeach } from '../../store/TikTeachContext';
+import { TutorProfile } from '../../types/tikteach';
+import { formatVnd } from '../../utils/format';
+import { HANOI_GEO_POINTS, calculateHanoiCommute, findHanoiPoint } from '../../utils/hanoiMap';
 import {
   animatePanelSwap,
   useFilterStagger,
   useFlipLayout,
   useHeroChoreography,
   useScrollChoreography,
-} from '../utils/gsapAnimations';
+} from '../../utils/gsapAnimations';
 import {
   HanoiDistrictMapCard,
   OcrFrameInspectorWidget,
   TutorQuickViewModal,
   WeeklyScheduleMatrix,
-} from '../components/EditorialInteractiveWidgets';
-import { HanoiDistanceMap } from '../components/HanoiDistanceMap';
-import { TuitionAnalyticsCharts } from '../components/TuitionAnalyticsCharts';
+} from '../../components/EditorialInteractiveWidgets';
+import { HanoiDistanceMap } from '../../components/HanoiDistanceMap';
+import { TuitionAnalyticsCharts } from '../../components/TuitionAnalyticsCharts';
 import {
   EditorialTutorProfileSkeleton,
   usePerceivedLoading,
-} from '../components/ui/EditorialSkeletons';
-import { ResilientImage, StateGuard } from '../components/ui/SharedUI';
+} from '../../components/ui/EditorialSkeletons';
+import { ResilientImage, StateGuard } from '../../components/ui/SharedUI';
 
 /* ============================================================================
  * ED-04 · ĐỘI NGŨ GIA SƯ TUYỂN CHỌN (/doi-ngu-gia-su)
