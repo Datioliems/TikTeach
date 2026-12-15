@@ -176,9 +176,9 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
         >
           <span>← Quay lại Danh sách lớp</span>
         </a>
-        <div className="flex flex-wrap items-center gap-4 text-[13px] font-medium text-[#51605A]">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[13px] font-medium text-[#51605A]">
           <span className="font-mono-tabular">Đăng ngày {formatDateVi(cls.createdAt)}</span>
-          <span aria-hidden="true">·</span>
+          <span aria-hidden="true" className="hidden sm:inline">·</span>
           <span>
             Hạn ứng tuyển: <DeadlineText deadlineIso={cls.applicationDeadline} />
           </span>
@@ -186,9 +186,33 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
       </div>
 
       {/* 60 / 40 Asymmetric Split Layout (Section 3.3 DESIGN.md) */}
-      <div className="grid gap-10 lg:grid-cols-12 lg:items-start">
+      <div className="grid gap-6 lg:grid-cols-12 lg:grid-rows-[auto_1fr] lg:items-start lg:gap-x-10 lg:gap-y-4">
+        <section aria-label="Tóm tắt lớp học" className="rounded-xl border border-[#D8DFDC] bg-white p-5 shadow-[var(--shadow-surface)] sm:p-6 lg:col-span-5 lg:col-start-8 lg:row-start-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="tt-kicker text-[#51605A]">Mã lớp {cls.code} · {cls.mode}</span>
+            <StatusBadge status={cls.status} />
+          </div>
+
+          <h1 className="mt-3 text-[30px] font-bold leading-tight text-[#0F241D]">
+            {cls.subject} {cls.grade}
+          </h1>
+          <p className="mt-1 text-[15px] text-[#51605A]">
+            {cls.district}
+          </p>
+          <p className="mt-2 break-words text-[15px] text-[#0F241D]">
+            <span className="font-semibold">Lịch học:</span> {cls.scheduleText}
+          </p>
+
+          <div className="mt-4 border-t border-[#D8DFDC] pt-4">
+            <span className="font-mono-tabular text-[26px] font-extrabold text-[#0F241D]">
+              {formatVnd(cls.feePerSession)}
+              <span className="text-[14px] font-medium text-[#51605A]"> / buổi</span>
+            </span>
+          </div>
+        </section>
+
         {/* Left Column (~60% = 7 cols): Visual Stack & Class Dossier */}
-        <div className="space-y-6 lg:col-span-7">
+        <div className="space-y-6 lg:col-span-7 lg:col-start-1 lg:row-span-2 lg:row-start-1">
           {(() => {
             const detailCover = getClassCoverImage(cls.subject, cls.grade);
             return (
@@ -264,33 +288,10 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
 
         {/* Right Column (~40% = 5 cols): Sticky Action & Priority Box */}
         <aside
-          className="rounded-xl border border-[#D8DFDC] bg-white p-6 shadow-[var(--shadow-surface)] lg:col-span-5"
+          className="rounded-xl border border-[#D8DFDC] bg-white p-5 shadow-[var(--shadow-surface)] sm:p-6 lg:col-span-5 lg:col-start-8 lg:row-start-2"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="tt-kicker text-[#51605A]">Mã lớp {cls.code} · {cls.mode}</span>
-            <StatusBadge status={cls.status} />
-          </div>
-
-          <h1 className="mt-3 text-[30px] font-bold leading-tight text-[#0F241D]">
-            {cls.subject} {cls.grade}
-          </h1>
-          <p className="mt-1 text-[15px] text-[#51605A]">
-            {cls.district}
-          </p>
-          <p className="mt-2 break-words text-[15px] text-[#0F241D]">
-            <span className="font-semibold">Lịch học:</span> {cls.scheduleText}
-          </p>
-
-          <div className="mt-4 border-y border-[#D8DFDC] py-4">
-            <span className="font-mono-tabular text-[26px] font-extrabold text-[#0F241D]">
-              {formatVnd(cls.feePerSession)}
-              <span className="text-[14px] font-medium text-[#51605A]"> / buổi</span>
-            </span>
-
-          </div>
-
           {/* Visual Variant / Candidate Selector Grid (Section 3.3 DESIGN.md) */}
-          <div className="mt-5">
+          <div>
             <div className="flex items-center justify-between">
               <p className="text-[14px] font-bold text-[#0F241D]">
                 Gia sư ứng tuyển ({candidateTutors.length})
@@ -632,7 +633,7 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
             <div>
               <p className="text-[12px] font-medium text-[#51605A]">Học phí đề xuất</p>
               <p className="font-mono-tabular text-[16px] font-bold text-[#0F241D]">
-                {formatVnd(cls.feePerSession)}/buổi
+                {formatVnd(cls.feePerSession)} / buổi
               </p>
             </div>
             <button
