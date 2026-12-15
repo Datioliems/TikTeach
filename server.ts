@@ -742,8 +742,6 @@ async function startServer() {
     return newAccId;
   }
 
-  const allowOtpPreview = (req: Request) => !IS_PROD && demoToolsAllowed(req) && !mailEnabled();
-  const otpUnavailable = (req: Request) => !mailEnabled() && !allowOtpPreview(req);
   const otpUnavailableMessage = 'Dịch vụ gửi mã qua email chưa sẵn sàng. Vui lòng thử lại sau.';
 
   app.post('/api/auth/register', (req, res) => {
@@ -809,7 +807,7 @@ async function startServer() {
     );
 
     const nowIso = new Date().toISOString();
-    if (otpUnavailable(req)) return res.status(503).json({ ok: false, error: otpUnavailableMessage });
+    if (!otpMailConfigured()) return res.status(503).json({ ok: false, error: otpUnavailableMessage });
     const newAccId = `acc-${Date.now()}-${crypto.randomInt(10, 99)}`;
     db.state.accounts.push({
       id: newAccId,
@@ -891,7 +889,6 @@ async function startServer() {
       ok: true,
       token,
       accountId: newAccId,
-      verificationOtpPreview: allowOtpPreview(req) ? verifyOtp.code : undefined,
       state: buildViewerState({ sub: newAccId, role, exp: Date.now() + 3600_000 }),
     });
   });
@@ -940,14 +937,13 @@ async function startServer() {
   app.post('/api/auth/resend-email-otp', requireAuth(), (req: AuthedRequest, res) => {
     const acc = db.state.accounts.find((a) => a.id === req.sessionClaims?.sub);
     if (!acc) return res.status(404).json({ ok: false, error: 'Không tìm thấy tài khoản.' });
-    if (otpUnavailable(req)) return res.status(503).json({ ok: false, error: otpUnavailableMessage });
+    if (!otpMailConfigured()) return res.status(503).json({ ok: false, error: otpUnavailableMessage });
     const verifyOtp = createOtpCode(acc.email, 'verify-email');
     db.secrets.otps[`verify:${acc.role}:${acc.email.toLowerCase()}`] = verifyOtp;
     queueAccountOtp(acc.email, verifyOtp.code, 'Xác thực email TikTeach');
     db.persistSecrets();
     return res.json({
       ok: true,
-      verificationOtpPreview: allowOtpPreview(req) ? verifyOtp.code : undefined,
     });
   });
 
@@ -1359,7 +1355,7 @@ async function startServer() {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       return res.status(400).json({ ok: false, error: 'Vui lòng nhập email hợp lệ.' });
     }
-    if (otpUnavailable(req)) return res.status(503).json({ ok: false, error: otpUnavailableMessage });
+    if (!otpMailConfigured()) return res.status(503).json({ ok: false, error: otpUnavailableMessage });
     const message = 'Nếu email thuộc một tài khoản TikTeach, hệ thống sẽ gửi mã có hiệu lực trong 15 phút. Hãy kiểm tra cả thư rác.';
     const matched = db.state.accounts.find(
       (a) =>
@@ -1384,9 +1380,6 @@ async function startServer() {
     return res.json({
       ok: true,
       message,
-      // Hộp thư giả lập: chỉ hiện mã khi chạy trên máy server (demo). Trên web công khai mà hiện mã
-      // thì ai cũng đặt lại được mật khẩu của người khác.
-      previewInboxOtp: allowOtpPreview(req) ? otp.code : undefined,
     });
   });
 

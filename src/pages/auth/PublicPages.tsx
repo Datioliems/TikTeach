@@ -239,59 +239,6 @@ export const HomePage: React.FC = () => {
         </div>
       </section>
 
-      {/* IMG-04 & IMG-05 Product Workspace Previews */}
-      <section className="mx-auto max-w-[1280px] px-4 py-16 sm:px-6">
-        <div className="grid gap-10 lg:grid-cols-12 lg:items-center">
-          <div data-gsap="reveal-up" className="lg:col-span-5">
-            <h2 className="tt-section-heading text-[#0F241D]">
-              Rõ ràng trên máy tính, thao tác gọn trên điện thoại
-            </h2>
-            <p className="mt-4 text-[16px] text-[#51605A]">
-              Phụ huynh dùng điện thoại dễ dàng xác nhận lịch dạy thử và chọn gia sư; gia sư theo dõi hạn thanh toán và nhật ký buổi học tại một nơi duy nhất.
-            </p>
-          </div>
-          <div data-gsap="stagger-group" className="grid gap-6 sm:grid-cols-3 lg:col-span-7 lg:items-center">
-            {/* Desktop Frame Preview (IMG-04) */}
-            <div data-gsap="stagger-item" className="overflow-hidden rounded-xl border border-[#D8DFDC] bg-white shadow-[0_12px_28px_rgba(15,36,29,0.08)] sm:col-span-2">
-              <div className="flex items-center gap-3 border-b border-[#D8DFDC] bg-[#ECEFED] px-3.5 py-2.5">
-                <div className="flex items-center gap-1.5" aria-hidden="true">
-                  <span className="h-2.5 w-2.5 rounded-full bg-[#C22E2E]/70" />
-                  <span className="h-2.5 w-2.5 rounded-full bg-[#E0633C]/80" />
-                  <span className="h-2.5 w-2.5 rounded-full bg-[#235699]/75" />
-                </div>
-                <span className="flex-1 rounded-md border border-[#D8DFDC] bg-white px-2.5 py-0.5 text-[12px] font-medium text-[#51605A]">
-                  tikteach.vn/phu-huynh/bai-dang
-                </span>
-              </div>
-              <div className="p-4">
-                <div className="space-y-3 rounded-lg border border-[#D8DFDC] bg-[#F6F8F7] p-3.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-[#0F241D]">Toán Lớp 11 · Cầu Giấy</span>
-                    <StatusBadge status="Đã ứng tuyển" />
-                  </div>
-                  <p className="text-[14px] text-[#51605A]">4 gia sư đã xác minh OCR đang chờ bạn chọn ưu tiên.</p>
-                  <div className="flex justify-between border-t border-[#D8DFDC] pt-3 text-[14px]">
-                    <span className="font-mono-tabular font-bold text-[#0F241D]">250.000 đ/buổi</span>
-                    <span className="font-semibold text-[#C84B28]">Chọn tối đa 3 gia sư</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Mobile Frame Preview (IMG-05) */}
-            <div data-gsap="stagger-item" className="rounded-[20px] border-2 border-[#0F241D] bg-[#0E1F19] p-4 text-white shadow-[0_12px_28px_rgba(15,36,29,0.14)]">
-              <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/25" aria-hidden="true" />
-              <p className="tt-caption text-[12px] text-[#E0633C]">Di động · Phụ huynh</p>
-              <p className="font-display mt-2 text-[17px] font-bold">Lịch dạy thử Hóa 12</p>
-              <p className="mt-1 text-[14px] text-[#BAC4C0]">19:00 · Phố Bạch Mai</p>
-              <div className="mt-4 rounded-lg bg-[#E0633C] px-3 py-2 text-center text-[14px] font-bold text-[#0F241D]">
-                Xác nhận lịch
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
       {/* Big Statement: 1-2 Days Matching */}
       <section className="border-t border-[#D8DFDC] bg-gradient-to-r from-[#FDF0EA] via-[#F6F8F7] to-[#E8F2EE] py-16">
         <div data-gsap="reveal-up" className="mx-auto max-w-[1280px] px-4 sm:px-6">
@@ -1051,7 +998,6 @@ export const RegisterPage: React.FC = () => {
   // Email OTP verification step after registration
   const [pendingVerify, setPendingVerify] = useState(false);
   const [otpCode, setOtpCode] = useState('');
-  const [otpPreview, setOtpPreview] = useState('');
   const [otpError, setOtpError] = useState('');
   const [otpSubmitting, setOtpSubmitting] = useState(false);
   const summaryRef = useRef<HTMLDivElement | null>(null);
@@ -1121,7 +1067,6 @@ export const RegisterPage: React.FC = () => {
       }
       return;
     }
-    setOtpPreview(res.verificationOtpPreview || '');
     setPendingVerify(true);
   };
 
@@ -1165,7 +1110,6 @@ export const RegisterPage: React.FC = () => {
       setOtpError(res.error || 'Không thể gửi lại mã.');
       return;
     }
-    if (res.verificationOtpPreview) setOtpPreview(res.verificationOtpPreview);
   };
 
   const activeErrorList = Object.entries(errors).filter(([, msg]) => Boolean(msg));
@@ -1181,18 +1125,6 @@ export const RegisterPage: React.FC = () => {
             Hồ sơ <strong className="text-[#0F241D]">{roleLabel}</strong> cho email{' '}
             <strong className="text-[#0F241D]">{email}</strong> đã được tạo. Nhập mã OTP 6 chữ số để hoàn tất xác thực.
           </p>
-
-          {otpPreview && (
-            <div role="status" className="mt-4 rounded-lg border border-[#235699]/40 bg-[#EBF2FB] p-4 text-[14px] text-[#0F241D]">
-              <p className="font-semibold text-[#235699]">Mã xác thực đã tạo:</p>
-              <p className="mt-1">
-                Mã xác thực email của bạn là:{' '}
-                <strong className="font-mono-tabular text-[18px] tracking-widest text-[#0F241D]">
-                  {otpPreview}
-                </strong>
-              </p>
-            </div>
-          )}
 
           {otpError && (
             <div role="alert" className="mt-4 rounded-lg border border-[#C22E2E]/40 bg-[#FDECEC] p-3.5 text-[14px] font-semibold text-[#C22E2E]">
@@ -1252,7 +1184,7 @@ export const RegisterPage: React.FC = () => {
   return (
     <div className="mx-auto max-w-[780px] px-4 py-10 sm:px-6">
       <div className="rounded-xl border border-[#D8DFDC] bg-white p-6 shadow-[var(--shadow-surface)] sm:p-8">
-        <p className="tt-kicker text-[#1B5E4A]">TikTeach Demo · Cổng khách</p>
+        <p className="tt-kicker text-[#1B5E4A]">TikTeach · Cổng khách</p>
         <h1 className="mt-1.5 text-[32px] font-bold text-[#0F241D]">Đăng ký tài khoản TikTeach</h1>
         <p className="mt-2 text-[15px] text-[#51605A]">
           Chọn vai trò phù hợp và dùng một địa chỉ email thử mà bạn có thể mở để nhận mã xác thực.
@@ -1584,6 +1516,8 @@ export const LoginPage: React.FC = () => {
       ? 'tutor'
       : 'parent';
 
+  const loginRef = useRef<HTMLDivElement>(null);
+  useHeroChoreography(loginRef, []);
   const googleEnabled = useGoogleEnabled();
   const [activeTab, setActiveTab] = useState<'parent' | 'tutor'>(initialTab);
   const [identifier, setIdentifier] = useState('');
@@ -1599,14 +1533,7 @@ export const LoginPage: React.FC = () => {
     setActiveTab(tab);
     setErrorMsg('');
     setRestrictedMsg('');
-    if (
-      !identifier.trim() ||
-      identifier === 'lananh.ph@example.vn' ||
-      identifier === 'minhkhoi.gs@example.vn' ||
-      identifier === 'ngocbich.gs@example.vn'
-    ) {
-      setIdentifier('');
-    }
+
   };
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -1631,11 +1558,11 @@ export const LoginPage: React.FC = () => {
   const tabLabel = activeTab === 'parent' ? 'Phụ huynh' : 'Gia sư';
 
   return (
-    <div className="mx-auto max-w-[580px] px-4 py-10 sm:px-6">
+    <div ref={loginRef} className="mx-auto max-w-[580px] px-4 py-10 sm:px-6">
       <div className="rounded-xl border border-[#D8DFDC] bg-white p-6 shadow-[var(--shadow-surface)] sm:p-8">
         <p className="tt-kicker text-[#1B5E4A]">Cổng Khách · Phụ huynh &amp; Gia sư</p>
-        <h1 className="mt-1.5 text-[30px] font-bold text-[#0F241D]">Đăng nhập tài khoản</h1>
-        <p className="mt-1.5 text-[14px] text-[#51605A]">
+        <h1 data-gsap="hero-title" className="mt-1.5 text-[30px] font-bold text-[#0F241D]">Đăng nhập tài khoản</h1>
+        <p data-gsap="hero-copy" className="mt-1.5 text-[14px] text-[#51605A]">
           Một địa chỉ email có thể đăng ký và đăng nhập riêng ở cả hai tab Phụ huynh và Gia sư.
         </p>
 
@@ -1935,7 +1862,6 @@ export const ForgotPasswordPage: React.FC = () => {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [statusMessage, setStatusMessage] = useState('');
-  const [previewInboxOtp, setPreviewInboxOtp] = useState('');
   const [expiresAt, setExpiresAt] = useState('');
   const [secondsLeft, setSecondsLeft] = useState(0);
   const [submitting, setSubmitting] = useState(false);
@@ -1980,7 +1906,6 @@ export const ForgotPasswordPage: React.FC = () => {
     setStatusMessage(
       res.message || 'Nếu email tồn tại trong hệ thống, mã OTP 6 chữ số đã được tạo (hiệu lực 15 phút).'
     );
-    setPreviewInboxOtp(res.previewInboxOtp || '');
     setExpiresAt(res.expiresAt || new Date(Date.now() + 15 * 60 * 1000).toISOString());
     setOtpCode('');
     setStep('reset');
@@ -2030,13 +1955,13 @@ export const ForgotPasswordPage: React.FC = () => {
   return (
     <div className="mx-auto max-w-[540px] px-4 py-10 sm:px-6">
       <div className="rounded-xl border border-[#D8DFDC] bg-white p-6 shadow-[var(--shadow-surface)] sm:p-8">
-        <p className="tt-kicker text-[#1B5E4A]">TikTeach Demo</p>
+        <p className="tt-kicker text-[#1B5E4A]">TikTeach</p>
         <h1 className="text-[32px] font-bold text-[#0F241D]">Khôi phục mật khẩu</h1>
 
         {step === 'request' && (
           <form onSubmit={handleRequestOtp} className="mt-5 space-y-4">
             <p className="text-[16px] text-[#51605A]">
-              Nhập email của tài khoản thử. Nếu tài khoản tồn tại và kênh email đã sẵn sàng, hệ thống sẽ gửi mã 6 chữ số có hiệu lực trong 15 phút.
+              Nhập email đã đăng ký. Nếu tài khoản tồn tại, hệ thống sẽ gửi mã 6 chữ số có hiệu lực trong 15 phút.
             </p>
             <div>
               <label htmlFor="fp-role" className="block text-[14px] font-semibold text-[#0F241D]">
@@ -2109,14 +2034,6 @@ export const ForgotPasswordPage: React.FC = () => {
                 </p>
               )}
             </div>
-
-            {previewInboxOtp && (
-              <div className="rounded-lg border border-[#235699]/40 bg-[#EBF2FB] p-3.5 text-[14px] text-[#0F241D]">
-                <span className="font-semibold text-[#235699]">Mã OTP đã tạo: </span>
-                <span>Dành cho {email}: </span>
-                <strong className="font-mono-tabular text-[17px] tracking-widest">{previewInboxOtp}</strong>
-              </div>
-            )}
 
             <div>
               <label htmlFor="fp-otp" className="block text-[14px] font-semibold text-[#0F241D]">

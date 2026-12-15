@@ -193,13 +193,13 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
             <StatusBadge status={cls.status} />
           </div>
 
-          <h1 className="mt-3 text-[30px] font-bold leading-tight text-[#0F241D]">
+          <h1 data-gsap="hero-title" className="mt-3 text-[30px] font-bold leading-tight text-[#0F241D]">
             {cls.subject} {cls.grade}
           </h1>
           <p className="mt-1 text-[15px] text-[#51605A]">
             {cls.district}
           </p>
-          <p className="mt-2 break-words text-[15px] text-[#0F241D]">
+          <p data-gsap="hero-copy" className="mt-2 break-words text-[15px] text-[#0F241D]">
             <span className="font-semibold">Lịch học:</span> {cls.scheduleText}
           </p>
 

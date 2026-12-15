@@ -80,9 +80,9 @@ interface TikTeachContextValue {
     email: string;
     phone: string;
     password: string;
-  }) => Promise<{ ok: boolean; error?: string; code?: string; verificationOtpPreview?: string }>;
+  }) => Promise<{ ok: boolean; error?: string; code?: string }>;
   verifyEmailOtp: (code: string) => Promise<{ ok: boolean; error?: string }>;
-  resendEmailOtp: () => Promise<{ ok: boolean; error?: string; verificationOtpPreview?: string }>;
+  resendEmailOtp: () => Promise<{ ok: boolean; error?: string }>;
   loginAccount: (
     identifier: string,
     password: string,
@@ -96,7 +96,7 @@ interface TikTeachContextValue {
     error?: string;
     message?: string;
     expiresAt?: string;
-    previewInboxOtp?: string;
+
   }>;
   resetPasswordWithOtp: (payload: {
     email: string;
@@ -337,11 +337,19 @@ function loadInitialShortlist(): string[] {
   } catch {
     // ignore
   }
-  return ['cls-1'];
+  return [];
 }
 
 export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [state, setState] = useState<TikTeachState>(() => createSeedState());
+  const [state, setState] = useState<TikTeachState>(() => ({
+    ...createSeedState(),
+    currentParentId: '',
+    currentTutorId: '',
+    currentAdminName: '',
+    accounts: [], tutors: [], classes: [], applications: [], trialSchedules: [], trialLogs: [],
+    transactions: [], disputes: [], reviews: [], notifications: [], messages: [], auditLogs: [],
+    offers: [], officialSchedules: [], reputationEvents: [],
+  }));
   const [urlState, setUrlState] = useState(() => ({
     path: window.location.pathname || '/',
     search: window.location.search || '',
@@ -653,7 +661,7 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const res = await apiFetch<{
         token?: string;
         code?: string;
-        verificationOtpPreview?: string;
+
       }>('/api/auth/register', {
         method: 'POST',
         body: JSON.stringify({ role, fullName, email, phone, password }),
@@ -669,7 +677,7 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       announce('Tạo tài khoản thành công.');
       return {
         ok: true,
-        verificationOtpPreview: res.verificationOtpPreview,
+
       };
     },
     [apiFetch, announce]
@@ -689,14 +697,14 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const resendEmailOtp: TikTeachContextValue['resendEmailOtp'] = useCallback(async () => {
-    const res = await apiFetch<{ verificationOtpPreview?: string }>(
+    const res = await apiFetch(
       '/api/auth/resend-email-otp',
       { method: 'POST' }
     );
     return {
       ok: res.ok,
       error: res.error,
-      verificationOtpPreview: res.verificationOtpPreview,
+
     };
   }, [apiFetch]);
 
@@ -774,7 +782,7 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const res = await apiFetch<{
         message?: string;
         expiresAt?: string;
-        previewInboxOtp?: string;
+
       }>('/api/auth/forgot-password', {
         method: 'POST',
         body: JSON.stringify({ email, role }),
@@ -784,7 +792,7 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         error: res.error,
         message: res.message,
         expiresAt: res.expiresAt,
-        previewInboxOtp: res.previewInboxOtp,
+
       };
     },
     [apiFetch]

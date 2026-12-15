@@ -100,6 +100,10 @@ function rowsToRecord<T>(rows: StoredRow[] | undefined): Record<string, T> {
   return Object.fromEntries((rows || []).map((r) => [r.key, r.data as T]));
 }
 
+const sampleCatalog = createSeedStateCore();
+const sampleClassIds = new Set(sampleCatalog.classes.map(({ id }) => id));
+const sampleTutorIds = new Set(sampleCatalog.tutors.map(({ id }) => id));
+
 export class TikTeachServerDb {
   public state!: TikTeachState;
   public secrets!: AuthSecretsStore;
@@ -474,7 +478,7 @@ export class TikTeachServerDb {
     const visibleClasses = this.state.classes.filter(
       (cls) =>
         isAdmin ||
-        cls.moderationStatus === 'Đã duyệt' ||
+        (cls.moderationStatus === 'Đã duyệt' && !sampleClassIds.has(cls.id)) ||
         (role === 'parent' && cls.parentId === accountId) ||
         (role === 'tutor' && cls.assignedTutorId === myTutorId)
     );
@@ -500,7 +504,7 @@ export class TikTeachServerDb {
       return { ...publicCls, selectedTutorIds: [] };
     });
 
-    const tutors = this.state.tutors.map((t) => {
+    const tutors = this.state.tutors.filter((t) => isAdmin || t.id === myTutorId || !sampleTutorIds.has(t.id)).map((t) => {
       if (isAdmin || (role === 'tutor' && t.userId === accountId)) return { ...t };
       const {
         frontImageUrl: _f,
