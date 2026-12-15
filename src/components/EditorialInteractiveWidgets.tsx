@@ -259,7 +259,6 @@ export const EditorialAccountMenu: React.FC = () => {
     peerCustomerRole,
     hasPeerCustomerAccount,
     navigate,
-    switchRole,
     switchCustomerRole,
     activatePeerRole,
     logout,
@@ -350,26 +349,20 @@ export const EditorialAccountMenu: React.FC = () => {
   ];
 
   const handleCustomerPeerAction = async (targetRole: 'parent' | 'tutor') => {
-    if (roleBusy) return;
+    if (roleBusy || !currentAccount || currentAccount.role === 'admin') return;
     setRoleMsg('');
     setRoleBusy(true);
-    if (currentAccount && (currentAccount.role === 'parent' || currentAccount.role === 'tutor')) {
-      const res = hasPeerCustomerAccount
-        ? await switchCustomerRole(targetRole)
-        : await activatePeerRole(targetRole);
-      setRoleBusy(false);
-      if (!res.ok) {
-        setRoleMsg(res.error || 'Không thể chuyển vai trò lúc này.');
-        return;
-      }
-      setActiveTab(targetRole);
-      navigate(targetRole === 'parent' ? '/phu-huynh/bai-dang' : '/gia-su/lop-cua-toi');
-      setOpen(false);
+    const res = hasPeerCustomerAccount
+      ? await switchCustomerRole(targetRole)
+      : await activatePeerRole(targetRole);
+    setRoleBusy(false);
+    if (!res.ok) {
+      setRoleMsg(res.error || 'Không thể chuyển vai trò lúc này.');
       return;
     }
-    setRoleBusy(false);
-    switchRole(targetRole);
     setActiveTab(targetRole);
+    navigate(targetRole === 'parent' ? '/phu-huynh/bai-dang' : '/gia-su/lop-cua-toi');
+    setOpen(false);
   };
 
   const isStaff = state.currentRole === 'admin';
@@ -641,7 +634,7 @@ export const EditorialAccountMenu: React.FC = () => {
                     ) : (
                       <div className="space-y-2 rounded-lg border border-[#D8DFDC] bg-[#F6F8F7] p-3">
                         <p className="text-[12px] font-semibold text-[#51605A]">
-                          Cổng Khách · {tabTitle} (1 email dùng được cả 2 vai trò)
+                          Cổng Khách · {tabTitle}
                         </p>
                         <div className="grid grid-cols-2 gap-2">
                           <button
@@ -650,7 +643,7 @@ export const EditorialAccountMenu: React.FC = () => {
                               navigate(`/dang-nhap?vaiTro=${selectedTabRole}`);
                               setOpen(false);
                             }}
-                            className={`tt-press inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg text-[13px] font-semibold text-white ${
+                            className={`tt-press inline-flex min-h-[44px] select-none items-center justify-center gap-1.5 rounded-lg text-[13px] font-semibold text-white ${
                               selectedTabRole === 'parent'
                                 ? 'bg-[#C84B28] hover:bg-[#A33A1C]'
                                 : 'bg-[#0F241D] hover:bg-[#1B5E4A]'
@@ -665,20 +658,12 @@ export const EditorialAccountMenu: React.FC = () => {
                               navigate(`/dang-ky?vaiTro=${selectedTabRole}`);
                               setOpen(false);
                             }}
-                            className="tt-press inline-flex min-h-[38px] items-center justify-center rounded-lg border border-[#D8DFDC] bg-white text-[13px] font-semibold text-[#0F241D] hover:bg-[#ECEFED]"
+                            className="tt-press inline-flex min-h-[44px] select-none items-center justify-center rounded-lg border border-[#D8DFDC] bg-white text-[13px] font-semibold text-[#0F241D] hover:bg-[#ECEFED]"
                           >
-                            Đăng ký {tabTitle}
+                            Đăng ký
                           </button>
                         </div>
-                        {state.currentRole !== selectedTabRole && (
-                          <button
-                            type="button"
-                            onClick={() => switchRole(selectedTabRole)}
-                            className="w-full text-left text-[12px] font-semibold text-[#1B5E4A] hover:text-[#C84B28]"
-                          >
-                            Xem thử không gian {tabTitle} →
-                          </button>
-                        )}
+
                       </div>
                     )}
 
