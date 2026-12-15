@@ -84,6 +84,10 @@ export const ResilientImage: React.FC<{
   const [failed, setFailed] = useState(false);
   const resolvedSrc = LEGACY_IMAGE_MAP[src] || src;
 
+  useEffect(() => {
+    setFailed(false);
+  }, [resolvedSrc]);
+
   if (failed || !resolvedSrc) {
     return (
       <div
@@ -198,7 +202,7 @@ export const ConfirmModal: React.FC<{
       aria-modal="true"
       aria-labelledby="confirm-modal-title"
     >
-      <div className="tt-popover-in w-full max-w-lg rounded-xl border border-[#D8DFDC] bg-white p-6 shadow-[0_20px_48px_rgba(15, 36, 29,0.18)]">
+      <div className="tt-popover-in w-full max-w-lg rounded-xl border border-[#D8DFDC] bg-white p-6 shadow-[0_20px_48px_rgba(15,36,29,0.18)]">
         <h2 id="confirm-modal-title" className="font-display text-[22px] font-bold leading-tight text-[#0F241D]">
           {title}
         </h2>

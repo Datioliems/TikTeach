@@ -502,7 +502,7 @@ export const MascotScene: React.FC<MascotSceneProps> = ({
 
   return (
     <div
-      className={`relative overflow-hidden rounded-xl border border-[#D8DFDC] shadow-[0_12px_32px_rgba(15, 36, 29,0.09)] ${
+      className={`relative overflow-hidden rounded-xl border border-[#D8DFDC] shadow-[0_12px_32px_rgba(15,36,29,0.09)] ${
         variant === 'hero' ? 'bg-[#ECEFED] min-h-[380px] md:min-h-[460px]' : 'bg-[#ECEFED] h-[250px]'
       } ${className}`}
     >

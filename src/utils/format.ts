@@ -118,7 +118,7 @@ export function getStatusMeta(status: ClassStatus): StatusVisualMeta {
       return {
         status,
         group: 'neutral',
-        primaryActionLabel: 'Chọn 1 gia sư phù hợp',
+        primaryActionLabel: 'Chọn tối đa 3 gia sư',
         shape: 'square',
         containerClass: 'bg-[#E8F2EE] text-[#0F241D] border-[#C1DBD1]',
       };
@@ -126,7 +126,7 @@ export function getStatusMeta(status: ClassStatus): StatusVisualMeta {
       return {
         status,
         group: 'info',
-        primaryActionLabel: 'Gia sư xác nhận nhận lớp',
+        primaryActionLabel: 'Thanh toán phí nhận lớp',
         shape: 'diamond',
         containerClass: 'bg-[#FDF0EA] text-[#9A3412] border-[#F0C4B4]',
       };
@@ -179,13 +179,6 @@ export function getStatusMeta(status: ClassStatus): StatusVisualMeta {
         containerClass: 'bg-[#FDECEC] text-[#C22E2E] border-[#C22E2E]/45',
       };
     case 'Kết thúc sau dạy thử':
-      return {
-        status,
-        group: 'danger',
-        primaryActionLabel: 'Xem kết quả xử lý, đánh giá',
-        shape: 'x',
-        containerClass: 'bg-[#FDECEC] text-[#C22E2E] border-[#C22E2E]/45',
-      };
     case 'Đã kết thúc':
       return {
         status,

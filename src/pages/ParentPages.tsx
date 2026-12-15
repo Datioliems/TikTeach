@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   CheckCircle2,
   MapPin,
   ShieldCheck,
@@ -8,15 +10,7 @@ import {
 } from 'lucide-react';
 import { IMAGE_ASSETS } from '../data/seedData';
 import { useTikTeach } from '../store/TikTeachContext';
-import {
-  ClassApplication,
-  ClassOffer,
-  ClassPosting,
-  ModerationStatus,
-  OfficialSchedule,
-  OfficialScheduleSlot,
-  TrialLog,
-} from '../types/tikteach';
+import { ClassPosting } from '../types/tikteach';
 import { usePerceivedLoading } from '../components/ui/EditorialSkeletons';
 import {
   ConfirmModal,
@@ -26,7 +20,6 @@ import {
   StatusBadge,
 } from '../components/ui/SharedUI';
 import {
-  daysBetween,
   detectContactViolation,
   formatDateTimeVi,
   formatDateVi,
@@ -132,6 +125,10 @@ export const ParentCreatePostPage: React.FC = () => {
   return (
     <div className="mx-auto max-w-[1200px] px-4 py-6 sm:px-6 sm:py-8">
       <div className="border-b border-[#D8DFDC] pb-5">
+        <a href="/" onClick={(event) => { event.preventDefault(); navigate('/'); }}
+          className="mb-4 inline-flex min-h-[44px] items-center font-semibold text-[#1B5E4A] hover:underline">
+          ← Quay về trang chủ
+        </a>
         <p className="tt-kicker text-[#C84B28]">Bước {step}/3</p>
         <h1 className="mt-1 text-[28px] font-bold leading-tight text-[#0F241D] sm:text-[32px]">
           Đăng bài tìm gia sư
@@ -266,7 +263,7 @@ export const ParentCreatePostPage: React.FC = () => {
                 <div className="pt-2">
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={async () => {
                       const errs = validateStep(1);
                       if (errs.length) {
                         setErrors(errs);
@@ -382,7 +379,7 @@ export const ParentCreatePostPage: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={async () => {
                       const errs = validateStep(2);
                       if (errs.length) {
                         setErrors(errs);
@@ -450,13 +447,13 @@ export const ParentCreatePostPage: React.FC = () => {
                         setErrors(errs);
                         return;
                       }
-                      const res = await submitNewClass();
-                      if (!res.ok || !res.createdClass) {
-                        setErrors([res.error || 'Không thể gửi bài đăng, vui lòng thử lại.']);
+                      const result = await submitNewClass();
+                      if (!result.ok || !result.createdClass) {
+                        setErrors([result.error || 'Không thể gửi bài đăng.']);
                         return;
                       }
                       setDirty(false);
-                      setSubmittedClass(res.createdClass);
+                      setSubmittedClass(result.createdClass);
                     }}
                     className="tt-press min-h-[44px] rounded-lg bg-[#0F241D] px-7 text-[15px] font-semibold text-white hover:bg-[#1B5E4A]"
                   >
@@ -538,46 +535,9 @@ export const ParentMyPostsPage: React.FC = () => {
   const [editingPost, setEditingPost] = useState<ClassPosting | null>(null);
   const [editSchedule, setEditSchedule] = useState('');
   const [editRequirements, setEditRequirements] = useState('');
-  const [resubmitPending, setResubmitPending] = useState(false);
-  const [resubmitError, setResubmitError] = useState('');
-  const [closePending, setClosePending] = useState(false);
-  const [closeError, setCloseError] = useState('');
   const isPostsLoading = usePerceivedLoading([activeTab], 160);
 
   const myPosts = state.classes.filter((c) => c.parentId === state.currentParentId);
-  const appCountByClass = new Map<string, number>();
-  for (const a of state.applications) {
-    appCountByClass.set(a.classId, (appCountByClass.get(a.classId) || 0) + 1);
-  }
-
-  const handleResubmit = async () => {
-    if (!editingPost || resubmitPending) return;
-    setResubmitPending(true);
-    setResubmitError('');
-    const res = await resubmitClass(editingPost.id, {
-      scheduleText: editSchedule,
-      requirements: editRequirements,
-    });
-    setResubmitPending(false);
-    if (!res.ok) {
-      setResubmitError(res.error || 'Không thể gửi lại bài đăng, vui lòng thử lại.');
-      return;
-    }
-    setEditingPost(null);
-  };
-
-  const handleClosePost = async (reason: string) => {
-    if (!closingId || closePending) return;
-    setClosePending(true);
-    setCloseError('');
-    const res = await closeClassPost(closingId, reason);
-    setClosePending(false);
-    if (!res.ok) {
-      setCloseError(res.error || 'Không thể đóng bài đăng, vui lòng thử lại.');
-      return;
-    }
-    setClosingId(null);
-  };
 
   const filteredPosts = myPosts.filter((c) => {
     if (activeTab === 'cho-duyet') return c.moderationStatus !== 'Đã duyệt' && c.status !== 'Đã hủy';
@@ -612,9 +572,6 @@ export const ParentMyPostsPage: React.FC = () => {
       <div className="flex flex-col gap-4 border-b border-[#D8DFDC] pb-5 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-[28px] font-bold text-[#0F241D] sm:text-[32px]">Bài đăng của tôi</h1>
-          <p className="mt-1 text-[16px] text-[#51605A]">
-            Theo dõi trạng thái từng lớp học và thao tác nhanh trên điện thoại.
-          </p>
         </div>
         <a
           href="/phu-huynh/dang-bai"
@@ -664,27 +621,21 @@ export const ParentMyPostsPage: React.FC = () => {
         >
           <div className="space-y-5">
             {filteredPosts.map((post) => {
-              const appCount = appCountByClass.get(post.id) || 0;
+              const appCount = state.applications.filter((a) => a.classId === post.id).length;
 
               let primaryAction: { label: string; onClick: () => void } = {
                 label: 'Xem ứng viên',
                 onClick: () => navigate(`/phu-huynh/bai-dang/${post.id}`),
               };
 
-              if (post.moderationStatus === 'Yêu cầu sửa') {
+              if (post.moderationStatus === 'Yêu cầu sửa' || post.moderationStatus === 'Từ chối') {
                 primaryAction = {
                   label: 'Sửa và gửi lại',
                   onClick: () => {
                     setEditingPost(post);
                     setEditSchedule(post.scheduleText);
                     setEditRequirements(post.requirements);
-                    setResubmitError('');
                   },
-                };
-              } else if (post.moderationStatus === 'Từ chối' || post.moderationStatus === 'Bị chặn') {
-                primaryAction = {
-                  label: 'Xem lý do kiểm duyệt',
-                  onClick: () => navigate(`/phu-huynh/bai-dang/${post.id}`),
                 };
               } else if (post.status === 'Chờ dạy thử' || post.status === 'Đã mở thông tin') {
                 primaryAction = {
@@ -713,7 +664,9 @@ export const ParentMyPostsPage: React.FC = () => {
                         </span>
                         <StatusBadge status={post.status} />
                         {post.moderationStatus !== 'Đã duyệt' && (
-                          <ModerationBadge status={post.moderationStatus} />
+                          <span className="rounded-md border border-[#9A3412]/40 bg-[#FDF0EA] px-2.5 py-0.5 text-[13px] font-semibold text-[#9A3412]">
+                            Duyệt: {post.moderationStatus}
+                          </span>
                         )}
                       </div>
                       <h2 className="mt-2.5 text-[20px] font-bold leading-snug text-[#0F241D]">
@@ -773,10 +726,7 @@ export const ParentMyPostsPage: React.FC = () => {
                       {['Đang tuyển', 'Đã ứng tuyển'].includes(post.status) && (
                         <button
                           type="button"
-                          onClick={() => {
-                            setCloseError('');
-                            setClosingId(post.id);
-                          }}
+                          onClick={() => setClosingId(post.id)}
                           className="font-semibold text-[#C22E2E] hover:underline"
                         >
                           Đóng bài đăng
@@ -807,7 +757,7 @@ export const ParentMyPostsPage: React.FC = () => {
           aria-labelledby="resubmit-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F241D]/50 p-4"
         >
-          <div className="tt-popover-in w-full max-w-lg rounded-xl border border-[#0F241D]/20 bg-white p-6 shadow-[0_20px_48px_rgba(15, 36, 29,0.18)]">
+          <div className="tt-popover-in w-full max-w-lg rounded-xl border border-[#0F241D]/20 bg-white p-6 shadow-[0_20px_48px_rgba(15,36,29,0.18)]">
             <h2 id="resubmit-title" className="text-[22px] font-bold text-[#0F241D]">
               Sửa và gửi lại bài {editingPost.code}
             </h2>
@@ -837,27 +787,26 @@ export const ParentMyPostsPage: React.FC = () => {
                 />
               </div>
             </div>
-            {resubmitError && (
-              <p role="alert" className="mt-4 rounded-lg border border-[#C22E2E]/40 bg-[#FDECEC] p-3 text-[14px] font-semibold text-[#C22E2E]">
-                {resubmitError}
-              </p>
-            )}
             <div className="mt-6 flex justify-end gap-3">
               <button
                 type="button"
-                disabled={resubmitPending}
                 onClick={() => setEditingPost(null)}
-                className="tt-press min-h-[44px] rounded-lg border border-[#D8DFDC] bg-white px-5 text-[14px] font-semibold text-[#0F241D] hover:border-[#0F241D] hover:bg-[#ECEFED] disabled:opacity-50"
+                className="tt-press min-h-[44px] rounded-lg border border-[#D8DFDC] bg-white px-5 text-[14px] font-semibold text-[#0F241D] hover:border-[#0F241D] hover:bg-[#ECEFED]"
               >
                 Hủy
               </button>
               <button
                 type="button"
-                disabled={resubmitPending}
-                onClick={handleResubmit}
-                className="tt-press min-h-[44px] rounded-lg bg-[#0F241D] px-5 text-[14px] font-semibold text-white hover:bg-[#1B5E4A] disabled:opacity-50"
+                onClick={() => {
+                  resubmitClass(editingPost.id, {
+                    scheduleText: editSchedule,
+                    requirements: editRequirements,
+                  });
+                  setEditingPost(null);
+                }}
+                className="tt-press min-h-[44px] rounded-lg bg-[#0F241D] px-5 text-[14px] font-semibold text-white hover:bg-[#1B5E4A]"
               >
-                {resubmitPending ? 'Đang gửi...' : 'Gửi duyệt lại'}
+                Gửi duyệt lại
               </button>
             </div>
           </div>
@@ -873,366 +822,31 @@ export const ParentMyPostsPage: React.FC = () => {
         danger
         requireReason
         reasonLabel="Lý do đóng bài"
-        disableConfirm={closePending}
-        onCancel={() => {
-          if (!closePending) setClosingId(null);
+        onCancel={() => setClosingId(null)}
+        onConfirm={(reason) => {
+          if (closingId) closeClassPost(closingId, reason);
+          setClosingId(null);
         }}
-        onConfirm={handleClosePost}
-      >
-        {closeError ? (
-          <p role="alert" className="text-[14px] font-semibold text-[#C22E2E]">
-            {closeError}
-          </p>
-        ) : null}
-      </ConfirmModal>
+      />
     </div>
   );
 };
 
 /* ============================================================================
- * THÀNH PHẦN DÙNG CHUNG CHO TRANG PHỤ HUYNH
+ * PG-10 · CHI TIẾT BÀI ĐĂNG VÀ ỨNG VIÊN (CHỌN TỐI ĐA 3 + LÊN/XUỐNG)
  * ========================================================================== */
-const BTN_PRIMARY =
-  'tt-press min-h-[44px] rounded-lg bg-[#0F241D] px-5 text-[15px] font-semibold text-white hover:bg-[#1B5E4A] disabled:opacity-50';
-const BTN_SECONDARY =
-  'tt-press inline-flex min-h-[44px] items-center rounded-lg border border-[#D8DFDC] bg-white px-5 text-[15px] font-semibold text-[#0F241D] hover:border-[#0F241D] hover:bg-[#ECEFED] disabled:opacity-50';
-const BTN_DANGER =
-  'tt-press min-h-[44px] rounded-lg border border-[#C22E2E] px-5 text-[15px] font-semibold text-[#C22E2E] hover:bg-[#FDECEC] disabled:opacity-50';
-const INPUT_CLASS = 'mt-1.5 min-h-[44px] w-full rounded-lg border border-[#D8DFDC] bg-white px-3 text-[16px]';
-const TEXTAREA_CLASS = 'mt-1.5 w-full rounded-lg border border-[#D8DFDC] px-3 py-2 text-[16px]';
-
-const WEEKDAY_LABELS: Record<number, string> = {
-  1: 'Thứ 2',
-  2: 'Thứ 3',
-  3: 'Thứ 4',
-  4: 'Thứ 5',
-  5: 'Thứ 6',
-  6: 'Thứ 7',
-  7: 'Chủ nhật',
-};
-
-const todayYmd = () => new Date().toISOString().slice(0, 10);
-
-const InlineError: React.FC<{ message: string }> = ({ message }) =>
-  message ? (
-    <p role="alert" className="mt-3 rounded-lg border border-[#C22E2E]/40 bg-[#FDECEC] p-3 text-[14px] font-semibold text-[#C22E2E]">
-      {message}
-    </p>
-  ) : null;
-
-const ModerationBadge: React.FC<{ status: ModerationStatus }> = ({ status }) => {
-  const tone =
-    status === 'Bị chặn' || status === 'Từ chối'
-      ? 'border-[#C22E2E]/50 bg-[#FDECEC] text-[#C22E2E]'
-      : status === 'Đã duyệt'
-      ? 'border-[#1B5E4A]/50 bg-[#E8F2EE] text-[#0F241D]'
-      : 'border-[#9A3412]/40 bg-[#FDF0EA] text-[#9A3412]';
-  return (
-    <span className={`rounded-md border px-2.5 py-0.5 text-[13px] font-semibold ${tone}`}>Duyệt: {status}</span>
-  );
-};
-
-/* ---------- 2.2.1: Sửa và gửi lại bài (khi QTV yêu cầu sửa) ---------- */
-const ResubmitForm: React.FC<{ cls: ClassPosting; onDone: () => void }> = ({ cls, onDone }) => {
-  const { resubmitClass } = useTikTeach();
-  const [scheduleText, setScheduleText] = useState(cls.scheduleText);
-  const [requirements, setRequirements] = useState(cls.requirements);
-  const [studentNote, setStudentNote] = useState(cls.studentNote);
-  const [feePerSession, setFeePerSession] = useState(cls.feePerSession);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState('');
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (pending) return;
-    const leak =
-      detectContactViolation(requirements) || detectContactViolation(studentNote) || detectContactViolation(scheduleText);
-    if (leak) {
-      setError(leak);
-      return;
-    }
-    setPending(true);
-    setError('');
-    const res = await resubmitClass(cls.id, { scheduleText, requirements, studentNote, feePerSession });
-    setPending(false);
-    if (!res.ok) {
-      setError(res.error || 'Không thể gửi lại bài đăng, vui lòng thử lại.');
-      return;
-    }
-    onDone();
-  };
-
-  return (
-    <form onSubmit={handleSubmit} className="mt-4 space-y-3 rounded-lg border border-[#D8DFDC] bg-[#ECEFED]/50 p-4">
-      <div>
-        <label htmlFor={`rs-sch-${cls.id}`} className="block text-[14px] font-semibold text-[#0F241D]">
-          Lịch học dự kiến
-        </label>
-        <input
-          id={`rs-sch-${cls.id}`}
-          type="text"
-          value={scheduleText}
-          onChange={(e) => setScheduleText(e.target.value)}
-          className={INPUT_CLASS}
-        />
-      </div>
-      <div>
-        <label htmlFor={`rs-fee-${cls.id}`} className="block text-[14px] font-semibold text-[#0F241D]">
-          Học phí dự kiến (đ/buổi)
-        </label>
-        <input
-          id={`rs-fee-${cls.id}`}
-          type="number"
-          step={10000}
-          value={feePerSession}
-          onChange={(e) => setFeePerSession(Number(e.target.value))}
-          className={`font-mono-tabular ${INPUT_CLASS}`}
-        />
-      </div>
-      <div>
-        <label htmlFor={`rs-req-${cls.id}`} className="block text-[14px] font-semibold text-[#0F241D]">
-          Yêu cầu với gia sư
-        </label>
-        <textarea
-          id={`rs-req-${cls.id}`}
-          rows={3}
-          value={requirements}
-          onChange={(e) => setRequirements(e.target.value)}
-          className={TEXTAREA_CLASS}
-        />
-      </div>
-      <div>
-        <label htmlFor={`rs-note-${cls.id}`} className="block text-[14px] font-semibold text-[#0F241D]">
-          Ghi chú trình độ học sinh
-        </label>
-        <textarea
-          id={`rs-note-${cls.id}`}
-          rows={2}
-          value={studentNote}
-          onChange={(e) => setStudentNote(e.target.value)}
-          className={TEXTAREA_CLASS}
-        />
-      </div>
-      <InlineError message={error} />
-      <div className="flex flex-wrap justify-end gap-3">
-        <button type="button" disabled={pending} onClick={onDone} className={BTN_SECONDARY}>
-          Hủy
-        </button>
-        <button type="submit" disabled={pending} className={BTN_PRIMARY}>
-          {pending ? 'Đang gửi...' : 'Gửi duyệt lại'}
-        </button>
-      </div>
-    </form>
-  );
-};
-
-/* ---------- 2.2.1: Trạng thái kiểm duyệt + lịch sử ---------- */
-const ModerationPanel: React.FC<{ cls: ClassPosting }> = ({ cls }) => {
-  const { navigate } = useTikTeach();
-  const [editing, setEditing] = useState(false);
-  const history = cls.moderationHistory || [];
-  const status = cls.moderationStatus;
-  const isBad = status === 'Bị chặn' || status === 'Từ chối';
-  const flags = cls.autoCheck && !cls.autoCheck.passed ? cls.autoCheck.flags : [];
-
-  return (
-    <section
-      aria-labelledby={`mod-title-${cls.id}`}
-      className={`mt-5 rounded-xl border bg-white p-5 shadow-[var(--shadow-surface)] ${
-        isBad ? 'border-[#C22E2E]/50' : 'border-[#D8DFDC]'
-      }`}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <h2 id={`mod-title-${cls.id}`} className="text-[18px] font-bold text-[#0F241D]">
-            Kiểm duyệt bài đăng
-          </h2>
-          <ModerationBadge status={status} />
-          <span className="font-mono-tabular text-[13px] text-[#51605A]">Phiên bản {cls.revision || 1}</span>
-        </div>
-        {status === 'Chờ duyệt' && <DeadlineText deadlineIso={cls.approvalDeadline} prefix="Hạn duyệt" />}
-      </div>
-
-      {status === 'Bị chặn' && (
-        <div role="alert" className="mt-3 rounded-lg border border-[#C22E2E]/50 bg-[#FDECEC] p-4 text-[14px] text-[#0F241D]">
-          <p className="flex items-center gap-2 font-bold text-[#C22E2E]">
-            <AlertTriangle className="h-5 w-5 shrink-0" aria-hidden="true" />
-            Bài đăng đã bị chặn do vi phạm chính sách
-          </p>
-          <p className="mt-1">
-            Bài đăng không hiển thị công khai và không thể sửa hoặc gửi lại. Nếu bạn cho rằng đây là nhầm lẫn, vui lòng gửi
-            khiếu nại.
-          </p>
-          <button type="button" onClick={() => navigate('/khieu-nai')} className="mt-2 font-semibold text-[#1B5E4A] underline underline-offset-4">
-            Gửi khiếu nại
-          </button>
-        </div>
-      )}
-      {status === 'Từ chối' && (
-        <p role="alert" className="mt-3 rounded-lg border border-[#C22E2E]/40 bg-[#FDECEC] p-3 text-[14px] text-[#0F241D]">
-          <strong className="text-[#C22E2E]">Bài đăng bị từ chối.</strong> Bài này không thể gửi lại; bạn có thể đăng một
-          bài mới với nội dung phù hợp.
-        </p>
-      )}
-
-      {cls.moderationReason && (
-        <div className="mt-3 rounded-lg border border-[#9A3412]/40 bg-[#FDF0EA] p-3 text-[14px] text-[#9A3412]">
-          <strong>Lý do từ quản trị viên:</strong> {cls.moderationReason}
-        </div>
-      )}
-
-      {flags.length > 0 && status === 'Chờ duyệt' && (
-        <p className="mt-3 text-[14px] text-[#9A3412]">
-          Hệ thống tự động đánh dấu cần kiểm tra kỹ:{' '}
-          {flags.map((f) => `"${f.keyword}" (${f.category})`).join(', ')}.
-        </p>
-      )}
-
-      {status === 'Yêu cầu sửa' &&
-        (editing ? (
-          <ResubmitForm cls={cls} onDone={() => setEditing(false)} />
-        ) : (
-          <button type="button" onClick={() => setEditing(true)} className={`mt-4 ${BTN_PRIMARY}`}>
-            Sửa và gửi lại
-          </button>
-        ))}
-
-      {history.length > 0 && (
-        <div className="mt-5 border-t border-[#D8DFDC] pt-4">
-          <h3 className="text-[15px] font-bold text-[#0F241D]">Lịch sử kiểm duyệt</h3>
-          <ol className="mt-2 space-y-2 border-l-2 border-[#D8DFDC] pl-4">
-            {history.map((ev, idx) => (
-              <li key={`${ev.at}-${idx}`} className="text-[14px]">
-                <p className="text-[#0F241D]">
-                  <span className="font-mono-tabular font-bold text-[#1B5E4A]">Lần {ev.revision}</span> ·{' '}
-                  <strong>{ev.action}</strong> · {ev.actor}
-                </p>
-                <p className="font-mono-tabular text-[13px] text-[#51605A]">{formatDateTimeVi(ev.at)}</p>
-                {ev.reason && <p className="mt-0.5 text-[#51605A]">Lý do: {ev.reason}</p>}
-              </li>
-            ))}
-          </ol>
-        </div>
-      )}
-    </section>
-  );
-};
-
-/* ---------- 2.2.3: Trạng thái yêu cầu nhận lớp ---------- */
-const OfferStatusPanel: React.FC<{ offer: ClassOffer; tutorName: string; onOpenTrial: () => void }> = ({
-  offer,
-  tutorName,
-  onOpenTrial,
-}) => {
-  const feeLine = (
-    <p className="mt-1 text-[14px] text-[#51605A]">
-      Phí nhận lớp (gia sư thanh toán):{' '}
-      <span className="font-mono-tabular font-semibold text-[#0F241D]">{formatVnd(offer.feeAmount)}</span> (
-      {Math.round(offer.feeRate * 100)}% học phí tháng đầu)
-    </p>
-  );
-
-  if (offer.status === 'Chờ gia sư phản hồi') {
-    return (
-      <div className="mt-5 rounded-xl border border-[#1B5E4A]/50 bg-[#E8F2EE]/55 p-5">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <p className="text-[16px] font-bold text-[#0F241D]">
-              Đã gửi yêu cầu nhận lớp tới {tutorName} (lượt {offer.roundNo})
-            </p>
-            <p className="mt-1 text-[14px] text-[#51605A]">
-              Đang chờ gia sư xác nhận nhận lớp. Nếu gia sư từ chối hoặc không phản hồi đúng hạn, bạn có thể chọn gia sư khác.
-            </p>
-            {feeLine}
-          </div>
-          <DeadlineText deadlineIso={offer.respondDeadline} prefix="Hạn gia sư phản hồi" />
-        </div>
-      </div>
-    );
-  }
-  if (offer.status === 'Chờ thanh toán') {
-    return (
-      <div className="mt-5 rounded-xl border border-[#1B5E4A]/50 bg-[#E8F2EE]/55 p-5">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <p className="text-[16px] font-bold text-[#0F241D]">{tutorName} đã nhận lời — Chờ thanh toán</p>
-            <p className="mt-1 text-[14px] text-[#51605A]">
-              Gia sư đang thanh toán phí nhận lớp. Thông tin liên hệ của hai bên chỉ được mở sau khi thanh toán thành công.
-            </p>
-            {feeLine}
-          </div>
-          {offer.paymentDeadline && <DeadlineText deadlineIso={offer.paymentDeadline} prefix="Hạn thanh toán" />}
-        </div>
-      </div>
-    );
-  }
-  if (offer.status === 'Đã thanh toán') {
-    return (
-      <div className="mt-5 rounded-xl border border-[#1B5E4A]/50 bg-[#E8F2EE]/55 p-5">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <p className="flex items-center gap-2 text-[16px] font-bold text-[#0F241D]">
-              <CheckCircle2 className="h-5 w-5 shrink-0 text-[#1B5E4A]" aria-hidden="true" />
-              {tutorName} đã thanh toán phí nhận lớp
-            </p>
-            <p className="mt-1 text-[14px] text-[#51605A]">Thông tin liên hệ đã được mở. Hãy thống nhất lịch dạy thử.</p>
-          </div>
-          <button type="button" onClick={onOpenTrial} className={BTN_PRIMARY}>
-            Sắp xếp lịch dạy thử
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  const reopenMsg =
-    offer.status === 'Gia sư từ chối'
-      ? `${tutorName} đã từ chối nhận lớp${offer.declineReason ? `: ${offer.declineReason}` : '.'}`
-      : offer.status === 'Hết hạn phản hồi'
-      ? `${tutorName} không phản hồi yêu cầu nhận lớp đúng hạn.`
-      : offer.status === 'Quá hạn thanh toán'
-      ? `${tutorName} chưa thanh toán phí nhận lớp đúng hạn.`
-      : 'Yêu cầu nhận lớp trước đó đã bị hủy.';
-  return (
-    <div role="status" className="mt-5 rounded-xl border border-[#9A3412]/40 bg-[#FDF0EA] p-5">
-      <p className="text-[16px] font-bold text-[#9A3412]">{reopenMsg}</p>
-      <p className="mt-1 text-[14px] text-[#0F241D]">Danh sách ứng viên đã được mở lại — vui lòng chọn một gia sư khác.</p>
-    </div>
-  );
-};
-
-/* ============================================================================
- * PG-10 · CHI TIẾT BÀI ĐĂNG VÀ ỨNG VIÊN (CHỌN 1 GIA SƯ THEO XẾP HẠNG)
- * ========================================================================== */
-const LOCKING_OFFER_STATUSES: ClassOffer['status'][] = ['Chờ gia sư phản hồi', 'Chờ thanh toán', 'Đã thanh toán'];
-
 export const ParentPostDetailPage: React.FC<{ classId: string }> = ({ classId }) => {
   const { state, navigate, selectTutorsForClass } = useTikTeach();
-  const isCandidatesLoading = usePerceivedLoading([classId], 180);
-  const [summaryOpen, setSummaryOpen] = useState(true);
-  const [pickedTutorId, setPickedTutorId] = useState('');
-  const [sortBy, setSortBy] = useState<'rank' | 'distance'>('rank');
-  const [maxDistanceKm, setMaxDistanceKm] = useState<number | null>(null);
-  const [submitError, setSubmitError] = useState('');
-  const [pending, setPending] = useState(false);
-
   const cls = state.classes.find((c) => c.id === classId) || state.classes[0];
-  if (!cls) {
-    return (
-      <div className="mx-auto max-w-[1200px] px-4 py-8 sm:px-6">
-        <p className="text-[16px] text-[#51605A]">Không tìm thấy bài đăng.</p>
-      </div>
-    );
-  }
+  const apps = state.applications.filter((a) => a.classId === cls.id);
+  const isCandidatesLoading = usePerceivedLoading([classId], 180);
 
-  const tutorById = new Map(state.tutors.map((t) => [t.id, t]));
-  const apps = state.applications
-    .filter((a) => a.classId === cls.id)
-    .sort(
-      (a, b) =>
-        (a.rankNo ?? Number.MAX_SAFE_INTEGER) - (b.rankNo ?? Number.MAX_SAFE_INTEGER) ||
-        (b.rankScore ?? b.matchScore) - (a.rankScore ?? a.matchScore)
-    );
+  const [summaryOpen, setSummaryOpen] = useState(true);
+  const [selectedOrder, setSelectedOrder] = useState<string[]>(cls.selectedTutorIds || []);
+  const [submitError, setSubmitError] = useState('');
+  const [sortBy, setSortBy] = useState<'match' | 'distance'>('match');
+  const [maxDistanceKm, setMaxDistanceKm] = useState<number | null>(null);
+
   const classGeo = findHanoiPoint(cls.district);
   const enrichedApps = apps
     .map((app) => {
@@ -1245,62 +859,30 @@ export const ParentPostDetailPage: React.FC<{ classId: string }> = ({ classId })
           : calculateHanoiCommute(classGeo, homeDist);
       return { app, tutor, homeDist, commute };
     })
-    .filter((candidate): candidate is NonNullable<typeof candidate> => Boolean(candidate))
-    .filter(
-      ({ commute }) =>
-        maxDistanceKm === null || cls.mode === 'Trực tuyến' || commute.km <= maxDistanceKm
-    )
+    .filter((x): x is NonNullable<typeof x> => Boolean(x))
+    .filter(({ commute }) => (maxDistanceKm === null || cls.mode === 'Trực tuyến' ? true : commute.km <= maxDistanceKm))
     .sort((a, b) =>
-      sortBy === 'distance'
-        ? a.commute.km - b.commute.km
-        : (a.app.rankNo ?? Number.MAX_SAFE_INTEGER) - (b.app.rankNo ?? Number.MAX_SAFE_INTEGER) ||
-          (b.app.rankScore ?? b.app.matchScore) - (a.app.rankScore ?? a.app.matchScore)
+      sortBy === 'distance' ? a.commute.km - b.commute.km : b.app.matchScore - a.app.matchScore
     );
-  const classOffers = (state.offers || [])
-    .filter((o) => o.classId === cls.id)
-    .sort((a, b) => Date.parse(b.sentAt) - Date.parse(a.sentAt));
-  const currentOffer =
-    (cls.activeOfferId ? classOffers.find((o) => o.id === cls.activeOfferId) : undefined) || classOffers[0];
-  const offerLocked = Boolean(cls.unlockedAt) || Boolean(currentOffer && LOCKING_OFFER_STATUSES.includes(currentOffer.status));
-  const canSelect =
-    cls.moderationStatus === 'Đã duyệt' && ['Đang tuyển', 'Đã ứng tuyển'].includes(cls.status) && !offerLocked;
 
-  const isAppSelectable = (app: ClassApplication) => {
-    const tutor = tutorById.get(app.tutorId);
-    return (
-      (app.status ?? 'Đã nộp') === 'Đã nộp' &&
-      Boolean(tutor) &&
-      !tutor!.isBusyElsewhere &&
-      !['Tạm hạn chế', 'Chặn'].includes(tutor!.restriction)
-    );
-  };
-  const selectableIds = new Set(apps.filter(isAppSelectable).map((a) => a.tutorId));
-  const effectivePick = canSelect && selectableIds.has(pickedTutorId) ? pickedTutorId : '';
-  const pickedTutor = effectivePick ? tutorById.get(effectivePick) : undefined;
-
-  const maxApplicants = cls.maxApplicants ?? state.config.maxApplicants ?? 5;
-  const wMatch = state.config.rankWeightMatch ?? 0.7;
-  const wRep = Math.round((1 - wMatch) * 100) / 100;
-
-  const lockReason = !canSelect
-    ? cls.moderationStatus !== 'Đã duyệt'
-      ? 'Bài đăng cần được duyệt trước khi chọn gia sư.'
-      : offerLocked
-      ? 'Đã có gia sư được chọn cho lớp này.'
-      : 'Lớp không còn ở giai đoạn chọn gia sư.'
-    : '';
-
-  const handleSubmit = async () => {
-    if (!effectivePick || pending) return;
-    setPending(true);
+  const toggleSelect = (tutorId: string) => {
     setSubmitError('');
-    const res = await selectTutorsForClass(cls.id, [effectivePick]);
-    setPending(false);
-    if (!res.ok) {
-      setSubmitError(res.error || 'Không thể gửi lựa chọn, vui lòng thử lại.');
-      return;
-    }
-    setPickedTutorId('');
+    setSelectedOrder((prev) => {
+      if (prev.includes(tutorId)) return prev.filter((id) => id !== tutorId);
+      if (prev.length >= 3) return prev;
+      return [...prev, tutorId];
+    });
+  };
+
+  const moveOrder = (index: number, direction: -1 | 1) => {
+    setSelectedOrder((prev) => {
+      const target = index + direction;
+      if (target < 0 || target >= prev.length) return prev;
+      const copy = [...prev];
+      const [moved] = copy.splice(index, 1);
+      copy.splice(target, 0, moved);
+      return copy;
+    });
   };
 
   return (
@@ -1310,7 +892,6 @@ export const ParentPostDetailPage: React.FC<{ classId: string }> = ({ classId })
           <div className="flex flex-wrap items-center gap-2.5">
             <span className="font-mono-tabular text-[14px] font-bold text-[#1B5E4A]">{cls.code}</span>
             <StatusBadge status={cls.status} />
-            {cls.moderationStatus !== 'Đã duyệt' && <ModerationBadge status={cls.moderationStatus} />}
           </div>
           <h1 className="mt-2 text-[28px] font-bold leading-tight text-[#0F241D] sm:text-[32px]">
             {cls.subject} — {cls.grade} ({cls.district})
@@ -1332,46 +913,42 @@ export const ParentPostDetailPage: React.FC<{ classId: string }> = ({ classId })
             <strong>Hình thức &amp; lịch học:</strong> {cls.mode} · {cls.scheduleText} ·{' '}
             <span className="font-mono-tabular font-bold">{formatVnd(cls.feePerSession)}/buổi</span>
           </p>
-          <p className="mt-2 text-[15px] text-[#51605A]">{cls.requirements}</p>
-          {cls.moderationStatus === 'Đã duyệt' && (
-            <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-[#D8DFDC] pt-3 text-[14px]">
-              <span className="font-mono-tabular font-semibold text-[#0F241D]" aria-live="polite">
-                {apps.length}/{maxApplicants} ứng viên
-              </span>
-              {cls.applicationDeadline && ['Đang tuyển', 'Đã ứng tuyển'].includes(cls.status) && (
-                <DeadlineText deadlineIso={cls.applicationDeadline} prefix="Hạn nhận hồ sơ" />
-              )}
-            </div>
-          )}
+          <p className="mt-2 text-[15px] leading-relaxed text-[#51605A]">{cls.requirements}</p>
         </section>
       )}
 
-      {(cls.moderationStatus !== 'Đã duyệt' || (cls.moderationHistory?.length ?? 0) > 0) && (
-        <ModerationPanel key={`${cls.id}-${cls.revision || 1}`} cls={cls} />
+      {cls.assignedTutorId && (
+        <div className="mt-5 rounded-xl border border-[#1B5E4A]/50 bg-[#E8F2EE]/55 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <p className="text-[16px] font-bold text-[#0F241D]">
+                Lớp đã chốt gia sư ưu tiên số 1:{' '}
+                {state.tutors.find((t) => t.id === cls.assignedTutorId)?.fullName}
+              </p>
+              <p className="mt-1 text-[15px] text-[#51605A]">
+                Hệ thống đã khóa chốt 1 gia sư duy nhất và đang chờ gia sư thanh toán phí nhận lớp.
+              </p>
+            </div>
+            {cls.paymentDeadline && <DeadlineText deadlineIso={cls.paymentDeadline} prefix="Hạn thanh toán" />}
+          </div>
+        </div>
       )}
 
-      {currentOffer && (
-        <OfferStatusPanel
-          offer={currentOffer}
-          tutorName={tutorById.get(currentOffer.tutorId)?.fullName || 'Gia sư'}
-          onOpenTrial={() => navigate(`/phu-huynh/lop/${cls.id}/day-thu`)}
-        />
-      )}
-
+      {/* Mobile-first Sort & Distance Filter Bar */}
       {apps.length > 0 && (
         <div className="mt-5 flex flex-col gap-3 rounded-xl border border-[#D8DFDC] bg-[#F6F8F7] p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[14px] font-semibold text-[#51605A]">Sắp xếp:</span>
             <button
               type="button"
-              onClick={() => setSortBy('rank')}
+              onClick={() => setSortBy('match')}
               className={`tt-press min-h-[40px] rounded-lg px-3.5 text-[14px] font-semibold ${
-                sortBy === 'rank'
+                sortBy === 'match'
                   ? 'bg-[#0F241D] text-white'
                   : 'border border-[#D8DFDC] bg-white text-[#0F241D]'
               }`}
             >
-              Theo xếp hạng
+              Phù hợp nhất
             </button>
             <button
               type="button"
@@ -1382,924 +959,330 @@ export const ParentPostDetailPage: React.FC<{ classId: string }> = ({ classId })
                   : 'border border-[#D8DFDC] bg-white text-[#0F241D]'
               }`}
             >
-              Gần nhất
+              Gần nhà nhất
             </button>
           </div>
-          <label className="flex items-center gap-2 text-[14px] font-semibold text-[#51605A]">
-            Khoảng cách tối đa
-            <select
-              value={maxDistanceKm ?? ''}
-              onChange={(event) =>
-                setMaxDistanceKm(event.target.value ? Number(event.target.value) : null)
-              }
-              className="min-h-[40px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[14px] text-[#0F241D]"
-            >
-              <option value="">Tất cả</option>
-              <option value="3">≤ 3 km</option>
-              <option value="5">≤ 5 km</option>
-              <option value="10">≤ 10 km</option>
-            </select>
-          </label>
+
+          {cls.mode !== 'Trực tuyến' && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[14px] font-semibold text-[#51605A]">Khoảng cách:</span>
+              {[
+                { label: 'Tất cả', val: null },
+                { label: '≤ 3 km', val: 3 },
+                { label: '≤ 5 km', val: 5 },
+              ].map((opt) => (
+                <button
+                  key={opt.label}
+                  type="button"
+                  onClick={() => setMaxDistanceKm(opt.val)}
+                  className={`tt-press min-h-[40px] rounded-lg px-3.5 text-[14px] font-semibold ${
+                    maxDistanceKm === opt.val
+                      ? 'bg-[#1B5E4A] text-white'
+                      : 'border border-[#D8DFDC] bg-white text-[#0F241D]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
-      {cls.moderationStatus === 'Đã duyệt' && (
-        <div className="mt-6 grid gap-8 lg:grid-cols-12">
-          <div className="lg:col-span-8">
-            <StateGuard
-              isLoading={isCandidatesLoading}
-              loadingVariant="list"
-              skeletonCount={3}
-              isEmpty={enrichedApps.length === 0}
-              emptyTitle={
-                apps.length > 0
-                  ? 'Không có gia sư nào trong khoảng cách đã chọn.'
-                  : 'Chưa có gia sư ứng tuyển. Chúng tôi sẽ báo khi có.'
-              }
-              emptyActionLabel={apps.length > 0 ? 'Xóa bộ lọc khoảng cách' : undefined}
-              onEmptyAction={apps.length > 0 ? () => setMaxDistanceKm(null) : undefined}
-            >
-              <fieldset className="space-y-4">
-                <legend className="sr-only">Chọn một gia sư cho lớp {cls.code}</legend>
-                {enrichedApps.map(({ app, tutor, homeDist, commute }) => {
-                  const selectable = selectableIds.has(tutor.id);
-                  const isPicked = effectivePick === tutor.id;
-                  const appStatus = app.status ?? 'Đã nộp';
-                  const inputId = `pick-${cls.id}-${tutor.id}`;
+      <div className="mt-6 grid gap-8 lg:grid-cols-12">
+        <div className="lg:col-span-8">
+          <StateGuard
+            isLoading={isCandidatesLoading}
+            loadingVariant="list"
+            skeletonCount={3}
+            isEmpty={enrichedApps.length === 0}
+            emptyTitle={
+              apps.length === 0
+                ? 'Chưa có gia sư ứng tuyển. Chúng tôi sẽ báo khi có.'
+                : 'Không có ứng viên nào trong bán kính đã chọn.'
+            }
+            emptyActionLabel={apps.length > 0 ? 'Hiện tất cả ứng viên' : undefined}
+            onEmptyAction={apps.length > 0 ? () => setMaxDistanceKm(null) : undefined}
+          >
+            <div className="space-y-5">
+              {enrichedApps.map(({ app, tutor, homeDist, commute }) => {
+                const isSelected = selectedOrder.includes(tutor.id);
+                const limitReached = selectedOrder.length >= 3 && !isSelected;
+                const unavailable = Boolean(tutor.isBusyElsewhere);
 
-                  return (
-                    <article
-                      key={app.id}
-                      className={`rounded-xl border p-5 shadow-[var(--shadow-surface)] transition-colors ${
-                        !selectable && appStatus === 'Đã nộp'
-                          ? 'border-[#D8DFDC] bg-[#ECEFED] opacity-80'
-                          : isPicked
-                          ? 'border-[#1B5E4A] bg-white ring-1 ring-[#1B5E4A]/20'
-                          : 'border-[#D8DFDC] bg-white hover:border-[#AEB9B4]'
-                      }`}
-                    >
-                      <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
-                        <ResilientImage
-                          src={tutor.avatarUrl || IMAGE_ASSETS.tutorAvatar}
-                          alt={`Ảnh đại diện gia sư ${tutor.fullName}`}
-                          width={144}
-                          height={144}
-                          className="h-24 w-24 shrink-0 rounded-lg border border-[#D8DFDC] object-cover"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-start justify-between gap-2">
-                            <div>
-                              <p className="font-mono-tabular text-[13px] font-bold text-[#1B5E4A]">
-                                Hạng #{app.rankNo ?? '—'}
-                              </p>
-                              <h2 className="font-display text-[21px] font-bold text-[#0F241D]">{tutor.fullName}</h2>
-                              <p className="tt-caption text-[14px] text-[#51605A]">
-                                {tutor.university} · {tutor.major}
-                              </p>
-                            </div>
-                            <div className="rounded-lg border border-[#F0C4B4] bg-[#FDF0EA] px-3 py-1.5 text-right">
-                              <p className="font-display text-[17px] font-bold tabular-nums text-[#C84B28]">
-                                Điểm xếp hạng {(app.rankScore ?? app.matchScore).toFixed(1)}
-                              </p>
-                              <p className="font-mono-tabular text-[13px] font-medium text-[#0F241D]">
-                                Phù hợp {app.matchScore}/100 · Uy tín {tutor.reputationScore}
-                              </p>
-                              <p className="font-mono-tabular text-[13px] font-medium text-[#0F241D]">
-                                Đề xuất: {formatVnd(app.proposedFee ?? tutor.expectedFee)}/buổi
-                              </p>
-                            </div>
+                return (
+                  <article
+                    key={app.id}
+                    className={`rounded-xl border p-5 shadow-[var(--shadow-surface)] transition-colors sm:p-6 ${
+                      unavailable
+                        ? 'border-[#D8DFDC] bg-[#ECEFED] opacity-80'
+                        : isSelected
+                        ? 'border-[#1B5E4A] bg-white ring-1 ring-[#1B5E4A]/20'
+                        : 'border-[#D8DFDC] bg-white hover:border-[#AEB9B4]'
+                    }`}
+                  >
+                    <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+                      <ResilientImage
+                        src={tutor.avatarUrl || IMAGE_ASSETS.tutorAvatar}
+                        alt={`Ảnh đại diện gia sư ${tutor.fullName}`}
+                        width={144}
+                        height={144}
+                        className="h-24 w-24 shrink-0 rounded-lg border border-[#D8DFDC] object-cover"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-col justify-between gap-2.5 sm:flex-row sm:items-start">
+                          <div>
+                            <h2 className="font-display text-[21px] font-bold text-[#0F241D]">{tutor.fullName}</h2>
+                            <p className="tt-caption text-[15px] text-[#51605A]">
+                              {tutor.university} · {tutor.major}
+                            </p>
                           </div>
-
-                          {appStatus !== 'Đã nộp' && (
-                            <p className="mt-2 inline-block rounded-md border border-[#9A3412]/40 bg-[#FDF0EA] px-2.5 py-0.5 text-[13px] font-semibold text-[#9A3412]">
-                              {appStatus}
+                          <div className="rounded-lg border border-[#F0C4B4] bg-[#FDF0EA] px-3.5 py-2 sm:text-right">
+                            <p className="font-display text-[17px] font-bold tabular-nums text-[#C84B28]">
+                              {app.matchScore}/100 điểm phù hợp
                             </p>
-                          )}
-                          {appStatus === 'Đã nộp' && !selectable && (
-                            <p className="mt-2 inline-block rounded-md border border-[#9A3412]/40 bg-[#FDF0EA] px-2.5 py-0.5 text-[13px] font-semibold text-[#9A3412]">
-                              Không còn khả dụng
+                            <p className="font-mono-tabular text-[14px] font-medium text-[#0F241D]">
+                              Uy tín: {tutor.reputationScore} · {formatVnd(tutor.expectedFee)}/buổi
                             </p>
-                          )}
+                          </div>
+                        </div>
 
-                          <p className="mt-3 text-[15px] text-[#0F241D]">{app.intro}</p>
-
-                          <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-[#D8DFDC] bg-[#F6F8F7] px-3.5 py-2.5 text-[14px]">
-                            {cls.mode === 'Trực tuyến' ? (
-                              <span className="font-semibold text-[#235699]">
-                                Dạy trực tuyến · Không cần di chuyển
-                              </span>
-                            ) : (
-                              <>
+                        {/* Distance Indicator for Parent */}
+                        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#D8DFDC] bg-[#F6F8F7] px-3.5 py-2.5 text-[14px]">
+                          {cls.mode === 'Trực tuyến' ? (
+                            <span className="font-semibold text-[#235699]">Dạy trực tuyến · Không cần di chuyển</span>
+                          ) : (
+                            <>
+                              <span className="inline-flex items-center gap-1.5 text-[#0F241D]">
                                 <MapPin className="h-4 w-4 shrink-0 text-[#C84B28]" aria-hidden="true" />
-                                <span className="text-[#0F241D]">
-                                  Từ <strong>{homeDist}</strong> đến {cls.district}:{' '}
+                                <span>
+                                  Từ <strong>{homeDist}</strong> → {cls.district}:{' '}
                                   <strong className="font-mono-tabular text-[#1B5E4A]">
                                     ~{commute.km} km (~{commute.minutes} phút)
                                   </strong>
                                 </span>
-                              </>
-                            )}
-                          </div>
-
-                          <div className="mt-3 border-t border-[#D8DFDC] pt-3">
-                            <p className="text-[14px] font-semibold text-[#0F241D]">Tiêu chí đánh giá độ phù hợp:</p>
-                            <ul className="mt-1.5 grid gap-1.5 sm:grid-cols-2">
-                              {app.matchCriteria.map((cr, idx) => (
-                                <li key={idx} className="text-[14px] text-[#51605A]">
-                                  <span className="font-mono-tabular font-bold text-[#0F241D]">+{cr.points}đ</span>{' '}
-                                  {cr.label}
-                                </li>
-                              ))}
-                            </ul>
-                          </div>
-
-                          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-                            <a
-                              href={`/gia-su/${tutor.id}`}
-                              onClick={(e) => {
-                                e.preventDefault();
-                                navigate(`/gia-su/${tutor.id}`);
-                              }}
-                              className="text-[14px] font-semibold text-[#1B5E4A] underline underline-offset-4 hover:text-[#0F241D]"
-                            >
-                              Xem hồ sơ chi tiết
-                            </a>
-
-                            {canSelect && (
-                              <label
-                                htmlFor={inputId}
-                                className={`tt-press inline-flex min-h-[42px] items-center gap-2 rounded-lg border px-4 text-[14px] font-semibold ${
-                                  !selectable
-                                    ? 'cursor-not-allowed border-[#D8DFDC] bg-[#ECEFED] text-[#51605A]'
-                                    : isPicked
-                                    ? 'cursor-pointer border-[#0F241D] bg-[#0F241D] text-white'
-                                    : 'cursor-pointer border-[#0F241D] bg-white text-[#0F241D] hover:bg-[#ECEFED]'
+                              </span>
+                              <span
+                                className={`rounded px-2 py-0.5 text-[13px] font-semibold ${
+                                  commute.band === 'Rất gần'
+                                    ? 'bg-[#E8F2EE] text-[#1B5E4A]'
+                                    : commute.band === 'Thuận tiện'
+                                    ? 'bg-[#EBF2FB] text-[#235699]'
+                                    : 'bg-[#FDF0EA] text-[#9A3412]'
                                 }`}
                               >
-                                <input
-                                  id={inputId}
-                                  type="radio"
-                                  name={`pick-tutor-${cls.id}`}
-                                  value={tutor.id}
-                                  checked={isPicked}
-                                  disabled={!selectable || pending}
-                                  onChange={() => {
-                                    setSubmitError('');
-                                    setPickedTutorId(tutor.id);
-                                  }}
-                                  className="h-4 w-4 accent-[#0F241D]"
-                                />
-                                <span>{!selectable ? 'Không thể chọn' : isPicked ? 'Đã chọn' : 'Chọn gia sư này'}</span>
-                              </label>
-                            )}
-                          </div>
+                                {commute.band}
+                              </span>
+                            </>
+                          )}
+                        </div>
+
+                        {unavailable && (
+                          <p className="mt-2.5 inline-block rounded-md border border-[#9A3412]/40 bg-[#FDF0EA] px-2.5 py-1 text-[14px] font-semibold text-[#9A3412]">
+                            Không còn khả dụng (đã nhận lớp khác)
+                          </p>
+                        )}
+
+                        <p className="mt-3 text-[15px] leading-relaxed text-[#0F241D]">{app.intro}</p>
+
+                        {/* Match Criteria Breakdown */}
+                        <div className="mt-3 border-t border-[#D8DFDC] pt-3">
+                          <p className="text-[14px] font-semibold text-[#0F241D]">
+                            Tiêu chí đánh giá độ phù hợp:
+                          </p>
+                          <ul className="mt-2 grid gap-2 sm:grid-cols-2">
+                            {app.matchCriteria.map((cr, idx) => (
+                              <li key={idx} className="text-[14px] text-[#51605A]">
+                                <span className="font-mono-tabular font-bold text-[#0F241D]">
+                                  +{cr.points}đ
+                                </span>{' '}
+                                {cr.label}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+
+                        <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                          <a
+                            href={`/gia-su/${tutor.id}`}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              navigate(`/gia-su/${tutor.id}`);
+                            }}
+                            className="inline-flex min-h-[40px] items-center text-[15px] font-semibold text-[#1B5E4A] underline underline-offset-4 hover:text-[#0F241D]"
+                          >
+                            Xem hồ sơ chi tiết
+                          </a>
+
+                          {!cls.assignedTutorId && (
+                            <label
+                              className={`tt-press inline-flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-2 rounded-lg border px-4 text-[15px] font-semibold sm:w-auto ${
+                                limitReached || unavailable
+                                  ? 'cursor-not-allowed border-[#D8DFDC] bg-[#ECEFED] text-[#51605A]'
+                                  : isSelected
+                                  ? 'border-[#0F241D] bg-[#0F241D] text-white'
+                                  : 'border-[#0F241D] bg-white text-[#0F241D] hover:bg-[#ECEFED]'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={isSelected}
+                                disabled={limitReached || unavailable}
+                                onChange={() => toggleSelect(tutor.id)}
+                                className="h-4 w-4 accent-[#0F241D]"
+                              />
+                              <span>
+                                {unavailable
+                                  ? 'Không còn khả dụng'
+                                  : limitReached
+                                  ? 'Đã đủ tối đa 3 gia sư'
+                                  : isSelected
+                                  ? `Đã chọn (#${selectedOrder.indexOf(tutor.id) + 1})`
+                                  : 'Chọn gia sư này'}
+                              </span>
+                            </label>
+                          )}
                         </div>
                       </div>
-                    </article>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </StateGuard>
+        </div>
+
+        {/* Right Priority Ranking Panel */}
+        <aside id="priority-ranking-panel" className="lg:col-span-4">
+          <div className="rounded-xl border border-[#0F241D]/20 bg-white p-5 shadow-[var(--shadow-surface)]">
+            <div className="flex items-center justify-between">
+              <h2 className="text-[18px] font-bold text-[#0F241D]">Xếp thứ tự ưu tiên</h2>
+              <span aria-live="polite" className="font-mono-tabular text-[15px] font-bold text-[#1B5E4A]">
+                Đã chọn {selectedOrder.length}/3
+              </span>
+            </div>
+            <p className="mt-1 text-[14px] text-[#51605A]">
+              Dùng nút Lên hoặc Xuống để điều chỉnh ưu tiên.
+            </p>
+
+            {selectedOrder.length === 0 ? (
+              <p className="mt-4 rounded-lg border border-dashed border-[#D8DFDC] p-4 text-[15px] text-[#51605A]">
+                Chọn từ 1 đến tối đa 3 gia sư ở danh sách.
+              </p>
+            ) : (
+              <ol className="mt-4 space-y-2.5">
+                {selectedOrder.map((tId, idx) => {
+                  const tutor = state.tutors.find((t) => t.id === tId);
+                  if (!tutor) return null;
+                  return (
+                    <li
+                      key={tId}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-[#D8DFDC] bg-[#ECEFED] px-3.5 py-2.5"
+                    >
+                      <div className="min-w-0">
+                        <span className="font-mono-tabular text-[13px] font-bold text-[#1B5E4A]">
+                          Ưu tiên {idx + 1}
+                        </span>
+                        <p className="truncate text-[15px] font-semibold text-[#0F241D]">
+                          {tutor.fullName}
+                        </p>
+                      </div>
+                      {!cls.assignedTutorId && (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => moveOrder(idx, -1)}
+                            aria-label={`Đưa ${tutor.fullName} lên trên`}
+                            className="tt-press inline-flex h-10 w-10 items-center justify-center rounded-md border border-[#D8DFDC] bg-white text-[#0F241D] hover:bg-[#E8F2EE]/40 disabled:opacity-40"
+                          >
+                            <ArrowUp className="h-4 w-4" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === selectedOrder.length - 1}
+                            onClick={() => moveOrder(idx, 1)}
+                            aria-label={`Đưa ${tutor.fullName} xuống dưới`}
+                            className="tt-press inline-flex h-10 w-10 items-center justify-center rounded-md border border-[#D8DFDC] bg-white text-[#0F241D] hover:bg-[#E8F2EE]/40 disabled:opacity-40"
+                          >
+                            <ArrowDown className="h-4 w-4" aria-hidden="true" />
+                          </button>
+                        </div>
+                      )}
+                    </li>
                   );
                 })}
-              </fieldset>
-            </StateGuard>
-          </div>
+              </ol>
+            )}
 
-          <aside className="lg:col-span-4">
-            <div className="sticky top-24 rounded-xl border border-[#0F241D]/20 bg-white p-5 shadow-[var(--shadow-surface)]">
-              <div className="flex items-center justify-between">
-                <h2 className="text-[18px] font-bold text-[#0F241D]">Chọn 1 gia sư</h2>
-                <span className="font-mono-tabular text-[15px] font-bold text-[#1B5E4A]">
-                  {apps.length}/{maxApplicants} ứng viên
-                </span>
-              </div>
-              <p className="mt-1 text-[14px] text-[#51605A]">
-                Ứng viên được xếp hạng theo {wMatch} × điểm phù hợp + {wRep} × điểm uy tín. Bạn chọn đúng một gia sư; hệ
-                thống gửi yêu cầu nhận lớp và gia sư cần xác nhận trước khi thanh toán phí.
+            {submitError && (
+              <p role="alert" className="mt-3 text-[14px] font-semibold text-[#C22E2E]">
+                {submitError}
               </p>
+            )}
 
-              {canSelect ? (
-                <p
-                  aria-live="polite"
-                  className="mt-4 rounded-lg border border-dashed border-[#D8DFDC] p-4 text-[14px] text-[#0F241D]"
-                >
-                  {pickedTutor ? (
-                    <>
-                      Đã chọn: <strong>{pickedTutor.fullName}</strong>
-                    </>
-                  ) : (
-                    'Chưa chọn gia sư nào trong danh sách.'
-                  )}
-                </p>
-              ) : (
-                <p className="mt-4 rounded-lg border border-[#D8DFDC] bg-[#ECEFED] p-4 text-[14px] text-[#51605A]">
-                  {lockReason}
-                </p>
-              )}
-
-              <InlineError message={submitError} />
-
-              {canSelect && (
-                <button
-                  type="button"
-                  disabled={!effectivePick || pending}
-                  onClick={handleSubmit}
-                  className="tt-press mt-5 min-h-[48px] w-full rounded-lg bg-[#0F241D] px-5 text-[15px] font-semibold text-white hover:bg-[#1B5E4A] disabled:opacity-50"
-                >
-                  {pending ? 'Đang gửi yêu cầu...' : 'Gửi yêu cầu nhận lớp'}
-                </button>
-              )}
-            </div>
-          </aside>
-        </div>
-      )}
-    </div>
-  );
-};
-
-/* ---------- 2.2.4 HĐ3: phụ huynh đề xuất lịch dạy thử ---------- */
-const TrialProposalForm: React.FC<{ cls: ClassPosting; onDone?: () => void }> = ({ cls, onDone }) => {
-  const { state, proposeTrialSchedule } = useTikTeach();
-  const [date, setDate] = useState('');
-  const [time, setTime] = useState('19:00');
-  const [mode, setMode] = useState<'Trực tiếp' | 'Trực tuyến'>(cls.mode);
-  const [location, setLocation] = useState('');
-  const [note, setNote] = useState('');
-  const [riskAck, setRiskAck] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState('');
-
-  const warningDays = state.config.trialWarningDays;
-  const diffDays = date && cls.unlockedAt ? daysBetween(cls.unlockedAt, date) : 0;
-  const isOver = diffDays > warningDays;
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (pending) return;
-    if (!date) {
-      setError('Vui lòng chọn ngày dạy thử.');
-      return;
-    }
-    if (!location.trim()) {
-      setError(mode === 'Trực tuyến' ? 'Vui lòng nhập nền tảng học trực tuyến.' : 'Vui lòng nhập địa điểm học.');
-      return;
-    }
-    if (isOver && !riskAck) {
-      setError('Vui lòng xác nhận lưu ý về quyền hoàn tiền khi lịch vượt quá mốc cảnh báo.');
-      return;
-    }
-    setPending(true);
-    setError('');
-    const res = await proposeTrialSchedule(cls.id, {
-      date,
-      time,
-      mode,
-      location: location.trim(),
-      riskAck: isOver ? riskAck : false,
-      note: note.trim() || undefined,
-    });
-    setPending(false);
-    if (!res.ok) {
-      setError(res.error || 'Không thể gửi đề xuất lịch, vui lòng thử lại.');
-      return;
-    }
-    onDone?.();
-  };
-
-  return (
-    <form onSubmit={handleSubmit} className="rounded-xl border border-[#D8DFDC] bg-white p-6 shadow-[var(--shadow-surface)]">
-      <h2 className="text-[20px] font-bold text-[#0F241D]">Đề xuất lịch dạy thử</h2>
-      <p className="mt-1 text-[14px] text-[#51605A]">Gia sư sẽ nhận thông báo và xác nhận hoặc từ chối kèm lý do.</p>
-      <div className="mt-4 grid gap-4 sm:grid-cols-2">
-        <div>
-          <label htmlFor={`tp-date-${cls.id}`} className="block text-[14px] font-semibold text-[#0F241D]">
-            Ngày học
-          </label>
-          <input
-            id={`tp-date-${cls.id}`}
-            type="date"
-            min={todayYmd()}
-            value={date}
-            onChange={(e) => {
-              setDate(e.target.value);
-              setRiskAck(false);
-            }}
-            className={`font-mono-tabular ${INPUT_CLASS}`}
-          />
-        </div>
-        <div>
-          <label htmlFor={`tp-time-${cls.id}`} className="block text-[14px] font-semibold text-[#0F241D]">
-            Giờ bắt đầu
-          </label>
-          <input
-            id={`tp-time-${cls.id}`}
-            type="time"
-            value={time}
-            onChange={(e) => setTime(e.target.value)}
-            className={`font-mono-tabular ${INPUT_CLASS}`}
-          />
-        </div>
-        <div>
-          <label htmlFor={`tp-mode-${cls.id}`} className="block text-[14px] font-semibold text-[#0F241D]">
-            Hình thức
-          </label>
-          <select
-            id={`tp-mode-${cls.id}`}
-            value={mode}
-            onChange={(e) => setMode(e.target.value as 'Trực tiếp' | 'Trực tuyến')}
-            className={INPUT_CLASS}
-          >
-            <option value="Trực tiếp">Trực tiếp</option>
-            <option value="Trực tuyến">Trực tuyến</option>
-          </select>
-        </div>
-        <div>
-          <label htmlFor={`tp-loc-${cls.id}`} className="block text-[14px] font-semibold text-[#0F241D]">
-            {mode === 'Trực tuyến' ? 'Nền tảng / đường dẫn' : 'Địa điểm'}
-          </label>
-          <input
-            id={`tp-loc-${cls.id}`}
-            type="text"
-            value={location}
-            onChange={(e) => setLocation(e.target.value)}
-            className={INPUT_CLASS}
-          />
-        </div>
-      </div>
-      <div className="mt-4">
-        <label htmlFor={`tp-note-${cls.id}`} className="block text-[14px] font-semibold text-[#0F241D]">
-          Ghi chú (tùy chọn)
-        </label>
-        <textarea
-          id={`tp-note-${cls.id}`}
-          rows={2}
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          className={TEXTAREA_CLASS}
-        />
-      </div>
-      {isOver && (
-        <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-lg border border-[#9A3412]/40 bg-[#FDF0EA] p-3 text-[14px] text-[#0F241D]">
-          <input
-            type="checkbox"
-            checked={riskAck}
-            onChange={(e) => setRiskAck(e.target.checked)}
-            className="mt-1 h-5 w-5 accent-[#0F241D]"
-          />
-          <span>
-            Lịch này cách ngày mở thông tin {diffDays} ngày (quá {warningDays} ngày). Tôi đã hiểu có thể mất hoặc bị hạn
-            chế quyền hoàn tiền.
-          </span>
-        </label>
-      )}
-      <InlineError message={error} />
-      <div className="mt-5 flex flex-wrap justify-end gap-3">
-        {onDone && (
-          <button type="button" disabled={pending} onClick={onDone} className={BTN_SECONDARY}>
-            Hủy
-          </button>
-        )}
-        <button type="submit" disabled={pending} className={BTN_PRIMARY}>
-          {pending ? 'Đang gửi...' : 'Gửi đề xuất lịch dạy thử'}
-        </button>
-      </div>
-    </form>
-  );
-};
-
-/* ---------- 2.2.4 HĐ13–HĐ14: đề xuất lịch học chính thức ---------- */
-interface SlotDraft extends OfficialScheduleSlot {
-  key: string;
-}
-
-const newSlotDraft = (weekday = 1): SlotDraft => ({
-  key: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-  weekday,
-  start: '18:00',
-  end: '19:30',
-});
-
-const OfficialScheduleForm: React.FC<{ cls: ClassPosting; onDone?: () => void }> = ({ cls, onDone }) => {
-  const { proposeOfficialSchedule } = useTikTeach();
-  const [startDate, setStartDate] = useState('');
-  const [slots, setSlots] = useState<SlotDraft[]>(() => [newSlotDraft(1), newSlotDraft(3)]);
-  const [mode, setMode] = useState<'Trực tiếp' | 'Trực tuyến'>(cls.mode);
-  const [location, setLocation] = useState('');
-  const [note, setNote] = useState('');
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState('');
-
-  const updateSlot = (key: string, patch: Partial<OfficialScheduleSlot>) =>
-    setSlots((prev) => prev.map((s) => (s.key === key ? { ...s, ...patch } : s)));
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (pending) return;
-    if (!startDate) {
-      setError('Vui lòng chọn ngày bắt đầu.');
-      return;
-    }
-    if (slots.length === 0) {
-      setError('Cần ít nhất một khung giờ học mỗi tuần.');
-      return;
-    }
-    if (slots.some((s) => !s.start || !s.end || s.end <= s.start)) {
-      setError('Mỗi khung giờ cần có giờ kết thúc sau giờ bắt đầu.');
-      return;
-    }
-    setPending(true);
-    setError('');
-    const res = await proposeOfficialSchedule(cls.id, {
-      startDate,
-      slots: slots.map(({ weekday, start, end }) => ({ weekday, start, end })),
-      mode,
-      location: location.trim(),
-      note: note.trim() || undefined,
-    });
-    setPending(false);
-    if (!res.ok) {
-      setError(res.error || 'Không thể gửi đề xuất lịch học, vui lòng thử lại.');
-      return;
-    }
-    onDone?.();
-  };
-
-  return (
-    <form onSubmit={handleSubmit} className="mt-4 space-y-4 rounded-lg border border-[#D8DFDC] bg-[#ECEFED]/50 p-4">
-      <div className="grid gap-4 sm:grid-cols-3">
-        <div>
-          <label htmlFor={`os-start-${cls.id}`} className="block text-[14px] font-semibold text-[#0F241D]">
-            Ngày bắt đầu
-          </label>
-          <input
-            id={`os-start-${cls.id}`}
-            type="date"
-            min={todayYmd()}
-            value={startDate}
-            onChange={(e) => setStartDate(e.target.value)}
-            className={`font-mono-tabular ${INPUT_CLASS}`}
-          />
-        </div>
-        <div>
-          <label htmlFor={`os-mode-${cls.id}`} className="block text-[14px] font-semibold text-[#0F241D]">
-            Hình thức
-          </label>
-          <select
-            id={`os-mode-${cls.id}`}
-            value={mode}
-            onChange={(e) => setMode(e.target.value as 'Trực tiếp' | 'Trực tuyến')}
-            className={INPUT_CLASS}
-          >
-            <option value="Trực tiếp">Trực tiếp</option>
-            <option value="Trực tuyến">Trực tuyến</option>
-          </select>
-        </div>
-        <div>
-          <label htmlFor={`os-loc-${cls.id}`} className="block text-[14px] font-semibold text-[#0F241D]">
-            {mode === 'Trực tuyến' ? 'Nền tảng / đường dẫn' : 'Địa điểm'}
-          </label>
-          <input
-            id={`os-loc-${cls.id}`}
-            type="text"
-            value={location}
-            onChange={(e) => setLocation(e.target.value)}
-            className={INPUT_CLASS}
-          />
-        </div>
-      </div>
-
-      <fieldset>
-        <legend className="text-[14px] font-semibold text-[#0F241D]">Khung giờ học hằng tuần</legend>
-        <ul className="mt-2 space-y-2">
-          {slots.map((slot, idx) => (
-            <li key={slot.key} className="flex flex-wrap items-end gap-2">
-              <div>
-                <label htmlFor={`os-wd-${slot.key}`} className="block text-[13px] text-[#51605A]">
-                  Buổi {idx + 1}
-                </label>
-                <select
-                  id={`os-wd-${slot.key}`}
-                  value={slot.weekday}
-                  onChange={(e) => updateSlot(slot.key, { weekday: Number(e.target.value) })}
-                  className="mt-1 min-h-[44px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[15px]"
-                >
-                  {[1, 2, 3, 4, 5, 6, 7].map((d) => (
-                    <option key={d} value={d}>
-                      {WEEKDAY_LABELS[d]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label htmlFor={`os-st-${slot.key}`} className="block text-[13px] text-[#51605A]">
-                  Từ
-                </label>
-                <input
-                  id={`os-st-${slot.key}`}
-                  type="time"
-                  value={slot.start}
-                  onChange={(e) => updateSlot(slot.key, { start: e.target.value })}
-                  className="font-mono-tabular mt-1 min-h-[44px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[15px]"
-                />
-              </div>
-              <div>
-                <label htmlFor={`os-en-${slot.key}`} className="block text-[13px] text-[#51605A]">
-                  Đến
-                </label>
-                <input
-                  id={`os-en-${slot.key}`}
-                  type="time"
-                  value={slot.end}
-                  onChange={(e) => updateSlot(slot.key, { end: e.target.value })}
-                  className="font-mono-tabular mt-1 min-h-[44px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[15px]"
-                />
-              </div>
+            {!cls.assignedTutorId && (
               <button
                 type="button"
-                disabled={slots.length <= 1}
-                onClick={() => setSlots((prev) => prev.filter((s) => s.key !== slot.key))}
-                aria-label={`Xóa buổi ${idx + 1}`}
-                className="min-h-[44px] px-3 text-[14px] font-semibold text-[#C22E2E] hover:underline disabled:opacity-40"
+                disabled={selectedOrder.length === 0}
+                onClick={async () => {
+                  setSubmitError('');
+                  const res = await selectTutorsForClass(cls.id, selectedOrder);
+                  if (!res.ok) setSubmitError(res.error || 'Không thể gửi lựa chọn.');
+                }}
+                className="tt-press mt-5 min-h-[48px] w-full rounded-lg bg-[#0F241D] px-5 text-[15px] font-semibold text-white hover:bg-[#1B5E4A] disabled:opacity-50"
               >
-                Xóa
+                Gửi lựa chọn gia sư
               </button>
-            </li>
-          ))}
-        </ul>
-        <button
-          type="button"
-          disabled={slots.length >= 7}
-          onClick={() => setSlots((prev) => [...prev, newSlotDraft(Math.min(7, (prev[prev.length - 1]?.weekday ?? 0) + 2))])}
-          className="mt-2 text-[14px] font-semibold text-[#1B5E4A] underline underline-offset-4 disabled:opacity-40"
-        >
-          + Thêm buổi
-        </button>
-      </fieldset>
-
-      <div>
-        <label htmlFor={`os-note-${cls.id}`} className="block text-[14px] font-semibold text-[#0F241D]">
-          Ghi chú (tùy chọn)
-        </label>
-        <textarea
-          id={`os-note-${cls.id}`}
-          rows={2}
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          className={TEXTAREA_CLASS}
-        />
+            )}
+          </div>
+        </aside>
       </div>
 
-      <InlineError message={error} />
-      <div className="flex flex-wrap justify-end gap-3">
-        {onDone && (
-          <button type="button" disabled={pending} onClick={onDone} className={BTN_SECONDARY}>
-            Hủy
-          </button>
-        )}
-        <button type="submit" disabled={pending} className={BTN_PRIMARY}>
-          {pending ? 'Đang gửi...' : 'Gửi đề xuất lịch học'}
-        </button>
-      </div>
-    </form>
-  );
-};
-
-const formatSlots = (slots: OfficialScheduleSlot[]) =>
-  slots.map((s) => `${WEEKDAY_LABELS[s.weekday] || `Thứ ${s.weekday}`} ${s.start}–${s.end}`).join(', ');
-
-const OfficialScheduleDetails: React.FC<{ schedule: OfficialSchedule }> = ({ schedule }) => (
-  <dl className="mt-3 grid gap-3 text-[15px] sm:grid-cols-2">
-    <div>
-      <dt className="text-[#51605A]">Bắt đầu từ</dt>
-      <dd className="font-mono-tabular font-bold text-[#0F241D]">{formatDateVi(schedule.startDate)}</dd>
-    </div>
-    <div>
-      <dt className="text-[#51605A]">Số buổi/tuần</dt>
-      <dd className="font-mono-tabular font-bold text-[#0F241D]">{schedule.sessionsPerWeek}</dd>
-    </div>
-    <div className="sm:col-span-2">
-      <dt className="text-[#51605A]">Khung giờ</dt>
-      <dd className="font-semibold text-[#0F241D]">{formatSlots(schedule.slots)}</dd>
-    </div>
-    <div>
-      <dt className="text-[#51605A]">Hình thức</dt>
-      <dd className="font-semibold text-[#0F241D]">{schedule.mode}</dd>
-    </div>
-    <div>
-      <dt className="text-[#51605A]">Địa điểm</dt>
-      <dd className="font-semibold text-[#0F241D]">{schedule.location || '—'}</dd>
-    </div>
-    {schedule.note && (
-      <div className="sm:col-span-2">
-        <dt className="text-[#51605A]">Ghi chú</dt>
-        <dd className="text-[#0F241D]">{schedule.note}</dd>
-      </div>
-    )}
-  </dl>
-);
-
-const PendingOfficialResponse: React.FC<{ schedule: OfficialSchedule }> = ({ schedule }) => {
-  const { respondOfficialSchedule } = useTikTeach();
-  const [rejecting, setRejecting] = useState(false);
-  const [reason, setReason] = useState('');
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState('');
-
-  const respond = async (decision: 'agree' | 'reject') => {
-    if (pending) return;
-    if (decision === 'reject' && !reason.trim()) {
-      setError('Vui lòng nêu lý do không đồng ý.');
-      return;
-    }
-    setPending(true);
-    setError('');
-    const res = await respondOfficialSchedule(schedule.id, decision, decision === 'reject' ? reason.trim() : undefined);
-    setPending(false);
-    if (!res.ok) setError(res.error || 'Không thể gửi phản hồi, vui lòng thử lại.');
-  };
-
-  return (
-    <div className="mt-4">
-      {rejecting ? (
-        <div>
-          <label htmlFor={`os-rej-${schedule.id}`} className="block text-[14px] font-semibold text-[#0F241D]">
-            Lý do không đồng ý / khung giờ bạn muốn đổi
-          </label>
-          <textarea
-            id={`os-rej-${schedule.id}`}
-            rows={3}
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            className={TEXTAREA_CLASS}
-          />
-        </div>
-      ) : null}
-      <InlineError message={error} />
-      <div className="mt-3 flex flex-wrap gap-3">
-        {rejecting ? (
-          <>
-            <button type="button" disabled={pending} onClick={() => setRejecting(false)} className={BTN_SECONDARY}>
-              Quay lại
-            </button>
-            <button type="button" disabled={pending} onClick={() => respond('reject')} className={BTN_DANGER}>
-              {pending ? 'Đang gửi...' : 'Gửi từ chối'}
-            </button>
-          </>
-        ) : (
-          <>
-            <button type="button" disabled={pending} onClick={() => respond('agree')} className={BTN_PRIMARY}>
-              {pending ? 'Đang gửi...' : 'Đồng ý lịch học'}
-            </button>
+      {/* Mobile Sticky Bottom Bar above mobile nav */}
+      {!cls.assignedTutorId && (
+        <div className="fixed bottom-[56px] left-0 right-0 z-20 flex items-center justify-between gap-3 border-t border-[#D8DFDC] bg-white px-4 py-3 shadow-[0_-8px_20px_rgba(15,36,29,0.08)] md:bottom-0 lg:hidden">
+          <div>
+            <p className="text-[13px] font-medium text-[#51605A]">Đã chọn ưu tiên</p>
+            <p className="font-mono-tabular text-[16px] font-bold text-[#0F241D]">
+              {selectedOrder.length} / 3 gia sư
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <a
+              href="#priority-ranking-panel"
+              className="tt-press inline-flex min-h-[44px] items-center rounded-lg border border-[#D8DFDC] bg-white px-3.5 text-[14px] font-semibold text-[#0F241D]"
+            >
+              Sắp xếp
+            </a>
             <button
               type="button"
-              disabled={pending}
-              onClick={() => {
-                setError('');
-                setRejecting(true);
+              disabled={selectedOrder.length === 0}
+              onClick={async () => {
+                setSubmitError('');
+                const res = await selectTutorsForClass(cls.id, selectedOrder);
+                if (!res.ok) setSubmitError(res.error || 'Không thể gửi lựa chọn.');
               }}
-              className={BTN_DANGER}
+              className="tt-press min-h-[44px] rounded-lg bg-[#0F241D] px-4 text-[14px] font-semibold text-white disabled:opacity-50"
             >
-              Không đồng ý
+              Gửi lựa chọn
             </button>
-          </>
-        )}
-      </div>
-    </div>
-  );
-};
-
-const OfficialScheduleSection: React.FC<{ cls: ClassPosting }> = ({ cls }) => {
-  const { state } = useTikTeach();
-  const [formOpen, setFormOpen] = useState(false);
-  const list = (state.officialSchedules || [])
-    .filter((s) => s.classId === cls.id)
-    .sort((a, b) => Date.parse(b.proposedAt) - Date.parse(a.proposedAt));
-  const agreed = list.find((s) => s.status === 'Đã chốt');
-  const waiting = list.find((s) => s.status === 'Chờ xác nhận');
-  const latest = list[0];
-  const lastRejected = latest && latest.status === 'Bị từ chối' ? latest : undefined;
-  const canPropose = cls.status === 'Dạy chính thức';
-  const showForm = canPropose && (formOpen || (!agreed && !waiting));
-
-  return (
-    <section aria-labelledby={`os-title-${cls.id}`} className="rounded-xl border border-[#D8DFDC] bg-white p-6 shadow-[var(--shadow-surface)]">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#D8DFDC] pb-4">
-        <h2 id={`os-title-${cls.id}`} className="text-[20px] font-bold text-[#0F241D]">
-          Lịch học chính thức
-        </h2>
-        {agreed && (
-          <span className="rounded-md border border-[#1B5E4A]/50 bg-[#E8F2EE] px-3 py-1 text-[14px] font-semibold text-[#0F241D]">
-            Đã chốt (phiên bản {agreed.version})
-          </span>
-        )}
-      </div>
-
-      {agreed ? (
-        <OfficialScheduleDetails schedule={agreed} />
-      ) : (
-        <p className="mt-3 text-[14px] text-[#51605A]">Chưa có lịch học chính thức được hai bên thống nhất.</p>
-      )}
-
-      {waiting && (
-        <div className="mt-5 rounded-lg border border-[#F0C4B4] bg-[#FDF0EA]/60 p-4">
-          <p className="text-[15px] font-bold text-[#0F241D]">
-            {waiting.proposedByRole === 'tutor'
-              ? `Gia sư đề xuất lịch mới (phiên bản ${waiting.version}) — chờ bạn xác nhận`
-              : `Bạn đã đề xuất lịch (phiên bản ${waiting.version}) — chờ gia sư xác nhận`}
-          </p>
-          <OfficialScheduleDetails schedule={waiting} />
-          {waiting.proposedByRole === 'tutor' && <PendingOfficialResponse key={waiting.id} schedule={waiting} />}
-        </div>
-      )}
-
-      {lastRejected && !waiting && (
-        <div className="mt-4 rounded-lg border border-[#C22E2E]/40 bg-[#FDECEC] p-4 text-[14px] text-[#0F241D]">
-          <strong className="text-[#C22E2E]">
-            {lastRejected.proposedByRole === 'parent' ? 'Gia sư' : 'Bạn'} không đồng ý lịch phiên bản {lastRejected.version}:
-          </strong>{' '}
-          {lastRejected.rejectReason}
-        </div>
-      )}
-
-      {canPropose &&
-        (showForm ? (
-          <OfficialScheduleForm cls={cls} onDone={agreed || waiting ? () => setFormOpen(false) : undefined} />
-        ) : (
-          <button type="button" onClick={() => setFormOpen(true)} className={`mt-5 ${BTN_SECONDARY}`}>
-            {waiting ? 'Đề xuất lịch khác' : 'Đề xuất thay đổi lịch học'}
-          </button>
-        ))}
-    </section>
-  );
-};
-
-/* ---------- 2.2.4 HĐ15: nhật ký buổi học chính thức ---------- */
-const LessonLogItem: React.FC<{ log: TrialLog }> = ({ log }) => {
-  const { confirmLessonLog } = useTikTeach();
-  const [issueOpen, setIssueOpen] = useState(false);
-  const [feedback, setFeedback] = useState('');
-  const [escalate, setEscalate] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState('');
-  const status = log.parentConfirmation || 'Chờ xác nhận';
-
-  const submit = async (decision: 'confirm' | 'issue') => {
-    if (pending) return;
-    if (decision === 'issue' && !feedback.trim()) {
-      setError('Vui lòng mô tả vấn đề phát sinh.');
-      return;
-    }
-    setPending(true);
-    setError('');
-    const res =
-      decision === 'confirm'
-        ? await confirmLessonLog(log.id, 'confirm')
-        : await confirmLessonLog(log.id, 'issue', feedback.trim(), escalate);
-    setPending(false);
-    if (!res.ok) setError(res.error || 'Không thể gửi xác nhận, vui lòng thử lại.');
-  };
-
-  const tone =
-    status === 'Đã xác nhận'
-      ? 'border-[#1B5E4A]/50 bg-[#E8F2EE] text-[#0F241D]'
-      : status === 'Có phản hồi'
-      ? 'border-[#C22E2E]/40 bg-[#FDECEC] text-[#C22E2E]'
-      : 'border-[#9A3412]/40 bg-[#FDF0EA] text-[#9A3412]';
-
-  return (
-    <li className="rounded-lg border border-[#D8DFDC] p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="font-mono-tabular text-[15px] font-bold text-[#0F241D]">
-          {formatDateVi(log.sessionDate)} · {log.durationMinutes} phút
-        </p>
-        <span className={`rounded-md border px-2.5 py-0.5 text-[13px] font-semibold ${tone}`}>{status}</span>
-      </div>
-      <p className="mt-2 text-[15px] text-[#0F241D]">
-        <strong>Nội dung:</strong> {log.content}
-      </p>
-      {log.tutorComment && (
-        <p className="mt-1 text-[14px] text-[#51605A]">
-          <strong>Nhận xét của gia sư:</strong> {log.tutorComment}
-        </p>
-      )}
-      {log.parentFeedback && (
-        <p className="mt-1 text-[14px] text-[#0F241D]">
-          <strong>Phản hồi của bạn:</strong> {log.parentFeedback}
-        </p>
-      )}
-
-      {status === 'Chờ xác nhận' && (
-        <div className="mt-3">
-          {issueOpen && (
-            <div className="space-y-2">
-              <label htmlFor={`ll-fb-${log.id}`} className="block text-[14px] font-semibold text-[#0F241D]">
-                Mô tả vấn đề của buổi học
-              </label>
-              <textarea
-                id={`ll-fb-${log.id}`}
-                rows={3}
-                value={feedback}
-                onChange={(e) => setFeedback(e.target.value)}
-                className={TEXTAREA_CLASS}
-              />
-              <label className="flex cursor-pointer items-start gap-3 text-[14px] text-[#0F241D]">
-                <input
-                  type="checkbox"
-                  checked={escalate}
-                  onChange={(e) => setEscalate(e.target.checked)}
-                  className="mt-0.5 h-5 w-5 accent-[#0F241D]"
-                />
-                <span>Mở hồ sơ xử lý để quản trị viên can thiệp</span>
-              </label>
-            </div>
-          )}
-          <InlineError message={error} />
-          <div className="mt-3 flex flex-wrap gap-3">
-            {issueOpen ? (
-              <>
-                <button type="button" disabled={pending} onClick={() => setIssueOpen(false)} className={BTN_SECONDARY}>
-                  Quay lại
-                </button>
-                <button type="button" disabled={pending} onClick={() => submit('issue')} className={BTN_DANGER}>
-                  {pending ? 'Đang gửi...' : 'Gửi phản hồi'}
-                </button>
-              </>
-            ) : (
-              <>
-                <button type="button" disabled={pending} onClick={() => submit('confirm')} className={BTN_PRIMARY}>
-                  {pending ? 'Đang gửi...' : 'Xác nhận buổi học'}
-                </button>
-                <button
-                  type="button"
-                  disabled={pending}
-                  onClick={() => {
-                    setError('');
-                    setIssueOpen(true);
-                  }}
-                  className={BTN_DANGER}
-                >
-                  Báo vấn đề
-                </button>
-              </>
-            )}
           </div>
         </div>
       )}
-    </li>
-  );
-};
-
-const LessonLogsSection: React.FC<{ logs: TrialLog[] }> = ({ logs }) => {
-  const pendingCount = logs.filter((l) => (l.parentConfirmation || 'Chờ xác nhận') === 'Chờ xác nhận').length;
-  return (
-    <section className="rounded-xl border border-[#D8DFDC] bg-white p-6 shadow-[var(--shadow-surface)]">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#D8DFDC] pb-4">
-        <h2 className="text-[20px] font-bold text-[#0F241D]">Nhật ký buổi học</h2>
-        {pendingCount > 0 && (
-          <span className="font-mono-tabular text-[14px] font-semibold text-[#9A3412]">{pendingCount} buổi chờ xác nhận</span>
-        )}
-      </div>
-      {logs.length === 0 ? (
-        <p className="mt-3 text-[14px] text-[#51605A]">Gia sư chưa ghi nhật ký buổi học nào.</p>
-      ) : (
-        <ul className="mt-4 space-y-3">
-          {logs.map((log) => (
-            <LessonLogItem key={log.id} log={log} />
-          ))}
-        </ul>
-      )}
-    </section>
+    </div>
   );
 };
 
 /* ============================================================================
- * PG-11 · LỊCH DẠY THỬ, LỊCH CHÍNH THỨC & NHẬT KÝ BUỔI HỌC (PHỤ HUYNH)
+ * PG-11 · LỊCH DẠY THỬ (PHỤ HUYNH)
  * ========================================================================== */
 export const ParentTrialSchedulePage: React.FC<{ classId: string }> = ({ classId }) => {
   const { state, respondTrialSchedule, navigate } = useTikTeach();
-  const isScheduleLoading = usePerceivedLoading([classId], 160);
-
-  const [rejectOpen, setRejectOpen] = useState(false);
-  const [riskOpen, setRiskOpen] = useState(false);
-  const [riskChecked, setRiskChecked] = useState(false);
-  const [proposeOpen, setProposeOpen] = useState(false);
-  const [respondPending, setRespondPending] = useState(false);
-  const [respondError, setRespondError] = useState('');
-
-  const cls =
-    state.classes.find((c) => c.id === classId) ||
-    state.classes.find((c) => c.status === 'Chờ dạy thử') ||
-    state.classes[0];
-  if (!cls) {
-    return (
-      <div className="mx-auto max-w-[900px] px-4 py-8 sm:px-6">
-        <p className="text-[16px] text-[#51605A]">Không tìm thấy lớp học.</p>
-      </div>
-    );
-  }
-
-  // Lịch hiện hành luôn ở đầu mảng; bỏ qua lịch đã bị thay thế
-  const schedule = state.trialSchedules.find((s) => s.classId === cls.id && !s.superseded);
+  const cls = state.classes.find((c) => c.id === classId) || state.classes.find((c) => c.status === 'Chờ dạy thử') || state.classes[0];
   const assignedTutor = state.tutors.find((t) => t.id === cls.assignedTutorId);
   const tutorCommute =
-    assignedTutor && (schedule?.mode ?? cls.mode) !== 'Trực tuyến'
+    assignedTutor && cls.mode !== 'Trực tuyến'
       ? {
           origin: assignedTutor.homeDistrict || assignedTutor.districts[0] || 'Cầu Giấy',
           ...calculateHanoiCommute(
@@ -2308,45 +1291,12 @@ export const ParentTrialSchedulePage: React.FC<{ classId: string }> = ({ classId
           ),
         }
       : null;
-  const classLogs = state.trialLogs.filter((l) => l.classId === cls.id);
-  const trialDone = classLogs.some((l) => (l.sessionType || 'Dạy thử') === 'Dạy thử' && l.completed);
-  const lessonLogs = classLogs
-    .filter((l) => l.sessionType === 'Chính thức')
-    .sort((a, b) => b.sessionDate.localeCompare(a.sessionDate));
-  const canArrangeTrial =
-    Boolean(cls.unlockedAt) && ['Đã mở thông tin', 'Chờ dạy thử'].includes(cls.status) && !trialDone;
-  const isOfficialPhase = cls.status === 'Dạy chính thức' || (state.officialSchedules || []).some((s) => s.classId === cls.id);
+  const schedule = state.trialSchedules.find((s) => s.classId === cls.id);
+  const isScheduleLoading = usePerceivedLoading([classId], 160);
 
-  const tutorStatus = schedule?.tutorStatus ?? 'Đã xác nhận';
-  const parentRejected = schedule?.parentStatus === 'Từ chối';
-  const tutorRejected = schedule?.tutorStatus === 'Từ chối';
-  const scheduleRejected = parentRejected || tutorRejected;
-  const showProposalForm = canArrangeTrial && (!schedule || scheduleRejected || proposeOpen);
-
-  const statusLabel = !schedule
-    ? ''
-    : scheduleRejected
-    ? parentRejected
-      ? 'Bạn đã từ chối'
-      : 'Gia sư đã từ chối'
-    : schedule.parentStatus === 'Chờ phản hồi'
-    ? 'Chờ bạn xác nhận'
-    : tutorStatus === 'Chờ phản hồi'
-    ? 'Chờ gia sư xác nhận'
-    : 'Hai bên đã xác nhận';
-
-  const doRespond = async (decision: 'Đã xác nhận' | 'Từ chối', reason?: string, riskAck?: boolean) => {
-    if (respondPending) return false;
-    setRespondPending(true);
-    setRespondError('');
-    const res = await respondTrialSchedule(cls.id, decision, reason, riskAck);
-    setRespondPending(false);
-    if (!res.ok) {
-      setRespondError(res.error || 'Không thể gửi phản hồi, vui lòng thử lại.');
-      return false;
-    }
-    return true;
-  };
+  const [rejectOpen, setRejectOpen] = useState(false);
+  const [riskOpen, setRiskOpen] = useState(false);
+  const [riskChecked, setRiskChecked] = useState(false);
 
   return (
     <div className="mx-auto max-w-[900px] px-4 py-8 sm:px-6">
@@ -2354,241 +1304,162 @@ export const ParentTrialSchedulePage: React.FC<{ classId: string }> = ({ classId
         <div>
           <span className="font-mono-tabular text-[14px] font-bold text-[#1B5E4A]">{cls.code}</span>
           <h1 className="mt-1 text-[28px] font-bold leading-snug text-[#0F241D] sm:text-[32px]">
-            {isOfficialPhase ? 'Lịch học' : 'Lịch dạy thử'} — {cls.subject} {cls.grade}
+            Lịch dạy thử — {cls.subject} {cls.grade}
           </h1>
         </div>
         <StatusBadge status={cls.status} />
       </div>
 
-      <StateGuard isLoading={isScheduleLoading} loadingVariant="list" skeletonCount={2}>
-        <div className="mt-6 space-y-5">
-          {!schedule && !canArrangeTrial && !isOfficialPhase && (
-            <div className="rounded-xl border border-dashed border-[#D8DFDC] bg-white p-6 text-[15px] text-[#51605A]">
-              <p>
-                {cls.unlockedAt
-                  ? 'Chưa có lịch dạy thử cho lớp này.'
-                  : 'Lịch dạy thử được sắp xếp sau khi gia sư thanh toán phí nhận lớp và thông tin liên hệ được mở.'}
-              </p>
-              {cls.unlockedAt && (
-                <button type="button" onClick={() => navigate(`/lop/${cls.id}/tin-nhan`)} className={`mt-3 ${BTN_SECONDARY}`}>
-                  Mở tin nhắn trong lớp
-                </button>
-              )}
-            </div>
-          )}
+      <StateGuard
+        isLoading={isScheduleLoading}
+        loadingVariant="list"
+        skeletonCount={2}
+        isEmpty={!schedule}
+        emptyTitle="Gia sư chưa ghi lịch dạy thử cho lớp này. Bạn có thể nhắn tin nhắc gia sư."
+        emptyActionLabel="Mở tin nhắn trong lớp"
+        onEmptyAction={() => navigate(`/lop/${cls.id}/tin-nhan`)}
+      >
+        {schedule && (
+          <div className="mt-6 space-y-6">
+            {schedule.isOver14Days && (
+              <div role="alert" className="rounded-xl border border-[#F0C4B4] bg-[#FDF0EA] p-5 text-[#9A3412]">
+                <p className="flex items-center gap-2 text-[16px] font-bold">
+                  <AlertTriangle className="h-5 w-5 shrink-0 text-[#C84B28]" aria-hidden="true" />
+                  <span>Lưu ý: Lịch dạy thử cách ngày mở thông tin quá {state.config.trialWarningDays} ngày</span>
+                </p>
+                <p className="mt-1.5 text-[15px] leading-relaxed text-[#0F241D]">
+                  Các lịch hẹn quá {state.config.trialWarningDays} ngày kể từ thời điểm mở thông tin có thể mất hoặc bị hạn chế quyền hoàn tiền.
+                </p>
+              </div>
+            )}
 
-          {schedule && (
-            <>
-              {schedule.isOver14Days && (
-                <div role="alert" className="rounded-xl border border-[#F0C4B4] bg-[#FDF0EA] p-5 text-[#9A3412]">
-                  <p className="flex items-center gap-2 text-[16px] font-bold">
-                    <AlertTriangle className="h-5 w-5 shrink-0 text-[#C84B28]" aria-hidden="true" />
-                    <span>Lưu ý: Lịch dạy thử cách ngày mở thông tin quá {state.config.trialWarningDays} ngày</span>
-                  </p>
-                  <p className="mt-1 text-[15px] text-[#0F241D]">
-                    Các lịch hẹn quá {state.config.trialWarningDays} ngày kể từ thời điểm mở thông tin có thể mất hoặc bị hạn
-                    chế quyền hoàn tiền.
-                  </p>
-                </div>
-              )}
+            <div className="rounded-xl border border-[#D8DFDC] bg-white p-5 shadow-[var(--shadow-surface)] sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#D8DFDC] pb-4">
+                <h2 className="text-[20px] font-bold text-[#0F241D]">Thông tin buổi dạy thử đề xuất</h2>
+                <span className="rounded-md border border-[#1B5E4A]/50 bg-[#E8F2EE] px-3 py-1 text-[14px] font-semibold text-[#0F241D]">
+                  {schedule.parentStatus}
+                </span>
+              </div>
 
-              <div className="rounded-xl border border-[#D8DFDC] bg-white p-5 shadow-[var(--shadow-surface)] sm:p-6">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#D8DFDC] pb-4">
-                  <div>
-                    <h2 className="text-[20px] font-bold text-[#0F241D]">Buổi dạy thử</h2>
-                    <p className="text-[14px] text-[#51605A]">
-                      Đề xuất bởi {schedule.proposedByRole === 'parent' ? 'bạn' : 'gia sư'} ·{' '}
-                      {formatDateTimeVi(schedule.proposedAt)}
-                    </p>
-                  </div>
-                  <span
-                    className={`rounded-md border px-3 py-1 text-[14px] font-semibold ${
-                      scheduleRejected
-                        ? 'border-[#C22E2E]/40 bg-[#FDECEC] text-[#C22E2E]'
-                        : 'border-[#1B5E4A]/50 bg-[#E8F2EE] text-[#0F241D]'
-                    }`}
-                  >
-                    {statusLabel}
+              {tutorCommute && assignedTutor && (
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#D8DFDC] bg-[#F6F8F7] px-4 py-3 text-[14px]">
+                  <span className="text-[#51605A]">
+                    Gia sư <strong className="text-[#0F241D]">{assignedTutor.fullName}</strong> xuất phát từ{' '}
+                    <strong className="text-[#0F241D]">{tutorCommute.origin}</strong>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 font-mono-tabular font-bold text-[#1B5E4A]">
+                    <MapPin className="h-4 w-4 text-[#C84B28]" aria-hidden="true" />
+                    <span>
+                      {tutorCommute.km} km · ~{tutorCommute.minutes} phút ({tutorCommute.band})
+                    </span>
                   </span>
                 </div>
+              )}
 
-                {tutorCommute && assignedTutor && (
-                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#D8DFDC] bg-[#F6F8F7] px-4 py-3 text-[14px]">
-                    <span className="text-[#51605A]">
-                      Gia sư <strong className="text-[#0F241D]">{assignedTutor.fullName}</strong> xuất phát từ{' '}
-                      <strong className="text-[#0F241D]">{tutorCommute.origin}</strong>
-                    </span>
-                    <span className="inline-flex items-center gap-1.5 font-mono-tabular font-bold text-[#1B5E4A]">
-                      <MapPin className="h-4 w-4 text-[#C84B28]" aria-hidden="true" />
-                      <span>
-                        {tutorCommute.km} km · ~{tutorCommute.minutes} phút ({tutorCommute.band})
-                      </span>
-                    </span>
-                  </div>
-                )}
-
-                <dl className="mt-4 grid gap-4 text-[15px] sm:grid-cols-2">
-                  <div>
-                    <dt className="text-[#51605A]">Ngày học</dt>
-                    <dd className="font-mono-tabular font-bold text-[#0F241D]">{formatDateVi(schedule.date)}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-[#51605A]">Giờ bắt đầu</dt>
-                    <dd className="font-mono-tabular font-bold text-[#0F241D]">{schedule.time}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-[#51605A]">Hình thức</dt>
-                    <dd className="font-semibold text-[#0F241D]">{schedule.mode}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-[#51605A]">Địa điểm</dt>
-                    <dd className="font-semibold text-[#0F241D]">{schedule.location}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-[#51605A]">Phụ huynh</dt>
-                    <dd className="font-semibold text-[#0F241D]">{schedule.parentStatus}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-[#51605A]">Gia sư</dt>
-                    <dd className="font-semibold text-[#0F241D]">{tutorStatus}</dd>
-                  </div>
-                  {schedule.note && (
-                    <div className="sm:col-span-2">
-                      <dt className="text-[#51605A]">Ghi chú</dt>
-                      <dd className="text-[#0F241D]">{schedule.note}</dd>
-                    </div>
-                  )}
-                </dl>
-
-                {!scheduleRejected && (schedule.parentStatus === 'Chờ phản hồi' || tutorStatus === 'Chờ phản hồi') && (
-                  <div className="mt-5 border-t border-[#D8DFDC] pt-4 text-[14px] text-[#51605A]">
-                    <p aria-live="polite">
-                      <strong>Tự động xác nhận:</strong> Hệ thống sẽ tự xác nhận nếu{' '}
-                      {schedule.parentStatus === 'Chờ phản hồi' ? 'gia đình' : 'gia sư'} không phản hồi trước{' '}
-                      <span className="font-mono-tabular font-semibold text-[#0F241D]">
-                        {formatDateTimeVi(schedule.autoConfirmAt)}
-                      </span>
-                      .
-                    </p>
-                  </div>
-                )}
-
-                {scheduleRejected && schedule.rejectReason && (
-                  <div className="mt-4 rounded-lg border border-[#C22E2E]/40 bg-[#FDECEC] p-4 text-[14px] text-[#0F241D]">
-                    <strong className="text-[#C22E2E]">
-                      {parentRejected ? 'Bạn đã từ chối lịch này:' : 'Gia sư không đồng ý lịch này:'}
-                    </strong>{' '}
-                    {schedule.rejectReason}
-                  </div>
-                )}
-
-                {!rejectOpen && !riskOpen && <InlineError message={respondError} />}
-
-                <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-                  {schedule.parentStatus === 'Chờ phản hồi' && !scheduleRejected && (
-                    <>
-                      <button
-                        type="button"
-                        disabled={respondPending}
-                        onClick={() => {
-                          setRespondError('');
-                          if (schedule.isOver14Days) {
-                            setRiskChecked(false);
-                            setRiskOpen(true);
-                          } else {
-                            void doRespond('Đã xác nhận');
-                          }
-                        }}
-                        className={BTN_PRIMARY}
-                      >
-                        {respondPending ? 'Đang gửi...' : 'Xác nhận lịch dạy thử'}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={respondPending}
-                        onClick={() => {
-                          setRespondError('');
-                          setRejectOpen(true);
-                        }}
-                        className={BTN_DANGER}
-                      >
-                        Từ chối lịch này
-                      </button>
-                    </>
-                  )}
-                  {canArrangeTrial && !scheduleRejected && !proposeOpen && (
-                    <button type="button" onClick={() => setProposeOpen(true)} className={BTN_SECONDARY}>
-                      Đề xuất lịch khác
-                    </button>
-                  )}
-                  {cls.status === 'Chờ dạy thử' && (
-                    <a
-                      href={`/lop/${cls.id}/xac-nhan`}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        navigate(`/lop/${cls.id}/xac-nhan`);
-                      }}
-                      className={BTN_SECONDARY}
-                    >
-                      Xác nhận sau dạy thử
-                    </a>
-                  )}
+              <dl className="mt-5 grid gap-4 text-[15px] sm:grid-cols-2">
+                <div>
+                  <dt className="text-[#51605A]">Ngày học</dt>
+                  <dd className="mt-0.5 font-mono-tabular text-[16px] font-bold text-[#0F241D]">
+                    {formatDateVi(schedule.date)}
+                  </dd>
                 </div>
+                <div>
+                  <dt className="text-[#51605A]">Giờ bắt đầu</dt>
+                  <dd className="mt-0.5 font-mono-tabular text-[16px] font-bold text-[#0F241D]">{schedule.time}</dd>
+                </div>
+                <div>
+                  <dt className="text-[#51605A]">Hình thức</dt>
+                  <dd className="mt-0.5 font-semibold text-[#0F241D]">{schedule.mode}</dd>
+                </div>
+                <div>
+                  <dt className="text-[#51605A]">Địa điểm</dt>
+                  <dd className="mt-0.5 font-semibold text-[#0F241D]">{schedule.location}</dd>
+                </div>
+              </dl>
+
+              <div className="mt-5 border-t border-[#D8DFDC] pt-4 text-[15px] leading-relaxed text-[#51605A]">
+                <p aria-live="polite">
+                  <strong>Tự động xác nhận:</strong> Hệ thống sẽ tự xác nhận nếu gia đình không phản hồi trước{' '}
+                  <span className="font-mono-tabular font-semibold text-[#0F241D]">
+                    {formatDateTimeVi(schedule.autoConfirmAt)}
+                  </span>
+                  .
+                </p>
               </div>
-            </>
-          )}
 
-          {showProposalForm && (
-            <TrialProposalForm
-              key={schedule?.id || 'new'}
-              cls={cls}
-              onDone={schedule && !scheduleRejected ? () => setProposeOpen(false) : undefined}
-            />
-          )}
+              {schedule.parentStatus === 'Từ chối' && schedule.rejectReason && (
+                <div className="mt-4 rounded-lg border border-[#C22E2E]/40 bg-[#FDECEC] p-4 text-[15px] text-[#0F241D]">
+                  <strong className="text-[#C22E2E]">Đã từ chối lịch này:</strong> {schedule.rejectReason}
+                </div>
+              )}
 
-          {isOfficialPhase && (
-            <>
-              <OfficialScheduleSection cls={cls} />
-              <LessonLogsSection logs={lessonLogs} />
-            </>
-          )}
-        </div>
+              <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+                {schedule.parentStatus === 'Chờ phản hồi' && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (schedule.isOver14Days) {
+                          setRiskChecked(false);
+                          setRiskOpen(true);
+                        } else {
+                          respondTrialSchedule(cls.id, 'Đã xác nhận');
+                        }
+                      }}
+                      className="tt-press min-h-[48px] w-full rounded-lg bg-[#0F241D] px-6 text-[15px] font-semibold text-white hover:bg-[#1B5E4A] sm:w-auto"
+                    >
+                      Xác nhận lịch dạy thử
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRejectOpen(true)}
+                      className="tt-press min-h-[48px] w-full rounded-lg border border-[#C22E2E] px-6 text-[15px] font-semibold text-[#C22E2E] hover:bg-[#FDECEC] sm:w-auto"
+                    >
+                      Từ chối / Đề xuất lại
+                    </button>
+                  </>
+                )}
+                <a
+                  href={`/lop/${cls.id}/xac-nhan`}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate(`/lop/${cls.id}/xac-nhan`);
+                  }}
+                  className="tt-press inline-flex min-h-[48px] w-full items-center justify-center rounded-lg border border-[#D8DFDC] bg-white px-5 text-[15px] font-semibold text-[#0F241D] hover:border-[#0F241D] hover:bg-[#ECEFED] sm:w-auto"
+                >
+                  Xác nhận sau dạy thử
+                </a>
+              </div>
+            </div>
+          </div>
+        )}
       </StateGuard>
 
       <ConfirmModal
         open={rejectOpen}
         title="Từ chối lịch dạy thử"
-        consequence="Gia sư sẽ nhận thông báo kèm lý do của bạn. Sau đó một trong hai bên có thể đề xuất lịch mới."
-        confirmLabel={respondPending ? 'Đang gửi...' : 'Gửi từ chối lịch'}
+        consequence="Gia sư sẽ nhận thông báo kèm lý do của bạn để đề xuất lại một khung giờ dạy thử mới."
+        confirmLabel="Gửi từ chối lịch"
         danger
         requireReason
         reasonLabel="Lý do từ chối hoặc khung giờ bạn muốn đề xuất lại"
-        disableConfirm={respondPending}
-        onCancel={() => {
-          if (!respondPending) setRejectOpen(false);
+        onCancel={() => setRejectOpen(false)}
+        onConfirm={(reason) => {
+          respondTrialSchedule(cls.id, 'Từ chối', reason);
+          setRejectOpen(false);
         }}
-        onConfirm={async (reason) => {
-          if (await doRespond('Từ chối', reason)) setRejectOpen(false);
-        }}
-      >
-        {respondError ? (
-          <p role="alert" className="text-[14px] font-semibold text-[#C22E2E]">
-            {respondError}
-          </p>
-        ) : null}
-      </ConfirmModal>
+      />
 
       <ConfirmModal
         open={riskOpen}
         title="Xác nhận lịch dạy thử quá 14 ngày"
         consequence="Lịch học này vượt quá ngưỡng 14 ngày kể từ khi gia sư mở thông tin. Hệ thống sẽ lưu xác nhận của bạn."
-        confirmLabel={respondPending ? 'Đang gửi...' : 'Tôi đồng ý xác nhận lịch'}
-        disableConfirm={!riskChecked || respondPending}
-        onCancel={() => {
-          if (!respondPending) setRiskOpen(false);
-        }}
-        onConfirm={async () => {
-          if (await doRespond('Đã xác nhận', undefined, true)) setRiskOpen(false);
+        confirmLabel="Tôi đồng ý xác nhận lịch"
+        disableConfirm={!riskChecked}
+        onCancel={() => setRiskOpen(false)}
+        onConfirm={() => {
+          respondTrialSchedule(cls.id, 'Đã xác nhận', undefined, true);
+          setRiskOpen(false);
         }}
       >
         <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-[#9A3412]/40 bg-[#FDF0EA] p-3 text-[14px] text-[#0F241D]">
@@ -2600,11 +1471,6 @@ export const ParentTrialSchedulePage: React.FC<{ classId: string }> = ({ classId
           />
           <span>Tôi đã hiểu có thể mất hoặc bị hạn chế quyền hoàn tiền</span>
         </label>
-        {respondError ? (
-          <p role="alert" className="mt-3 text-[14px] font-semibold text-[#C22E2E]">
-            {respondError}
-          </p>
-        ) : null}
       </ConfirmModal>
     </div>
   );

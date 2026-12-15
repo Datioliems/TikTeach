@@ -36,6 +36,7 @@ export interface PaymentIntentPreview {
   qrPayload: string;
   qrDataUrl: string;
   expiresAt: string;
+  sandboxAllowed?: boolean;
   sandboxOtpPreview?: string;
   /** BR01: tỷ lệ phí và học phí tháng đầu dùng để tính */
   feeRate?: number;
@@ -58,6 +59,11 @@ interface TikTeachContextValue {
   shortlistedClassIds: string[];
   shortlistOpen: boolean;
   wsConnected: boolean;
+  currentAccount?: TikTeachState['accounts'][number];
+  peerCustomerRole?: 'parent' | 'tutor';
+  hasPeerCustomerAccount: boolean;
+  switchCustomerRole: (role: 'parent' | 'tutor') => Promise<ActionResult>;
+  activatePeerRole: (role: 'parent' | 'tutor') => Promise<ActionResult>;
   typingByClass: Record<string, { senderName: string; senderRole: string } | null>;
   browserNotiPermission: NotificationPermission | 'unsupported';
   setViewSimMode: (mode: ViewSimMode) => void;
@@ -83,7 +89,8 @@ interface TikTeachContextValue {
   resendEmailOtp: () => Promise<{ ok: boolean; error?: string; verificationOtpPreview?: string }>;
   loginAccount: (
     identifier: string,
-    password: string
+    password: string,
+    role?: 'parent' | 'tutor' | 'admin'
   ) => Promise<{ ok: boolean; error?: string; restrictedMsg?: string; redirectTo?: string }>;
   forgotPasswordRequest: (email: string) => Promise<{
     ok: boolean;
@@ -717,14 +724,14 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, [apiFetch]);
 
   const loginAccount: TikTeachContextValue['loginAccount'] = useCallback(
-    async (identifier, password) => {
+    async (identifier, password, role) => {
       const res = await apiFetch<{
         token?: string;
         redirectTo?: string;
         restrictedMsg?: string;
       }>('/api/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ identifier, password }),
+        body: JSON.stringify({ identifier, password, role }),
       });
       if (!res.ok) {
         return {
@@ -865,12 +872,10 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const selectTutorsForClass: TikTeachContextValue['selectTutorsForClass'] = useCallback(
     async (classId, orderedTutorIds) => {
-      const tutorId = orderedTutorIds[0];
-      if (!tutorId) return { ok: false, error: 'Vui lòng chọn 1 gia sư.' };
       return mutate(
         `/api/classes/${classId}/select-tutors`,
         'POST',
-        { tutorId },
+        { orderedTutorIds },
         'Đã gửi yêu cầu nhận lớp. Gia sư cần xác nhận trước khi thanh toán phí nhận lớp.'
       );
     },
@@ -1305,6 +1310,10 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         shortlistedClassIds,
         shortlistOpen,
         wsConnected,
+        currentAccount: state.accounts.find(account => account.id === state.viewerAccountId),
+        hasPeerCustomerAccount: false,
+        switchCustomerRole: async () => ({ ok: false, error: 'Vui lòng đăng nhập bằng tài khoản của vai trò muốn sử dụng.' }),
+        activatePeerRole: async () => ({ ok: false, error: 'Vui lòng đăng ký tài khoản riêng cho vai trò muốn sử dụng.' }),
         typingByClass,
         browserNotiPermission,
         setViewSimMode,

@@ -485,9 +485,9 @@ export class TikTeachServerDb {
         ? { ...cls, applicantCount }
         : { ...(({ protectedParentPhoneRef: _p, ...rest }) => rest)(cls), applicantCount };
       if (isAdmin || (role === 'parent' && cls.parentId === accountId)) return base;
-      // Ẩn lịch sử kiểm duyệt nội bộ với người ngoài
+      // Danh sách ưu tiên chỉ dành cho phụ huynh sở hữu lớp và quản trị viên.
       const { moderationHistory: _h, autoCheck: _a, ...publicCls } = base;
-      return publicCls;
+      return { ...publicCls, selectedTutorIds: [] };
     });
 
     const tutors = this.state.tutors.map((t) => {
@@ -548,6 +548,7 @@ export class TikTeachServerDb {
       ...this.state,
       evidenceFiles,
       currentRole: role,
+      viewerAccountId: accountId,
       currentParentId: role === 'parent' && accountId ? accountId : this.state.currentParentId,
       currentTutorId: role === 'tutor' && currentTutor ? currentTutor.id : this.state.currentTutorId,
       accounts,

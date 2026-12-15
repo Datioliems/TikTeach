@@ -56,8 +56,6 @@ export const TestingToolbar: React.FC = () => {
     switchRole,
     navigate,
     resetDemoData,
-    webEdition,
-    setWebEdition,
   } = useTikTeach();
   const [open, setOpen] = useState(false);
 
@@ -77,9 +75,9 @@ export const TestingToolbar: React.FC = () => {
   ];
 
   return (
-    <div className="fixed bottom-16 left-4 z-40 md:bottom-5 md:left-5">
+    <div className="fixed bottom-[76px] left-4 z-40 md:bottom-5 md:left-5">
       {open && (
-        <div className="tt-popover-in mb-3 w-[340px] max-w-[calc(100vw-2rem)] rounded-xl border border-[#D8DFDC] bg-white p-4 shadow-[0_16px_40px_rgba(15, 36, 29,0.16)]">
+        <div className="tt-popover-in mb-3 w-[340px] max-w-[calc(100vw-2rem)] rounded-xl border border-[#D8DFDC] bg-white p-4 shadow-[0_16px_40px_rgba(15,36,29,0.16)]">
           <div className="flex items-center justify-between border-b border-[#D8DFDC] pb-2.5">
             <p className="text-[14px] font-bold text-[#0F241D]">Công cụ kiểm thử luồng &amp; trạng thái</p>
             <button
@@ -93,59 +91,6 @@ export const TestingToolbar: React.FC = () => {
           </div>
 
           <div className="mt-3 space-y-3">
-            <div>
-              <p className="text-[13px] font-semibold text-[#51605A]">Phiên bản giao diện</p>
-              <div className="mt-1.5 grid grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setWebEdition('editorial');
-                    if (
-                      ![
-                        '/',
-                        '/lop-hoc',
-                        '/doi-ngu-gia-su',
-                        '/quy-trinh',
-                        '/tap-chi',
-                        '/van-phong',
-                      ].includes(currentPath) &&
-                      !currentPath.startsWith('/an-pham')
-                    ) {
-                      navigate('/');
-                    }
-                  }}
-                  className={`tt-press min-h-[38px] rounded-lg border px-2 text-[13px] font-semibold ${
-                    webEdition === 'editorial'
-                      ? 'border-[#C84B28] bg-[#FDF0EA] text-[#0F241D]'
-                      : 'border-[#D8DFDC] bg-white text-[#0F241D] hover:bg-[#ECEFED]'
-                  }`}
-                >
-                  Giao diện chính
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setWebEdition('standard');
-                    if (
-                      currentPath.startsWith('/an-pham') ||
-                      ['/doi-ngu-gia-su', '/quy-trinh', '/tap-chi', '/van-phong'].includes(
-                        currentPath
-                      )
-                    ) {
-                      navigate('/');
-                    }
-                  }}
-                  className={`tt-press min-h-[38px] rounded-lg border px-2 text-[13px] font-semibold ${
-                    webEdition === 'standard'
-                      ? 'border-[#0F241D] bg-[#0F241D] text-white'
-                      : 'border-[#D8DFDC] bg-white text-[#0F241D] hover:bg-[#ECEFED]'
-                  }`}
-                >
-                  Giao diện quản lý
-                </button>
-              </div>
-            </div>
-
             <div>
               <p className="text-[13px] font-semibold text-[#51605A]">Chuyển nhanh vai trò</p>
               <div className="mt-1.5 grid grid-cols-2 gap-1.5">
@@ -245,7 +190,7 @@ export const TestingToolbar: React.FC = () => {
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="tt-press flex min-h-[44px] items-center gap-2 rounded-lg border border-[#0F241D] bg-[#0F241D] px-4 py-2 text-[14px] font-semibold text-white shadow-[0_6px_18px_rgba(15, 36, 29,0.22)] hover:bg-[#1B5E4A]"
+        className="tt-press flex min-h-[44px] items-center gap-2 rounded-lg border border-[#0F241D] bg-[#0F241D] px-4 py-2 text-[14px] font-semibold text-white shadow-[0_6px_18px_rgba(15,36,29,0.22)] hover:bg-[#1B5E4A]"
       >
         <SlidersHorizontal className="h-4 w-4 shrink-0 text-[#E0633C]" aria-hidden="true" />
         <span className="whitespace-nowrap">

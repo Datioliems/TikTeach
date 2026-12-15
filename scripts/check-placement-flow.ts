@@ -1,0 +1,190 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
+import { computePlacementFee, migrateState } from '../server/workflow';
+import { createSeedStateCore } from '../src/data/seedCore';
+import type { TikTeachState } from '../src/types/tikteach';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const scratch = await mkdtemp(join(tmpdir(), 'tikteach-placement-'));
+const reservation = createServer().listen(0, '127.0.0.1');
+await once(reservation, 'listening');
+const address = reservation.address();
+assert(address && typeof address !== 'string');
+const port = address.port;
+await new Promise<void>((resolve) => reservation.close(() => resolve()));
+
+const state = migrateState(createSeedStateCore());
+const parent = state.accounts.find((account) => account.role === 'parent')!;
+const admin = state.accounts.find((account) => account.role === 'admin')!;
+const template = state.tutors[0];
+const tutorAccount = state.accounts.find((account) => account.id === template.userId)!;
+const tutors = [1, 2, 3].map((index) => {
+  const account = { ...tutorAccount, id: `test-account-${index}`, email: `tutor${index}@example.test`, restriction: 'Bình thường' as const };
+  const tutor = { ...template, id: `test-tutor-${index}`, userId: account.id, isBusyElsewhere: false, restriction: 'Bình thường' as const };
+  state.accounts.push(account);
+  state.tutors.push(tutor);
+  return { account, tutor };
+});
+
+const cls = {
+  ...state.classes[0], id: 'test-class', code: 'TEST-1', parentId: parent.id,
+  status: 'Đã ứng tuyển' as const, moderationStatus: 'Đã duyệt' as const,
+  selectedTutorIds: [], assignedTutorId: undefined, unlockedAt: undefined, activeOfferId: undefined,
+  parentConfirmation: { submitted: false }, tutorConfirmation: { submitted: false },
+};
+const expired = {
+  ...cls, id: 'test-expiry', code: 'TEST-2', status: 'Chờ thanh toán' as const,
+  selectedTutorIds: tutors.map(({ tutor }) => tutor.id), assignedTutorId: tutors[0].tutor.id,
+  activeOfferId: 'expired-offer', paymentDeadline: '2000-01-01T00:00:00Z',
+};
+state.classes.push(cls, expired);
+const appTemplate = state.applications[0];
+for (const item of [cls, expired]) {
+  for (const { tutor } of tutors) {
+    state.applications.push({
+      ...appTemplate, id: `${item.id}-${tutor.id}`, classId: item.id, tutorId: tutor.id,
+      status: item === expired && tutor.id === tutors[0].tutor.id ? 'Đã nhận lời' : 'Đã nộp',
+    });
+  }
+}
+state.offers!.push({
+  id: expired.activeOfferId, classId: expired.id, applicationId: `${expired.id}-${tutors[0].tutor.id}`,
+  tutorId: tutors[0].tutor.id, roundNo: 1, status: 'Chờ thanh toán',
+  sentAt: expired.paymentDeadline, respondDeadline: expired.paymentDeadline, paymentDeadline: expired.paymentDeadline,
+  ...computePlacementFee(expired, appTemplate, state.config),
+});
+await mkdir(join(scratch, '.data'));
+await writeFile(join(scratch, '.data', 'tikteach-db.json'), JSON.stringify(state));
+
+const password = 'Test-only-placement-password';
+const loader = pathToFileURL(join(root, 'node_modules', 'tsx', 'dist', 'loader.mjs')).href;
+const child = spawn(process.execPath, ['--import', loader, join(root, 'server.ts')], {
+  cwd: scratch,
+  env: {
+    SystemRoot: process.env.SystemRoot, PATH: process.env.PATH,
+    NODE_ENV: 'production', PORT: String(port), ENABLE_DEMO_TOOLS: 'false', PAYMENT_SANDBOX_ENABLED: 'true',
+    DEMO_PASSWORD: password, ADMIN_PASSCODE: password,
+  },
+  stdio: ['ignore', 'pipe', 'pipe'],
+});
+const stopped = once(child, 'exit');
+let output = '';
+child.stdout.on('data', (chunk) => { output += chunk.toString(); });
+child.stderr.on('data', (chunk) => { output += chunk.toString(); });
+const base = `http://127.0.0.1:${port}`;
+const api = async (url: string, payload?: object, token?: string, status = 200) => {
+  const response = await fetch(base + url, {
+    method: payload ? 'POST' : 'GET',
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: payload ? JSON.stringify(payload) : undefined,
+  });
+  const result = await response.json();
+  assert.equal(response.status, status, `${url}: ${result.error ?? ''}`);
+  return result;
+};
+const login = async (identifier: string): Promise<string> => (await api('/api/auth/login', { identifier, password })).token;
+const placement = (snapshot: TikTeachState, classId = cls.id) => snapshot.classes.find((item) => item.id === classId)!;
+const active = (snapshot: TikTeachState, classId = cls.id) =>
+  snapshot.offers!.find((offer) => offer.id === placement(snapshot, classId).activeOfferId)!;
+const url = `/api/classes/${cls.id}`;
+const ids = tutors.map(({ tutor }) => tutor.id);
+
+try {
+  let ready = false;
+  for (let attempt = 0; attempt < 240 && child.exitCode === null; attempt++) {
+    if (await fetch(base + '/api/health').then((res) => res.ok).catch(() => false)) {
+      ready = true;
+      break;
+    }
+    await delay(150);
+  }
+  assert(ready, 'Isolated test server did not start: ' + output);
+  for (const email of [parent.email, 'unknown-user@example.invalid']) {
+    const reset = await api('/api/auth/forgot-password', { email }, undefined, 503);
+    assert.equal(reset.previewInboxOtp, undefined);
+  }
+  const registration = await api('/api/auth/register', {
+    role: 'parent', fullName: 'Test Account', email: 'new-user@example.invalid',
+    phone: '0391234567', password: 'TestAccount123',
+  }, undefined, 503);
+  assert.equal(registration.verificationOtpPreview, undefined);
+
+  const parentToken = await login(parent.email);
+  const adminToken = await login(admin.email);
+  const [first, second, third] = await Promise.all(tutors.map(({ account }) => login(account.email)));
+  const snapshot = (await api('/api/bootstrap', undefined, parentToken)).state as TikTeachState;
+  assert.equal(active(snapshot, expired.id).tutorId, ids[1], 'Payment deadline advances to the next tutor');
+  await api(url + '/select-tutors', { orderedTutorIds: [...ids, 'fourth'] }, parentToken, 400);
+  await api(url + '/select-tutors', { orderedTutorIds: [ids[0], ids[0]] }, parentToken, 400);
+  await api(url + '/select-tutors', { orderedTutorIds: [ids[0], 'unknown'] }, parentToken, 409);
+  const selected = (await api(url + '/select-tutors', { orderedTutorIds: ids }, parentToken)).state as TikTeachState;
+  assert.deepEqual(placement(selected).selectedTutorIds, ids);
+  assert.equal(selected.offers!.filter((offer) => offer.classId === cls.id).length, 1);
+  assert.equal(active(selected).tutorId, ids[0]);
+  await api('/api/payments/create-intent', { classId: cls.id }, second, 403);
+  await api('/api/payments/create-intent', { classId: cls.id }, first, 409);
+  await api(url + '/select-tutors', { orderedTutorIds: [ids[2]] }, parentToken, 409);
+  await api(`/api/offers/${active(selected).id}/respond`, { decision: 'decline', reason: 'Không phù hợp lịch' }, first);
+  const next = (await api('/api/bootstrap', undefined, parentToken)).state as TikTeachState;
+  assert.equal(active(next).tutorId, ids[1]);
+  await api(`/api/offers/${active(next).id}/respond`, { decision: 'accept' }, second);
+  const intents = await Promise.all([
+    api('/api/payments/create-intent', { classId: cls.id }, second),
+    api('/api/payments/create-intent', { classId: cls.id }, second),
+  ]);
+  assert.equal(intents[0].intent.id, intents[1].intent.id);
+  const intentId = intents[0].intent.id;
+  const paid = (await api('/api/payments/confirm', { intentId }, second)).state as TikTeachState;
+  const tx = paid.transactions.find((transaction) => transaction.classId === cls.id)!;
+  assert.equal(tx.escrowStatus, 'Đang ký quỹ');
+  assert(placement(paid).protectedParentPhoneRef);
+  await api('/api/payments/confirm', { intentId }, second);
+  const standby = (await api('/api/bootstrap', undefined, third)).state as TikTeachState;
+  assert.equal(placement(standby).protectedParentPhoneRef, undefined);
+  assert.deepEqual(placement(standby).selectedTutorIds, []);
+  assert.equal(standby.offers!.filter((offer) => offer.classId === cls.id).length, 0);
+  const settle = `/api/admin/classes/${cls.id}/settle`;
+  await api(`/api/transactions/${tx.id}/refund-request`, { reason: 'Không tiếp tục' }, third, 404);
+  await api(`/api/transactions/${tx.id}/refund-request`, { reason: 'Không tiếp tục' }, second);
+  await api(settle, { outcome: 'Tiếp tục dạy chính thức', note: 'Chưa đủ xác nhận' }, adminToken, 409);
+  await api(settle, { outcome: 'Mở lại lớp', refundMode: 'Không áp dụng', note: 'Chưa xử lý ký quỹ' }, adminToken, 400);
+  const reopened = (await api(settle, { outcome: 'Mở lại lớp', refundMode: 'Hoàn 100%', note: 'Đã đối soát' }, adminToken)).state as TikTeachState;
+  assert.equal(reopened.transactions.filter((transaction) => transaction.classId === cls.id).length, 1);
+  assert.equal(reopened.transactions.find((transaction) => transaction.id === tx.id)?.refundedAmount, tx.amount);
+  assert.equal(placement(reopened).unlockedAt, undefined);
+  await api(settle, { outcome: 'Hoàn tiền', note: 'Yêu cầu lặp lại' }, adminToken, 409);
+
+  const replacement = (await api(url + '/select-tutors', { orderedTutorIds: [ids[2]] }, parentToken)).state as TikTeachState;
+  await api(`/api/offers/${active(replacement).id}/respond`, { decision: 'accept' }, third);
+  const newIntent = await api('/api/payments/create-intent', { classId: cls.id }, third);
+  await api('/api/payments/confirm', { intentId: newIntent.intent.id }, third);
+  const date = new Date(Date.now() + 2 * 86400_000).toISOString().slice(0, 10);
+  await api(url + '/trial-schedule', { date, time: '19:00', mode: 'Trực tuyến' }, third);
+  await api(url + '/trial-respond', { decision: 'Đã xác nhận' }, parentToken);
+  await api(url + '/trial-logs', { content: 'Nội dung kiểm thử dạy thử', completed: true }, third);
+  await api(url + '/post-trial-confirm', {}, parentToken, 400);
+  const parentConfirmed = await api(url + '/post-trial-confirm', { decision: 'Tiếp tục' }, parentToken);
+  assert.equal(placement(parentConfirmed.state).status, 'Chờ dạy thử');
+  await api(url + '/post-trial-confirm', { decision: 'Tiếp tục' }, second, 403);
+  const official = (await api(url + '/post-trial-confirm', { decision: 'Tiếp tục' }, third)).state as TikTeachState;
+  assert.equal(placement(official).status, 'Dạy chính thức');
+  assert.equal(placement(official).assignedTutorId, ids[2]);
+  const officialTx = official.transactions.find((transaction) => transaction.classId === cls.id && transaction.tutorId === ids[2])!;
+  assert.equal(officialTx.escrowStatus, 'Đã giải ngân');
+  await api(`/api/transactions/${officialTx.id}/refund-request`, { reason: 'Yêu cầu sau giải ngân' }, third, 409);
+  console.log('PASS: shortlist, invitation order, expiry, payment, refund, reopening and single official tutor.');
+} catch (error) {
+  console.error(output);
+  throw error;
+} finally {
+  if (child.exitCode === null) child.kill();
+  await stopped;
+  await rm(scratch, { recursive: true, force: true, maxRetries: 3 });
+}

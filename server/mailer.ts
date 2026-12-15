@@ -6,7 +6,8 @@
  *   SMTP_PASS   mật khẩu ứng dụng 16 ký tự; nếu trống thì đọc biến TikTeach_Gmail của máy
  *   SMTP_HOST   mặc định smtp.gmail.com
  *   SMTP_PORT   mặc định 465 (SSL)
- *   MAIL_FROM   tên hiển thị người gửi, mặc định "TikTeach <SMTP_USER>"
+ *   RESEND_API_KEY   khóa gửi email qua HTTPS, dùng trên Render
+ *   MAIL_FROM   địa chỉ gửi thuộc miền đã xác minh khi dùng Resend
  *
  * Khi chưa cấu hình: không gửi gì, server trả mã OTP về giao diện (hộp thư giả lập) như trước.
  */
@@ -15,8 +16,11 @@ import nodemailer, { type Transporter } from 'nodemailer';
 const pass = () => (process.env.SMTP_PASS || process.env.TikTeach_Gmail || '').replace(/\s+/g, '');
 const user = () => (process.env.SMTP_USER || '').trim();
 
+const resendKey = () => (process.env.RESEND_API_KEY || '').trim();
+const mailFrom = () => (process.env.MAIL_FROM || '').trim();
+
 export function mailEnabled(): boolean {
-  return Boolean(user() && pass());
+  return Boolean(resendKey() && mailFrom()) || (process.env.RENDER !== 'true' && !resendKey() && Boolean(user() && pass()));
 }
 
 let transporter: Transporter | null = null;
@@ -55,17 +59,28 @@ export async function sendOtpMail(
 ): Promise<void> {
   const t = PURPOSE_TEXT[purpose];
   const note = `Mã có hiệu lực ${ttlMinutes} phút. Nếu không phải bạn yêu cầu, hãy bỏ qua email này.`;
-  await getTransporter().sendMail({
+  const message = {
     from: process.env.MAIL_FROM || `TikTeach <${user()}>`,
     to,
-    subject: `${t.subject}: ${code}`,
+    subject: t.subject,
     text: `${t.lead}\n\n${code}\n\n${note}\n\n— TikTeach`,
     html: `<div style="font-family:Arial,sans-serif;font-size:15px;color:#1f2937">
 <p>${t.lead}</p>
 <p style="font-size:28px;font-weight:700;letter-spacing:6px;margin:16px 0">${code}</p>
 <p style="color:#6b7280">${note}</p>
 <p>— TikTeach</p></div>`,
-  });
+  };
+  if (resendKey() && mailFrom()) {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${resendKey()}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(message),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) throw new Error(`Email API HTTP ${response.status}`);
+    return;
+  }
+  await getTransporter().sendMail(message);
 }
 
 /** Gửi nền, không chặn response; lỗi chỉ ghi log (không lộ mã ra log). */
@@ -77,6 +92,6 @@ export function sendOtpMailInBackground(
   if (!mailEnabled()) return;
   sendOtpMail(to, code, purpose).then(
     () => console.log(`[mail] Đã gửi OTP ${purpose} tới ${to.replace(/^(.).*@/, '$1***@')}`),
-    (err) => console.error(`[mail] Gửi OTP ${purpose} thất bại:`, err?.message || err)
+    (err) => console.error(`[mail] Gửi OTP ${purpose} thất bại:`, err?.code || err?.name || "UnknownError")
   );
 }

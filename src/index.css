@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
 
 :root {
   /* Primary Brand & Ink (Botanical Pine Ink) */
@@ -352,4 +353,73 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
   }
+}
+
+/* OpenStreetMap / Leaflet editorial styling */
+.leaflet-container {
+  font-family: var(--font-sans);
+  background-color: #ecefed;
+  background-image:
+    linear-gradient(to right, rgba(15, 36, 29, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 36, 29, 0.05) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+.tt-osm-div-icon {
+  background: transparent;
+  border: none;
+}
+
+.tt-osm-class-pin {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  border-radius: 8px;
+  border: 1.5px solid #0f241d;
+  background-color: #ffffff;
+  color: #0f241d;
+  padding: 4px 8px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.15;
+  box-shadow: 0 3px 10px rgba(15, 36, 29, 0.18);
+  transition: transform 150ms ease, background-color 150ms ease, color 150ms ease;
+}
+
+.tt-osm-class-pin:hover {
+  transform: translateY(-1px) scale(1.04);
+}
+
+.tt-osm-class-pin.is-selected {
+  background-color: #c84b28;
+  border-color: #ffffff;
+  color: #ffffff;
+  transform: scale(1.08);
+}
+
+.tt-osm-class-pin.is-online {
+  border-color: #235699;
+}
+
+.tt-osm-class-pin-fee {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: #c84b28;
+}
+
+.tt-osm-class-pin.is-selected .tt-osm-class-pin-fee {
+  color: #fdf0ea;
+}
+
+.tt-osm-origin-pin {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9999px;
+  background-color: #1b5e4a;
+  border: 3px solid #ffffff;
+  box-shadow: 0 0 0 4px rgba(27, 94, 74, 0.25), 0 4px 10px rgba(15, 36, 29, 0.28);
 }

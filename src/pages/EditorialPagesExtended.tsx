@@ -3,6 +3,7 @@ import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import {
   ArrowRight,
+  BarChart3,
   BookOpen,
   Calendar,
   CheckCircle2,
@@ -40,6 +41,7 @@ import {
   WeeklyScheduleMatrix,
 } from '../components/EditorialInteractiveWidgets';
 import { HanoiDistanceMap } from '../components/HanoiDistanceMap';
+import { TuitionAnalyticsCharts } from '../components/TuitionAnalyticsCharts';
 import {
   EditorialTutorProfileSkeleton,
   usePerceivedLoading,
@@ -49,24 +51,96 @@ import { ResilientImage, StateGuard } from '../components/ui/SharedUI';
 /* ============================================================================
  * ED-04 · ĐỘI NGŨ GIA SƯ TUYỂN CHỌN (/doi-ngu-gia-su)
  * ========================================================================== */
+const CORE_TUTOR_SUBJECTS = [
+  'Toán',
+  'Tiếng Anh',
+  'Vật lý',
+  'Hóa học',
+  'Ngữ văn',
+  'Tin học',
+  'Sinh học',
+];
+
+const GRADE_FILTER_OPTIONS = [
+  { value: 'Tất cả', label: 'Tất cả cấp lớp' },
+  { value: 'Tiểu học', label: 'Tiểu học (Lớp 1–5)' },
+  { value: 'THCS', label: 'THCS (Lớp 6–9)' },
+  { value: 'THPT', label: 'THPT (Lớp 10–12)' },
+  { value: 'Lớp 6', label: 'Lớp 6' },
+  { value: 'Lớp 7', label: 'Lớp 7' },
+  { value: 'Lớp 8', label: 'Lớp 8' },
+  { value: 'Lớp 9', label: 'Lớp 9' },
+  { value: 'Lớp 10', label: 'Lớp 10' },
+  { value: 'Lớp 11', label: 'Lớp 11' },
+  { value: 'Lớp 12', label: 'Lớp 12' },
+];
+
+const FEE_PRESET_OPTIONS: {
+  id: 'all' | 'duoi200' | '200_230' | '230_260' | 'tren260';
+  label: string;
+  min: number | null;
+  max: number | null;
+}[] = [
+  { id: 'all', label: 'Mọi mức phí', min: null, max: null },
+  { id: 'duoi200', label: '≤ 200.000 đ', min: null, max: 200000 },
+  { id: '200_230', label: '200.000 – 230.000 đ', min: 200000, max: 230000 },
+  { id: '230_260', label: '230.000 – 260.000 đ', min: 230000, max: 260000 },
+  { id: 'tren260', label: '> 260.000 đ', min: 260001, max: null },
+];
+
+const FEE_BOUND_STEPS = [150000, 180000, 200000, 220000, 240000, 250000, 280000, 300000, 350000, 400000];
+
+function matchesTutorGrade(grades: string[], filter: string): boolean {
+  if (filter === 'Tất cả') return true;
+  if (filter === 'Tiểu học') {
+    return grades.some((g) => /Lớp [1-5]\b|Tiểu học/i.test(g));
+  }
+  if (filter === 'THCS') {
+    return grades.some((g) => /Lớp [6-9]\b|THCS/i.test(g));
+  }
+  if (filter === 'THPT') {
+    return grades.some((g) => /Lớp 1[0-2]\b|THPT/i.test(g));
+  }
+  return grades.includes(filter);
+}
+
 export const EditorialTutorsDirectoryPage: React.FC = () => {
   const { state, navigate } = useTikTeach();
   const pageRef = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const mapWrapRef = useRef<HTMLDivElement>(null);
   const [subjectFilter, setSubjectFilter] = useState('Tất cả');
+  const [gradeFilter, setGradeFilter] = useState('Tất cả');
   const [districtFilter, setDistrictFilter] = useState('Tất cả');
+  const [districtScope, setDistrictScope] = useState<'all' | 'teaching' | 'home'>('all');
   const [originDistrict, setOriginDistrict] = useState('Cầu Giấy');
   const [maxDistanceKm, setMaxDistanceKm] = useState<number | null>(null);
+  const [minFee, setMinFee] = useState<number | null>(null);
+  const [maxFee, setMaxFee] = useState<number | null>(null);
   const [slotPeriodFilter, setSlotPeriodFilter] = useState<'Tất cả' | 'Sáng' | 'Chiều' | 'Tối'>('Tất cả');
   const [onlyVerified, setOnlyVerified] = useState(false);
   const [keyword, setKeyword] = useState('');
-  const [sortBy, setSortBy] = useState<'reputation' | 'distance' | 'fee'>('distance');
+  const [sortBy, setSortBy] = useState<'reputation' | 'distance' | 'fee-asc' | 'fee-desc' | 'classes'>('distance');
   const [showDistanceMap, setShowDistanceMap] = useState(false);
+  const [showTuitionStats, setShowTuitionStats] = useState(false);
   const [visibleCount, setVisibleCount] = useState(6);
   const [quickViewTutor, setQuickViewTutor] = useState<TutorProfile | null>(null);
+
   const isDirectoryLoading = usePerceivedLoading(
-    [subjectFilter, districtFilter, slotPeriodFilter, onlyVerified, keyword, originDistrict, maxDistanceKm, sortBy],
+    [
+      subjectFilter,
+      gradeFilter,
+      districtFilter,
+      districtScope,
+      minFee,
+      maxFee,
+      slotPeriodFilter,
+      onlyVerified,
+      keyword,
+      originDistrict,
+      maxDistanceKm,
+      sortBy,
+    ],
     180
   );
 
@@ -75,7 +149,11 @@ export const EditorialTutorsDirectoryPage: React.FC = () => {
   useFilterStagger(gridRef, '[data-gsap="tutor-card"]', [isDirectoryLoading, visibleCount]);
   const captureFlip = useFlipLayout(gridRef, '[data-gsap="tutor-card"]', [
     subjectFilter,
+    gradeFilter,
     districtFilter,
+    districtScope,
+    minFee,
+    maxFee,
     slotPeriodFilter,
     onlyVerified,
     keyword,
@@ -86,11 +164,35 @@ export const EditorialTutorsDirectoryPage: React.FC = () => {
 
   useEffect(() => {
     setVisibleCount(6);
-  }, [subjectFilter, districtFilter, slotPeriodFilter, onlyVerified, keyword, originDistrict, maxDistanceKm, sortBy]);
+  }, [
+    subjectFilter,
+    gradeFilter,
+    districtFilter,
+    districtScope,
+    minFee,
+    maxFee,
+    slotPeriodFilter,
+    onlyVerified,
+    keyword,
+    originDistrict,
+    maxDistanceKm,
+    sortBy,
+  ]);
 
-  const subjects = ['Tất cả', 'Toán', 'Tiếng Anh', 'Vật lý', 'Hóa học', 'Ngữ văn'];
+  const subjects = useMemo(() => {
+    const discovered = new Set<string>(CORE_TUTOR_SUBJECTS);
+    state.tutors.forEach((t) => t.subjects.forEach((s) => discovered.add(s)));
+    return ['Tất cả', ...Array.from(discovered)];
+  }, [state.tutors]);
+
   const districts = ['Tất cả', ...HANOI_GEO_POINTS.map((p) => p.id)];
   const originGeo = useMemo(() => findHanoiPoint(originDistrict), [originDistrict]);
+
+  const activeFeePreset = useMemo(() => {
+    return (
+      FEE_PRESET_OPTIONS.find((p) => p.min === minFee && p.max === maxFee)?.id || 'custom'
+    );
+  }, [minFee, maxFee]);
 
   const filteredTutors = useMemo(() => {
     const list = state.tutors
@@ -102,10 +204,21 @@ export const EditorialTutorsDirectoryPage: React.FC = () => {
       .filter(({ tutor: t, commute }) => {
         if (onlyVerified && t.ocrStatus !== 'Đã xác minh') return false;
         if (subjectFilter !== 'Tất cả' && !t.subjects.includes(subjectFilter)) return false;
-        if (districtFilter !== 'Tất cả' && !t.districts.includes(districtFilter) && t.homeDistrict !== districtFilter) {
-          return false;
+        if (!matchesTutorGrade(t.grades, gradeFilter)) return false;
+        if (districtFilter !== 'Tất cả') {
+          if (districtScope === 'home' && t.homeDistrict !== districtFilter) return false;
+          if (districtScope === 'teaching' && !t.districts.includes(districtFilter)) return false;
+          if (
+            districtScope === 'all' &&
+            !t.districts.includes(districtFilter) &&
+            t.homeDistrict !== districtFilter
+          ) {
+            return false;
+          }
         }
         if (maxDistanceKm !== null && commute.km > maxDistanceKm) return false;
+        if (minFee !== null && t.expectedFee < minFee) return false;
+        if (maxFee !== null && t.expectedFee > maxFee) return false;
         if (
           slotPeriodFilter !== 'Tất cả' &&
           !t.availability.some((slot) => slot.startsWith(slotPeriodFilter))
@@ -118,7 +231,9 @@ export const EditorialTutorsDirectoryPage: React.FC = () => {
             t.fullName.toLowerCase().includes(q) ||
             t.university.toLowerCase().includes(q) ||
             t.major.toLowerCase().includes(q) ||
-            t.subjects.some((s) => s.toLowerCase().includes(q))
+            t.credentials.toLowerCase().includes(q) ||
+            t.subjects.some((s) => s.toLowerCase().includes(q)) ||
+            t.districts.some((d) => d.toLowerCase().includes(q))
           );
         }
         return true;
@@ -126,13 +241,19 @@ export const EditorialTutorsDirectoryPage: React.FC = () => {
 
     return [...list].sort((a, b) => {
       if (sortBy === 'distance') return a.commute.km - b.commute.km;
-      if (sortBy === 'fee') return a.tutor.expectedFee - b.tutor.expectedFee;
+      if (sortBy === 'fee-asc') return a.tutor.expectedFee - b.tutor.expectedFee;
+      if (sortBy === 'fee-desc') return b.tutor.expectedFee - a.tutor.expectedFee;
+      if (sortBy === 'classes') return b.tutor.completedClasses - a.tutor.completedClasses;
       return b.tutor.reputationScore - a.tutor.reputationScore;
     });
   }, [
     state.tutors,
     subjectFilter,
+    gradeFilter,
     districtFilter,
+    districtScope,
+    minFee,
+    maxFee,
     slotPeriodFilter,
     onlyVerified,
     keyword,
@@ -141,12 +262,54 @@ export const EditorialTutorsDirectoryPage: React.FC = () => {
     sortBy,
   ]);
 
+  const feeFilterLabel = useMemo(() => {
+    if (minFee === null && maxFee === null) return '';
+    const preset = FEE_PRESET_OPTIONS.find((p) => p.min === minFee && p.max === maxFee);
+    if (preset && preset.id !== 'all') return `Học phí: ${preset.label}`;
+    if (minFee !== null && maxFee !== null) {
+      return `Học phí: ${formatVnd(minFee)} – ${formatVnd(maxFee)}`;
+    }
+    if (minFee !== null) return `Học phí từ ${formatVnd(minFee)}`;
+    return `Học phí ≤ ${formatVnd(maxFee!)}`;
+  }, [minFee, maxFee]);
+
   const activeChips: { key: string; label: string; onRemove: () => void }[] = [
     ...(subjectFilter !== 'Tất cả'
       ? [{ key: 'sub', label: `Môn: ${subjectFilter}`, onRemove: () => { captureFlip(); setSubjectFilter('Tất cả'); } }]
       : []),
+    ...(gradeFilter !== 'Tất cả'
+      ? [{ key: 'grade', label: `Cấp: ${gradeFilter}`, onRemove: () => { captureFlip(); setGradeFilter('Tất cả'); } }]
+      : []),
     ...(districtFilter !== 'Tất cả'
-      ? [{ key: 'dist', label: `Quận: ${districtFilter}`, onRemove: () => { captureFlip(); setDistrictFilter('Tất cả'); } }]
+      ? [
+          {
+            key: 'dist',
+            label:
+              districtScope === 'home'
+                ? `Cư trú tại ${districtFilter}`
+                : districtScope === 'teaching'
+                ? `Nhận dạy tại ${districtFilter}`
+                : `Khu vực: ${districtFilter}`,
+            onRemove: () => {
+              captureFlip();
+              setDistrictFilter('Tất cả');
+              setDistrictScope('all');
+            },
+          },
+        ]
+      : []),
+    ...(feeFilterLabel
+      ? [
+          {
+            key: 'fee',
+            label: feeFilterLabel,
+            onRemove: () => {
+              captureFlip();
+              setMinFee(null);
+              setMaxFee(null);
+            },
+          },
+        ]
       : []),
     ...(slotPeriodFilter !== 'Tất cả'
       ? [{ key: 'slot', label: `Buổi ${slotPeriodFilter.toLowerCase()}`, onRemove: () => { captureFlip(); setSlotPeriodFilter('Tất cả'); } }]
@@ -165,7 +328,11 @@ export const EditorialTutorsDirectoryPage: React.FC = () => {
   const resetFilters = () => {
     captureFlip();
     setSubjectFilter('Tất cả');
+    setGradeFilter('Tất cả');
     setDistrictFilter('Tất cả');
+    setDistrictScope('all');
+    setMinFee(null);
+    setMaxFee(null);
     setSlotPeriodFilter('Tất cả');
     setOnlyVerified(false);
     setMaxDistanceKm(null);
@@ -198,7 +365,7 @@ export const EditorialTutorsDirectoryPage: React.FC = () => {
               >
                 {state.tutors.length}
               </p>
-              <p className="text-[13px] text-[#51605A]">Hồ sơ mẫu hệ thống</p>
+              <p className="text-[13px] text-[#51605A]">Gia sư hiện có</p>
             </div>
             <div className="border-l border-[#D8DFDC] pl-4">
               <p
@@ -227,11 +394,13 @@ export const EditorialTutorsDirectoryPage: React.FC = () => {
         </div>
       </section>
 
-      {/* Filter Toolbar */}
+      {/* Enhanced Filter Toolbar */}
       <section className="mx-auto max-w-[1280px] px-4 py-7 sm:px-6 sm:py-8">
         <div className="space-y-4 rounded-xl border border-[#D8DFDC] bg-[#F6F8F7] p-4 sm:p-5">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          {/* Row 1: Subject chips + Search + Sort + Map/Verified */}
+          <div className="flex flex-col gap-3.5">
             <div className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-1 sm:flex-wrap" role="group" aria-label="Lọc theo môn dạy">
+              <span className="shrink-0 text-[13px] font-semibold text-[#51605A]">Môn học:</span>
               {subjects.map((sub) => (
                 <button
                   key={sub}
@@ -240,7 +409,7 @@ export const EditorialTutorsDirectoryPage: React.FC = () => {
                     captureFlip();
                     setSubjectFilter(sub);
                   }}
-                  className={`tt-press shrink-0 min-h-[42px] rounded-lg px-4 text-[14px] font-semibold ${
+                  className={`tt-press shrink-0 min-h-[40px] rounded-lg px-3.5 text-[14px] font-semibold ${
                     subjectFilter === sub
                       ? 'bg-[#0F241D] text-white'
                       : 'border border-[#D8DFDC] bg-white text-[#0F241D] hover:bg-[#ECEFED]'
@@ -251,8 +420,9 @@ export const EditorialTutorsDirectoryPage: React.FC = () => {
               ))}
             </div>
 
-            <div className="grid grid-cols-1 gap-2.5 sm:flex sm:flex-wrap sm:items-center">
-              <div className="relative flex-1 sm:w-48 sm:flex-none">
+            {/* Row 2: Keyword, Grade Level, Area & Scope, Origin, Sort */}
+            <div className="grid gap-2.5 border-t border-[#D8DFDC] pt-3.5 sm:grid-cols-2 lg:grid-cols-6">
+              <div className="relative">
                 <Search
                   className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#51605A]"
                   aria-hidden="true"
@@ -264,24 +434,24 @@ export const EditorialTutorsDirectoryPage: React.FC = () => {
                     captureFlip();
                     setKeyword(e.target.value);
                   }}
-                  placeholder="Tìm tên, trường..."
-                  aria-label="Tìm gia sư theo tên hoặc trường"
-                  className="min-h-[44px] w-full rounded-lg border border-[#D8DFDC] bg-white pl-9 pr-3 text-[15px]"
+                  placeholder="Tìm tên, trường, môn..."
+                  aria-label="Tìm gia sư theo tên, trường hoặc chuyên môn"
+                  className="min-h-[44px] w-full rounded-lg border border-[#D8DFDC] bg-white pl-9 pr-3 text-[14px]"
                 />
               </div>
 
               <select
-                value={originDistrict}
+                value={gradeFilter}
                 onChange={(e) => {
                   captureFlip();
-                  setOriginDistrict(e.target.value);
+                  setGradeFilter(e.target.value);
                 }}
-                aria-label="Điểm xuất phát của phụ huynh"
-                className="min-h-[44px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[15px] font-semibold text-[#0F241D]"
+                aria-label="Lọc theo cấp lớp giảng dạy"
+                className="min-h-[44px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[14px] font-semibold text-[#0F241D]"
               >
-                {HANOI_GEO_POINTS.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    Nhà bạn: {p.id}
+                {GRADE_FILTER_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
                   </option>
                 ))}
               </select>
@@ -293,11 +463,42 @@ export const EditorialTutorsDirectoryPage: React.FC = () => {
                   setDistrictFilter(e.target.value);
                 }}
                 aria-label="Lọc theo khu vực Hà Nội"
-                className="min-h-[44px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[15px] font-semibold text-[#0F241D]"
+                className="min-h-[44px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[14px] font-semibold text-[#0F241D]"
               >
                 {districts.map((d) => (
                   <option key={d} value={d}>
-                    {d === 'Tất cả' ? 'Mọi khu vực' : d}
+                    {d === 'Tất cả' ? 'Khu vực: Mọi quận' : `Quận ${d}`}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={districtScope}
+                disabled={districtFilter === 'Tất cả'}
+                onChange={(e) => {
+                  captureFlip();
+                  setDistrictScope(e.target.value as 'all' | 'teaching' | 'home');
+                }}
+                aria-label="Phạm vi khu vực của gia sư"
+                className="min-h-[44px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[14px] font-semibold text-[#0F241D] disabled:bg-[#ECEFED] disabled:text-[#51605A]"
+              >
+                <option value="all">Dạy hoặc ở tại quận</option>
+                <option value="teaching">Nhận dạy tại quận</option>
+                <option value="home">Đang cư trú tại quận</option>
+              </select>
+
+              <select
+                value={originDistrict}
+                onChange={(e) => {
+                  captureFlip();
+                  setOriginDistrict(e.target.value);
+                }}
+                aria-label="Điểm xuất phát của phụ huynh"
+                className="min-h-[44px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[14px] font-semibold text-[#0F241D]"
+              >
+                {HANOI_GEO_POINTS.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    Nhà bạn: {p.id}
                   </option>
                 ))}
               </select>
@@ -309,75 +510,173 @@ export const EditorialTutorsDirectoryPage: React.FC = () => {
                   setSortBy(e.target.value as typeof sortBy);
                 }}
                 aria-label="Sắp xếp danh sách gia sư"
-                className="min-h-[44px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[15px] font-semibold text-[#0F241D]"
+                className="min-h-[44px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[14px] font-semibold text-[#0F241D]"
               >
                 <option value="distance">Gần nhà bạn nhất</option>
                 <option value="reputation">Uy tín cao nhất</option>
-                <option value="fee">Học phí thấp đến cao</option>
+                <option value="fee-asc">Học phí thấp đến cao</option>
+                <option value="fee-desc">Học phí cao đến thấp</option>
+                <option value="classes">Nhiều lớp hoàn thành</option>
               </select>
+            </div>
+          </div>
 
-              <div className="flex items-center gap-2.5">
-                <button
-                  type="button"
-                  aria-expanded={showDistanceMap}
-                  onClick={() => {
-                    setShowDistanceMap((prev) => {
-                      const next = !prev;
-                      if (next) setTimeout(() => animatePanelSwap(mapWrapRef.current), 15);
-                      return next;
-                    });
-                  }}
-                  className={`tt-press inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg border px-3.5 text-[14px] font-semibold sm:flex-none ${
-                    showDistanceMap
-                      ? 'border-[#1B5E4A] bg-[#E8F2EE] text-[#1B5E4A]'
-                      : 'border-[#D8DFDC] bg-white text-[#0F241D] hover:bg-[#ECEFED]'
-                  }`}
-                >
-                  <MapPin className="h-4 w-4" aria-hidden="true" />
-                  <span>Khoảng cách</span>
-                </button>
-
-                <label className="inline-flex min-h-[44px] flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg border border-[#D8DFDC] bg-white px-3.5 text-[14px] font-semibold text-[#0F241D] sm:flex-none">
-                  <input
-                    type="checkbox"
-                    checked={onlyVerified}
-                    onChange={(e) => {
+          {/* Row 3: Detailed Tuition Fee Presets + Custom Min/Max Bounds */}
+          <div className="space-y-3 border-t border-[#D8DFDC] pt-3.5">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Lọc nhanh theo mức học phí">
+                <span className="text-[13px] font-semibold text-[#51605A]">Mức học phí / buổi:</span>
+                {FEE_PRESET_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
                       captureFlip();
-                      setOnlyVerified(e.target.checked);
+                      setMinFee(opt.min);
+                      setMaxFee(opt.max);
                     }}
-                    className="h-4 w-4 accent-[#235699]"
-                  />
-                  <span>Đã xác minh</span>
+                    className={`tt-press min-h-[38px] rounded-lg px-3 text-[13px] font-semibold tabular-nums ${
+                      activeFeePreset === opt.id
+                        ? 'bg-[#C84B28] text-white'
+                        : 'border border-[#D8DFDC] bg-white text-[#0F241D] hover:bg-[#ECEFED]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <label htmlFor="tutor-min-fee" className="text-[13px] font-semibold text-[#51605A]">
+                  Từ:
                 </label>
+                <select
+                  id="tutor-min-fee"
+                  value={minFee ?? ''}
+                  onChange={(e) => {
+                    captureFlip();
+                    const nextMin = e.target.value ? Number(e.target.value) : null;
+                    setMinFee(nextMin);
+                    if (nextMin !== null && maxFee !== null && nextMin > maxFee) {
+                      setMaxFee(nextMin);
+                    }
+                  }}
+                  className="min-h-[40px] rounded-lg border border-[#D8DFDC] bg-white px-2.5 font-mono-tabular text-[13px] font-semibold text-[#0F241D]"
+                >
+                  <option value="">Không giới hạn</option>
+                  {FEE_BOUND_STEPS.map((val) => (
+                    <option key={val} value={val}>
+                      {formatVnd(val)}
+                    </option>
+                  ))}
+                </select>
+
+                <label htmlFor="tutor-max-fee" className="text-[13px] font-semibold text-[#51605A]">
+                  Đến:
+                </label>
+                <select
+                  id="tutor-max-fee"
+                  value={maxFee ?? ''}
+                  onChange={(e) => {
+                    captureFlip();
+                    const nextMax = e.target.value ? Number(e.target.value) : null;
+                    setMaxFee(nextMax);
+                    if (nextMax !== null && minFee !== null && nextMax < minFee) {
+                      setMinFee(nextMax);
+                    }
+                  }}
+                  className="min-h-[40px] rounded-lg border border-[#D8DFDC] bg-white px-2.5 font-mono-tabular text-[13px] font-semibold text-[#0F241D]"
+                >
+                  <option value="">Không giới hạn</option>
+                  {FEE_BOUND_STEPS.map((val) => (
+                    <option key={val} value={val}>
+                      {formatVnd(val)}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
           </div>
 
-          {/* Mobile-First Quick Distance Radius Row */}
-          <div className="flex flex-wrap items-center gap-2 border-t border-[#D8DFDC] pt-3" role="group" aria-label="Lọc theo bán kính gần nhà">
-            <span className="text-[14px] font-semibold text-[#51605A]">Khoảng cách từ {originDistrict}:</span>
-            {[
-              { label: 'Mọi khoảng cách', value: null },
-              { label: '≤ 3 km', value: 3 },
-              { label: '≤ 5 km', value: 5 },
-              { label: '≤ 8 km', value: 8 },
-            ].map((opt) => (
+          {/* Row 4: Distance Radius + Map Toggle + Verified Toggle */}
+          <div className="flex flex-col gap-3 border-t border-[#D8DFDC] pt-3.5 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Lọc theo bán kính gần nhà">
+              <span className="text-[13px] font-semibold text-[#51605A]">
+                Khoảng cách từ {originDistrict}:
+              </span>
+              {[
+                { label: 'Mọi khoảng cách', value: null },
+                { label: '≤ 3 km', value: 3 },
+                { label: '≤ 5 km', value: 5 },
+                { label: '≤ 8 km', value: 8 },
+                { label: '≤ 12 km', value: 12 },
+              ].map((opt) => (
+                <button
+                  key={opt.label}
+                  type="button"
+                  onClick={() => {
+                    captureFlip();
+                    setMaxDistanceKm(opt.value);
+                  }}
+                  className={`tt-press min-h-[38px] rounded-lg px-3 text-[13px] font-semibold ${
+                    maxDistanceKm === opt.value
+                      ? 'bg-[#1B5E4A] text-white'
+                      : 'border border-[#D8DFDC] bg-white text-[#0F241D] hover:bg-[#ECEFED]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
               <button
-                key={opt.label}
                 type="button"
+                aria-expanded={showDistanceMap}
                 onClick={() => {
-                  captureFlip();
-                  setMaxDistanceKm(opt.value);
+                  setShowDistanceMap((prev) => {
+                    const next = !prev;
+                    if (next) setTimeout(() => animatePanelSwap(mapWrapRef.current), 15);
+                    return next;
+                  });
                 }}
-                className={`tt-press min-h-[38px] rounded-lg px-3.5 text-[14px] font-semibold ${
-                  maxDistanceKm === opt.value
-                    ? 'bg-[#1B5E4A] text-white'
-                    : 'border border-[#D8DFDC] bg-white text-[#0F241D] hover:bg-[#ECEFED]'
+                className={`tt-press inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-3.5 text-[14px] font-semibold sm:flex-none ${
+                  showDistanceMap
+                    ? 'border-[#1B5E4A] bg-[#E8F2EE] text-[#1B5E4A]'
+                    : 'border-[#D8DFDC] bg-white text-[#0F241D] hover:bg-[#ECEFED]'
                 }`}
               >
-                {opt.label}
+                <MapPin className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Bản đồ khoảng cách</span>
               </button>
-            ))}
+
+              <button
+                type="button"
+                aria-expanded={showTuitionStats}
+                onClick={() => setShowTuitionStats((prev) => !prev)}
+                className={`tt-press inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-3.5 text-[14px] font-semibold sm:flex-none ${
+                  showTuitionStats
+                    ? 'border-[#C84B28] bg-[#FDF0EA] text-[#C84B28]'
+                    : 'border-[#D8DFDC] bg-white text-[#0F241D] hover:bg-[#ECEFED]'
+                }`}
+              >
+                <BarChart3 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Thống kê học phí</span>
+              </button>
+
+              <label className="inline-flex min-h-[42px] flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-[#D8DFDC] bg-white px-3.5 text-[14px] font-semibold text-[#0F241D] sm:flex-none">
+                <input
+                  type="checkbox"
+                  checked={onlyVerified}
+                  onChange={(e) => {
+                    captureFlip();
+                    setOnlyVerified(e.target.checked);
+                  }}
+                  className="h-4 w-4 accent-[#235699]"
+                />
+                <span>Đã xác minh OCR</span>
+              </label>
+            </div>
           </div>
 
           {activeChips.length > 0 && (
@@ -423,6 +722,23 @@ export const EditorialTutorsDirectoryPage: React.FC = () => {
               onApplyDistrictFilter={(d) => {
                 captureFlip();
                 setDistrictFilter(d);
+              }}
+            />
+          </div>
+        )}
+
+        {showTuitionStats && (
+          <div className="mt-4">
+            <TuitionAnalyticsCharts
+              defaultScope="tutors"
+              compact
+              onSelectSubject={(subj) => {
+                captureFlip();
+                setSubjectFilter(subj);
+              }}
+              onSelectDistrict={(dist) => {
+                captureFlip();
+                setDistrictFilter(dist);
               }}
             />
           </div>
@@ -536,9 +852,12 @@ export const EditorialTutorsDirectoryPage: React.FC = () => {
 
                     <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-[#D8DFDC] pt-4 text-[14px]">
                       <div>
-                        <dt className="text-[#51605A]">Chuyên môn</dt>
+                        <dt className="text-[#51605A]">Môn &amp; cấp lớp</dt>
                         <dd className="mt-1 font-semibold text-[#0F241D]">
                           {tutor.subjects.join(', ')}
+                        </dd>
+                        <dd className="mt-0.5 text-[12px] text-[#51605A]">
+                          {tutor.grades.join(', ')}
                         </dd>
                       </div>
                       <div>
@@ -626,9 +945,9 @@ const PROCESS_STEPS = [
   },
   {
     code: '03',
-    title: 'Xếp hạng phù hợp & Chọn 1 gia sư',
+    title: 'Xếp hạng phù hợp & Chọn tối đa 3 ứng viên ưu tiên',
     detail:
-      'Thay vì tự lọc hàng chục tin nhắn rời rạc, phụ huynh xem bảng xếp hạng (70% điểm phù hợp trên thang 100 + 30% uy tín) kèm lý do từng tiêu chí và chọn 1 gia sư.',
+      'Thay vì tự lọc hàng chục tin nhắn rời rạc, phụ huynh xem bảng điểm phù hợp (trên thang 100) kèm lý do từng tiêu chí và chốt thứ tự ưu tiên 1, 2, 3.',
     rule: 'Khóa chốt duy nhất 1 gia sư cho mỗi lớp',
     img: IMAGE_ASSETS.tutorAvatar,
   },
@@ -746,7 +1065,7 @@ export const EditorialProcessPage: React.FC = () => {
                     <span>Bảo vệ dữ liệu cá nhân theo từng giai đoạn</span>
                   </p>
                   <p className="mt-1.5 text-[14px] text-[#51605A]">
-                    Ảnh CCCD gốc được che mã hóa số giữa trên hồ sơ công khai và chỉ mở cho kiểm duyệt viên có ghi nhật ký kiểm toán.
+                    Ảnh CCCD gốc được che mã hóa số giữa trên hồ sơ công khai và chỉ mở cho quản trị viên khi đối chiếu xác minh.
                   </p>
                 </div>
               </div>
@@ -1388,6 +1707,7 @@ export const EditorialTutorProfilePage: React.FC<{ tutorId: string }> = ({ tutor
 
   const tutor = state.tutors.find((t) => t.id === tutorId) || state.tutors[0];
   const tutorReviews = state.reviews.filter((r) => r.targetTutorId === tutor.id);
+  const isRestricted = tutor.restriction === 'Tạm hạn chế' || tutor.restriction === 'Chặn';
   const matchingClasses = useMemo(
     () =>
       state.classes.filter(
@@ -1402,6 +1722,10 @@ export const EditorialTutorProfilePage: React.FC<{ tutorId: string }> = ({ tutor
     matchingClasses[0]?.id || ''
   );
   const [parentDistrict, setParentDistrict] = useState<string>('Cầu Giấy');
+
+  useEffect(() => {
+    setSelectedMatchClassId(matchingClasses[0]?.id || '');
+  }, [tutor.id]);
 
   const selectedMatchClass =
     matchingClasses.find((c) => c.id === selectedMatchClassId) || matchingClasses[0];
@@ -1432,6 +1756,18 @@ export const EditorialTutorProfilePage: React.FC<{ tutorId: string }> = ({ tutor
           Mã hồ sơ {tutor.id.toUpperCase()}
         </span>
       </div>
+
+      {isRestricted && (
+        <div
+          role="alert"
+          className="mb-6 rounded-xl border border-[#F0C4B4] bg-[#FDF0EA] p-4 text-[15px] text-[#9A3412]"
+        >
+          <p className="font-bold">Hồ sơ đang tạm hạn chế hiển thị</p>
+          <p className="mt-1">
+            Hồ sơ này đang trong quá trình rà soát lại thông tin. Vui lòng ưu tiên các gia sư đã xác minh đầy đủ.
+          </p>
+        </div>
+      )}
 
       <div className="grid gap-10 lg:grid-cols-12 lg:items-start">
         {/* Left Column (60%): Portrait, OCR Verification, Interactive Availability & Reviews */}

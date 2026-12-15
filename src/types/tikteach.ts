@@ -510,6 +510,7 @@ export interface SystemConfig {
 
 export interface TikTeachState {
   currentRole: UserRole;
+  viewerAccountId?: string;
   currentParentId: string;
   currentTutorId: string;
   currentAdminName: string;
