@@ -118,7 +118,7 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
   const [selectedTutorId, setSelectedTutorId] = useState<string>(
     candidateTutors[0]?.tutor.id || ''
   );
-  const [openAccordion, setOpenAccordion] = useState<'schedule' | 'privacy' | 'trial'>('schedule');
+  const [openAccordion, setOpenAccordion] = useState<'schedule' | 'privacy' | 'trial' | null>('schedule');
   const [applyOpen, setApplyOpen] = useState(false);
   const [introText, setIntroText] = useState(
     'Tôi có kinh nghiệm kèm sát lộ trình và hệ thống bài tập phù hợp mục tiêu học tập của học sinh.'
@@ -267,7 +267,7 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
           className="rounded-xl border border-[#D8DFDC] bg-white p-6 shadow-[var(--shadow-surface)] lg:col-span-5"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="tt-kicker text-[#C84B28]">{cls.code}, {cls.mode}</span>
+            <span className="tt-kicker text-[#51605A]">Mã lớp {cls.code} · {cls.mode}</span>
             <StatusBadge status={cls.status} />
           </div>
 
@@ -275,10 +275,13 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
             {cls.subject} {cls.grade}
           </h1>
           <p className="mt-1 text-[15px] text-[#51605A]">
-            {cls.district}, {cls.scheduleText}
+            {cls.district}
+          </p>
+          <p className="mt-2 break-words text-[15px] text-[#0F241D]">
+            <span className="font-semibold">Lịch học:</span> {cls.scheduleText}
           </p>
 
-          <div className="mt-4 flex items-baseline justify-between border-y border-[#D8DFDC] py-4">
+          <div className="mt-4 border-y border-[#D8DFDC] py-4">
             <span className="font-mono-tabular text-[26px] font-extrabold text-[#0F241D]">
               {formatVnd(cls.feePerSession)}
               <span className="text-[14px] font-medium text-[#51605A]"> / buổi</span>
@@ -302,13 +305,14 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
             {candidateTutors.length === 0 && (
               <p className="mt-3 text-sm text-[#51605A]">Hiện chưa có hồ sơ ứng tuyển được hiển thị.</p>
             )}
-            <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-2">
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
               {candidateTutors.map(({ tutor, app }) => {
                 const isSelected = activeCandidate?.tutor.id === tutor.id;
                 return (
                   <button
                     key={tutor.id}
                     type="button"
+                    aria-pressed={isSelected}
                     onClick={() => {
                       setSelectedTutorId(tutor.id);
                       animatePanelSwap(candidateCardRef.current);
@@ -327,8 +331,8 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
                       className="h-11 w-11 shrink-0 rounded-md border border-[#D8DFDC] object-cover"
                     />
                     <div className="min-w-0">
-                      <p className="truncate text-[13px] font-bold text-[#0F241D]">{tutor.fullName}</p>
-                      <p className="font-mono-tabular text-[12px] text-[#C84B28]">
+                      <p className="break-words text-[14px] font-bold text-[#0F241D]">{tutor.fullName}</p>
+                      <p className="font-mono-tabular text-[13px] text-[#51605A]">
                         {app.matchScore}đ, {tutor.reputationScore} uy tín
                       </p>
                     </div>
@@ -594,8 +598,9 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
                   <button
                     type="button"
                     aria-expanded={isOpen}
+                    aria-controls={`class-faq-${acc.id}`}
                     onClick={() => {
-                      setOpenAccordion(acc.id);
+                      setOpenAccordion(isOpen ? null : acc.id);
                       animatePanelSwap(accordionBodyRef.current);
                     }}
                     className="flex min-h-[48px] w-full items-center justify-between gap-2 py-3 text-left text-[14px] font-bold text-[#0F241D]"
@@ -609,7 +614,7 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
                     />
                   </button>
                   {isOpen && (
-                    <div ref={accordionBodyRef}>
+                    <div id={`class-faq-${acc.id}`} ref={accordionBodyRef}>
                       <p className="pb-4 text-[14px] leading-relaxed text-[#51605A]">{acc.body}</p>
                     </div>
                   )}

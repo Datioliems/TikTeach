@@ -64,7 +64,7 @@
   --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
   --font-display: "Be Vietnam Pro", "Segoe UI", Arial, sans-serif;
   --font-sans: "Be Vietnam Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-mono: var(--font-sans);
 }
 
 @layer base {
@@ -106,7 +106,7 @@
 
   h1 {
     font-weight: 700;
-    letter-spacing: -0.022em;
+    letter-spacing: -0.01em;
     line-height: 1.14;
     text-wrap: balance;
   }
@@ -183,7 +183,7 @@
   font-weight: 600;
   font-size: 0.8125rem;
   line-height: 1.35;
-  letter-spacing: 0.04em;
+  letter-spacing: normal;
 }
 
 .tt-caption {
@@ -224,7 +224,7 @@
   font-size: clamp(56px, 11.2vw, 144px);
   line-height: 0.88;
   font-weight: 800;
-  letter-spacing: -0.032em;
+  letter-spacing: -0.015em;
 }
 
 .tt-hero-statement {
@@ -232,7 +232,7 @@
   font-size: clamp(36px, 5.6vw, 74px);
   line-height: 1.07;
   font-weight: 700;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.01em;
   text-wrap: balance;
 }
 
