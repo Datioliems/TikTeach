@@ -326,7 +326,7 @@ export const EditorialAccountMenu: React.FC = () => {
     { to: '/phu-huynh/dang-bai', label: 'Đăng nhu cầu tìm gia sư', icon: PlusCircle },
     { to: '/phu-huynh/bai-dang', label: 'Bài đăng & chọn gia sư', icon: Briefcase },
     { to: '/danh-gia', label: 'Đánh giá & điểm uy tín', icon: Star },
-    { to: '/khieu-nai', label: 'Khiếu nại & bảo vệ 14 ngày', icon: FileCheck2 },
+    { to: '/khieu-nai', label: 'Khiếu nại và hỗ trợ', icon: FileCheck2 },
     { to: '/cai-dat', label: 'Cài đặt tài khoản', icon: SlidersHorizontal },
   ];
 
@@ -335,7 +335,7 @@ export const EditorialAccountMenu: React.FC = () => {
     { to: '/gia-su/ho-so', label: 'Hồ sơ năng lực gia sư', icon: GraduationCap },
     { to: '/gia-su/xac-minh', label: 'Xác minh căn cước OCR', icon: ShieldCheck },
     { to: '/gia-su/giao-dich', label: 'Giao dịch & hoàn phí', icon: FileCheck2 },
-    { to: '/khieu-nai', label: 'Khiếu nại & bảo vệ quyền lợi', icon: Compass },
+    { to: '/khieu-nai', label: 'Khiếu nại và hỗ trợ', icon: Compass },
     { to: '/cai-dat', label: 'Cài đặt tài khoản', icon: SlidersHorizontal },
   ];
 
@@ -376,7 +376,7 @@ export const EditorialAccountMenu: React.FC = () => {
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        aria-haspopup="menu"
+        aria-controls={open ? "tikteach-account-panel" : undefined}
         aria-label={roleLabel[state.currentRole]}
         className="tt-press relative inline-flex min-h-[42px] items-center gap-2 whitespace-nowrap rounded-lg border border-[#D8DFDC] bg-white px-3.5 text-[14px] font-semibold text-[#0F241D] hover:border-[#0F241D] hover:bg-[#ECEFED]"
       >
@@ -397,14 +397,15 @@ export const EditorialAccountMenu: React.FC = () => {
       </button>
 
       {open && (
-        <div className="tt-popover-in absolute inset-x-4 top-full mt-2.5 sm:inset-x-auto sm:right-0 sm:w-[360px] sm:max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-[#D8DFDC] bg-white shadow-[0_20px_48px_rgba(15,36,29,0.16)]">
+        <div id="tikteach-account-panel" className="tt-popover-in max-h-[calc(100dvh-6rem)] overflow-y-auto overscroll-contain absolute inset-x-4 top-full mt-2.5 sm:inset-x-auto sm:right-0 sm:w-[360px] sm:max-w-[calc(100vw-2rem)] rounded-xl border border-[#D8DFDC] bg-white shadow-[0_20px_48px_rgba(15,36,29,0.16)]">
           {/* Header tabs */}
           {isStaff ? (
             <div className="grid grid-cols-2 border-b border-[#D8DFDC] bg-[#F6F8F7] text-[13px] font-semibold">
               <button
                 type="button"
                 onClick={() => setActiveTab('staff')}
-                className={`flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap border-b-2 px-2 ${
+                aria-pressed={activeTab === 'staff'}
+                className={`flex min-h-[44px] items-center justify-center gap-1 whitespace-nowrap border-b-2 px-1 ${
                   activeTab === 'staff'
                     ? 'border-[#C84B28] bg-white text-[#0F241D]'
                     : 'border-transparent text-[#51605A] hover:text-[#0F241D]'
@@ -416,7 +417,8 @@ export const EditorialAccountMenu: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setActiveTab('notifications')}
-                className={`flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap border-b-2 px-2 ${
+                aria-pressed={activeTab === 'notifications'}
+                className={`flex min-h-[44px] items-center justify-center gap-1 whitespace-nowrap border-b-2 px-1 ${
                   activeTab === 'notifications'
                     ? 'border-[#C84B28] bg-white text-[#0F241D]'
                     : 'border-transparent text-[#51605A] hover:text-[#0F241D]'
@@ -431,7 +433,8 @@ export const EditorialAccountMenu: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setActiveTab('parent')}
-                className={`flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap border-b-2 px-2 ${
+                aria-pressed={activeTab === 'parent'}
+                className={`flex min-h-[44px] items-center justify-center gap-1 whitespace-nowrap border-b-2 px-1 ${
                   activeTab === 'parent'
                     ? 'border-[#C84B28] bg-white text-[#C84B28]'
                     : 'border-transparent text-[#51605A] hover:text-[#0F241D]'
@@ -443,7 +446,8 @@ export const EditorialAccountMenu: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setActiveTab('tutor')}
-                className={`flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap border-b-2 px-2 ${
+                aria-pressed={activeTab === 'tutor'}
+                className={`flex min-h-[44px] items-center justify-center gap-1 whitespace-nowrap border-b-2 px-1 ${
                   activeTab === 'tutor'
                     ? 'border-[#0F241D] bg-white text-[#0F241D]'
                     : 'border-transparent text-[#51605A] hover:text-[#0F241D]'
@@ -455,14 +459,15 @@ export const EditorialAccountMenu: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setActiveTab('notifications')}
-                className={`flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap border-b-2 px-2 ${
+                aria-pressed={activeTab === 'notifications'}
+                className={`flex min-h-[44px] items-center justify-center gap-1 whitespace-nowrap border-b-2 px-1 ${
                   activeTab === 'notifications'
                     ? 'border-[#235699] bg-white text-[#235699]'
                     : 'border-transparent text-[#51605A] hover:text-[#0F241D]'
                 }`}
               >
                 <Bell className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>Báo ({unreadCount})</span>
+                <span>Thông báo{unreadCount > 0 ? ` (${unreadCount})` : ''}</span>
               </button>
             </div>
           )}
@@ -581,7 +586,7 @@ export const EditorialAccountMenu: React.FC = () => {
                     logout();
                     setOpen(false);
                   }}
-                  className="inline-flex items-center gap-1 font-semibold text-[#C22E2E]"
+                  className="inline-flex min-h-[44px] items-center gap-1 font-semibold text-[#C22E2E]"
                 >
                   <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Đăng xuất</span>
@@ -634,9 +639,10 @@ export const EditorialAccountMenu: React.FC = () => {
                       </div>
                     ) : (
                       <div className="space-y-2 rounded-lg border border-[#D8DFDC] bg-[#F6F8F7] p-3">
-                        <p className="text-[12px] font-semibold text-[#51605A]">
-                          Cổng Khách · {tabTitle}
+                        <p className="text-[14px] font-bold text-[#0F241D]">
+                          {tabTitle}
                         </p>
+                        <p className="text-[12px] text-[#51605A]">Đăng nhập hoặc tạo tài khoản để sử dụng các chức năng bên dưới.</p>
                         <div className="grid grid-cols-2 gap-2">
                           <button
                             type="button"
@@ -691,13 +697,15 @@ export const EditorialAccountMenu: React.FC = () => {
                           return (
                             <a
                               key={item.to}
-                              href={item.to}
+                              href={state.currentRole === 'guest'
+                                ? `/dang-nhap?vaiTro=${selectedTabRole}&tiepTuc=${encodeURIComponent(item.to)}`
+                                : item.to}
                               onClick={(e) => {
                                 e.preventDefault();
-                                navigate(item.to);
+                                navigate(e.currentTarget.getAttribute('href') || item.to);
                                 setOpen(false);
                               }}
-                              className="flex min-h-[38px] items-center gap-2.5 rounded-lg px-2.5 text-[14px] font-medium text-[#0F241D] hover:bg-[#F6F8F7]"
+                              className="flex min-h-[44px] items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[14px] font-medium text-[#0F241D] hover:bg-[#F6F8F7]"
                             >
                               <Icon className="h-4 w-4 shrink-0 text-[#1B5E4A]" aria-hidden="true" />
                               <span>{item.label}</span>
@@ -709,13 +717,15 @@ export const EditorialAccountMenu: React.FC = () => {
 
                     <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#D8DFDC] pt-3 text-[12px]">
                       <a
-                        href="/thong-bao"
+                        href={state.currentRole === 'guest'
+                          ? `/dang-nhap?vaiTro=${selectedTabRole}&tiepTuc=%2Fthong-bao`
+                          : '/thong-bao'}
                         onClick={(e) => {
                           e.preventDefault();
-                          navigate('/thong-bao');
+                          navigate(e.currentTarget.getAttribute('href') || '/thong-bao');
                           setOpen(false);
                         }}
-                        className="inline-flex items-center gap-1 font-semibold text-[#1B5E4A] hover:text-[#0F241D]"
+                        className="inline-flex min-h-[44px] items-center gap-1 font-semibold text-[#1B5E4A] hover:text-[#0F241D]"
                       >
                         <Bell className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Trung tâm thông báo</span>
@@ -728,7 +738,7 @@ export const EditorialAccountMenu: React.FC = () => {
                             logout();
                             setOpen(false);
                           }}
-                          className="inline-flex items-center gap-1 font-semibold text-[#C22E2E]"
+                          className="inline-flex min-h-[44px] items-center gap-1 font-semibold text-[#C22E2E]"
                         >
                           <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>Đăng xuất</span>
@@ -741,7 +751,7 @@ export const EditorialAccountMenu: React.FC = () => {
                             navigate('/nhan-vien/dang-nhap');
                             setOpen(false);
                           }}
-                          className="inline-flex items-center gap-1 font-semibold text-[#51605A] hover:text-[#0F241D]"
+                          className="inline-flex min-h-[44px] items-center gap-1 font-semibold text-[#51605A] hover:text-[#0F241D]"
                         >
                           <Lock className="h-3 w-3" aria-hidden="true" />
                           <span>Cổng Nhân viên</span>
