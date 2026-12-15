@@ -125,6 +125,10 @@ export const ParentCreatePostPage: React.FC = () => {
   return (
     <div className="mx-auto max-w-[1200px] px-4 py-6 sm:px-6 sm:py-8">
       <div className="border-b border-[#D8DFDC] pb-5">
+        <a href="/" onClick={(event) => { event.preventDefault(); navigate('/'); }}
+          className="mb-4 inline-flex min-h-[44px] items-center font-semibold text-[#1B5E4A] hover:underline">
+          ← Quay về trang chủ
+        </a>
         <p className="tt-kicker text-[#C84B28]">Bước {step}/3</p>
         <h1 className="mt-1 text-[28px] font-bold leading-tight text-[#0F241D] sm:text-[32px]">
           Đăng bài tìm gia sư

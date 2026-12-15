@@ -36,6 +36,31 @@ import { daysBetween, detectContactViolation } from './src/utils/format';
 
 const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
+const otpMailConfigured = () => Boolean(process.env.RESEND_API_KEY?.trim() && process.env.MAIL_FROM?.trim());
+const otpUnavailable = 'Dịch vụ gửi mã qua email chưa sẵn sàng. Vui lòng thử lại sau.';
+
+async function sendAccountOtp(email: string, code: string, subject: string) {
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY?.trim()}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      from: process.env.MAIL_FROM?.trim(),
+      to: [email],
+      subject,
+      text: `Mã TikTeach của bạn là ${code}. Mã có hiệu lực trong 15 phút. Nếu bạn không yêu cầu mã, hãy bỏ qua email này.`,
+    }),
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!response.ok) throw new Error(`Email API HTTP ${response.status}`);
+}
+
+function queueAccountOtp(email: string, code: string, subject: string) {
+  if (!otpMailConfigured()) return;
+  void sendAccountOtp(email, code, subject).catch(error => {
+    console.error('[OTP email]', error instanceof Error ? error.name : 'MailError');
+  });
+}
+
 
 const db = new TikTeachServerDb();
 
@@ -295,6 +320,7 @@ async function startServer() {
     );
 
     const nowIso = new Date().toISOString();
+    if (!otpMailConfigured()) return res.status(503).json({ ok: false, error: otpUnavailable });
     const newAccId = `acc-${Date.now()}-${crypto.randomInt(10, 99)}`;
     db.state.accounts.push({
       id: newAccId,
@@ -351,6 +377,7 @@ async function startServer() {
 
     const verifyOtp = createOtpCode(cleanEmail, 'verify-email');
     db.secrets.otps[`verify:${role}:${cleanEmail}`] = verifyOtp;
+    queueAccountOtp(cleanEmail, verifyOtp.code, "Xác thực email TikTeach");
 
     db.state.auditLogs = [
       {
@@ -375,7 +402,6 @@ async function startServer() {
       ok: true,
       token,
       accountId: newAccId,
-      verificationOtpPreview: process.env.SMTP_HOST ? undefined : verifyOtp.code,
       state: buildViewerState({ sub: newAccId, role, exp: Date.now() + 3600_000 }),
     });
   });
@@ -426,12 +452,13 @@ async function startServer() {
   app.post('/api/auth/resend-email-otp', requireAuth(), (req: AuthedRequest, res) => {
     const acc = db.state.accounts.find((a) => a.id === req.sessionClaims?.sub);
     if (!acc) return res.status(404).json({ ok: false, error: 'Không tìm thấy tài khoản.' });
+    if (!otpMailConfigured()) return res.status(503).json({ ok: false, error: otpUnavailable });
     const verifyOtp = createOtpCode(acc.email, 'verify-email');
     db.secrets.otps[`verify:${acc.role}:${acc.email.toLowerCase()}`] = verifyOtp;
+    queueAccountOtp(acc.email, verifyOtp.code, "Xác thực email TikTeach");
     db.persistSecrets();
     return res.json({
       ok: true,
-      verificationOtpPreview: process.env.SMTP_HOST ? undefined : verifyOtp.code,
     });
   });
 
@@ -706,6 +733,8 @@ async function startServer() {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       return res.status(400).json({ ok: false, error: 'Vui lòng nhập email hợp lệ.' });
     }
+    if (!otpMailConfigured()) return res.status(503).json({ ok: false, error: otpUnavailable });
+    const message = 'Nếu email thuộc tài khoản TikTeach, hệ thống sẽ gửi mã có hiệu lực trong 15 phút. Hãy kiểm tra cả thư rác.';
     const matched = db.state.accounts.find(
       (a) =>
         a.email.toLowerCase() === cleanEmail &&
@@ -716,7 +745,7 @@ async function startServer() {
     if (!matched) {
       return res.json({
         ok: true,
-        message: 'Nếu email tồn tại trong hệ thống, mã OTP 6 chữ số có hiệu lực trong 15 phút đã được phát hành.',
+        message,
       });
     }
 
@@ -724,12 +753,11 @@ async function startServer() {
     const roleScope = ['parent', 'tutor', 'admin'].includes(requestedRole) ? requestedRole : 'any';
     db.secrets.otps[`reset:${roleScope}:${cleanEmail}`] = otp;
     db.persistSecrets();
+    queueAccountOtp(cleanEmail, otp.code, "Đặt lại mật khẩu TikTeach");
 
     return res.json({
       ok: true,
-      expiresAt: new Date(otp.expiresAt).toISOString(),
-      message: 'Mã OTP 6 chữ số có hiệu lực 15 phút đã được phát hành tới email của bạn.',
-      previewInboxOtp: process.env.SMTP_HOST ? undefined : otp.code,
+      message,
     });
   });
 
