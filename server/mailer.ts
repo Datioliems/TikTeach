@@ -77,7 +77,7 @@ export async function sendOtpMail(
       body: JSON.stringify(message),
       signal: AbortSignal.timeout(10_000),
     });
-    if (!response.ok) throw new Error(`Email API HTTP ${response.status}`);
+    if (!response.ok) throw Object.assign(new Error('Resend rejected email'), { code: `RESEND_HTTP_${response.status}` });
     return;
   }
   await getTransporter().sendMail(message);
