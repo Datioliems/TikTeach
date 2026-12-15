@@ -1250,10 +1250,10 @@ export const RegisterPage: React.FC = () => {
   return (
     <div className="mx-auto max-w-[780px] px-4 py-10 sm:px-6">
       <div className="rounded-xl border border-[#D8DFDC] bg-white p-6 shadow-[var(--shadow-surface)] sm:p-8">
-        <p className="tt-kicker text-[#1B5E4A]">Cổng Khách · Phụ huynh &amp; Gia sư</p>
+        <p className="tt-kicker text-[#1B5E4A]">TikTeach Demo · Cổng khách</p>
         <h1 className="mt-1.5 text-[32px] font-bold text-[#0F241D]">Đăng ký tài khoản TikTeach</h1>
         <p className="mt-2 text-[15px] text-[#51605A]">
-          Cùng một địa chỉ email có thể đăng ký làm Phụ huynh để tìm gia sư và đồng thời đăng ký làm Gia sư nhận lớp.
+          Chọn vai trò phù hợp và dùng một địa chỉ email thử mà bạn có thể mở để nhận mã xác thực.
         </p>
 
         {/* 2 Customer Role Tabs */}
@@ -2029,12 +2029,13 @@ export const ForgotPasswordPage: React.FC = () => {
   return (
     <div className="mx-auto max-w-[540px] px-4 py-10 sm:px-6">
       <div className="rounded-xl border border-[#D8DFDC] bg-white p-6 shadow-[var(--shadow-surface)] sm:p-8">
+        <p className="tt-kicker text-[#1B5E4A]">TikTeach Demo</p>
         <h1 className="text-[32px] font-bold text-[#0F241D]">Khôi phục mật khẩu</h1>
 
         {step === 'request' && (
           <form onSubmit={handleRequestOtp} className="mt-5 space-y-4">
             <p className="text-[16px] text-[#51605A]">
-              Nhập địa chỉ email tài khoản để nhận mã xác thực 6 chữ số có hiệu lực trong 15 phút.
+              Nhập email của tài khoản thử. Nếu tài khoản tồn tại và kênh email đã sẵn sàng, hệ thống sẽ gửi mã 6 chữ số có hiệu lực trong 15 phút.
             </p>
             <div>
               <label htmlFor="fp-role" className="block text-[14px] font-semibold text-[#0F241D]">
