@@ -735,7 +735,7 @@ export const EditorialShell: React.FC<EditorialShellProps> = ({
 
             {/* Col 2: Hỗ trợ Phụ huynh & Gia sư */}
             <div className="md:col-span-3">
-              <h2 className="font-sans text-[14px] font-bold text-white">Hỗ trợ Phụ huynh &amp; Gia sư</h2>
+              <h2 className="font-display text-[14px] font-bold text-white">Hỗ trợ Phụ huynh &amp; Gia sư</h2>
               <ul className="mt-4 space-y-2.5 text-[14px] text-[#BAC4C0]">
                 <li>
                   <a
@@ -790,7 +790,7 @@ export const EditorialShell: React.FC<EditorialShellProps> = ({
 
             {/* Col 3: Văn phòng & Cổng nghiệp vụ */}
             <div className="md:col-span-3">
-              <h2 className="font-sans text-[14px] font-bold text-white">Văn phòng &amp; Nghiệp vụ</h2>
+              <h2 className="font-display text-[14px] font-bold text-white">Văn phòng &amp; Nghiệp vụ</h2>
               <ul className="mt-4 space-y-2.5 text-[14px] text-[#BAC4C0]">
                 <li>
                   <a
@@ -845,7 +845,7 @@ export const EditorialShell: React.FC<EditorialShellProps> = ({
 
             {/* Col 4: Phiên bản giao diện & Pháp lý */}
             <div className="md:col-span-2">
-              <h2 className="font-sans text-[14px] font-bold text-white">Hệ thống</h2>
+              <h2 className="font-display text-[14px] font-bold text-white">Hệ thống</h2>
               <ul className="mt-4 space-y-2.5 text-[14px] text-[#BAC4C0]">
                 <li>
                   <a
