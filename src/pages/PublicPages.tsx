@@ -1058,7 +1058,7 @@ export const RegisterPage: React.FC = () => {
   const isSignedCustomer = Boolean(
     currentAccount && (currentAccount.role === 'parent' || currentAccount.role === 'tutor')
   );
-  const canInstantPeerAction = isSignedCustomer && peerCustomerRole === role;
+  const canInstantPeerAction = isSignedCustomer && currentAccount?.role !== role;
 
   const validateField = (field: string, value: string | boolean): string => {
     if (field === 'fullName' && String(value).trim().length < 2) {
@@ -1110,6 +1110,7 @@ export const RegisterPage: React.FC = () => {
     setSubmitting(false);
     if (!res.ok) {
       if (
+        res.code === 'DUPLICATE_ROLE_EMAIL' ||
         res.error?.toLowerCase().includes('đã được đăng ký') ||
         res.error?.toLowerCase().includes('đã có tài khoản')
       ) {
@@ -1577,8 +1578,10 @@ export const LoginPage: React.FC = () => {
 
   const googleEnabled = useGoogleEnabled();
   const [activeTab, setActiveTab] = useState<'parent' | 'tutor'>(initialTab);
-  const [identifier, setIdentifier] = useState('');
-  const [password, setPassword] = useState('');
+  const [identifier, setIdentifier] = useState(
+    initialTab === 'tutor' ? 'minhkhoi.gs@example.vn' : 'lananh.ph@example.vn'
+  );
+  const [password, setPassword] = useState('TikTeach2026');
   const [showPw, setShowPw] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [restrictedMsg, setRestrictedMsg] = useState('');
@@ -1596,7 +1599,7 @@ export const LoginPage: React.FC = () => {
       identifier === 'minhkhoi.gs@example.vn' ||
       identifier === 'ngocbich.gs@example.vn'
     ) {
-      setIdentifier('');
+      setIdentifier(tab === 'tutor' ? 'minhkhoi.gs@example.vn' : 'lananh.ph@example.vn');
     }
   };
 
@@ -1758,11 +1761,43 @@ export const LoginPage: React.FC = () => {
         </form>
 
         {googleEnabled && (
-          <a href={`/api/auth/google?vaiTro=${activeTab}`}
-             className="mt-4 flex min-h-[48px] items-center justify-center rounded-lg border border-[#D8DFDC] font-semibold">
+          <a
+            href={`/api/auth/google?vaiTro=${activeTab}`}
+            className="mt-4 flex min-h-[48px] items-center justify-center rounded-lg border border-[#D8DFDC] font-semibold"
+          >
             Tiếp tục với Google
           </a>
         )}
+
+        {/* Customer-only Quick demo fill */}
+        <div className="mt-6 border-t border-[#D8DFDC] pt-4">
+          <p className="text-[14px] font-semibold text-[#51605A]">
+            Tài khoản mẫu {tabLabel} (mật khẩu: TikTeach2026):
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {(activeTab === 'parent'
+              ? [{ label: 'Phụ huynh Lan Anh', email: 'lananh.ph@example.vn' }]
+              : [
+                  { label: 'Gia sư Minh Khôi', email: 'minhkhoi.gs@example.vn' },
+                  { label: 'Gia sư tạm hạn chế (Ngọc Bích)', email: 'ngocbich.gs@example.vn' },
+                ]
+            ).map((item) => (
+              <button
+                key={item.email}
+                type="button"
+                onClick={() => {
+                  setIdentifier(item.email);
+                  setPassword('TikTeach2026');
+                  setErrorMsg('');
+                  setRestrictedMsg('');
+                }}
+                className="tt-press min-h-[38px] rounded-lg border border-[#D8DFDC] bg-[#ECEFED] px-3.5 text-[14px] font-medium text-[#0F241D] hover:border-[#C84B28] hover:bg-[#FDF0EA]"
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
 
         {/* Dedicated Staff Portal Link */}
         <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-[#D8DFDC] pt-4 text-[13px] text-[#51605A]">
@@ -1790,7 +1825,7 @@ export const LoginPage: React.FC = () => {
 export const StaffPortalLoginPage: React.FC<{ redirectTo?: string }> = ({ redirectTo }) => {
   const { navigate, loginAccount } = useTikTeach();
   const [identifier, setIdentifier] = useState('quantri@tikteach.vn');
-  const [password, setPassword] = useState('');
+  const [password, setPassword] = useState('TikTeach2026');
   const [showPw, setShowPw] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -1961,7 +1996,7 @@ export const ForgotPasswordPage: React.FC = () => {
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   };
 
-  const roleArg = targetRole === 'auto' ? undefined : targetRole;
+  const roleArg = targetRole;
 
   const handleRequestOtp = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1971,7 +2006,7 @@ export const ForgotPasswordPage: React.FC = () => {
     }
     setError('');
     setSubmitting(true);
-    const res = await forgotPasswordRequest(email.trim());
+    const res = await forgotPasswordRequest(email.trim(), roleArg);
     setSubmitting(false);
     if (!res.ok) {
       setError(res.error || 'Không thể gửi mã đặt lại mật khẩu.');
@@ -2006,6 +2041,7 @@ export const ForgotPasswordPage: React.FC = () => {
       email: email.trim(),
       code: otpCode.trim(),
       newPassword,
+      role: roleArg,
     });
     setSubmitting(false);
     if (!res.ok) {

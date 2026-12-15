@@ -271,6 +271,7 @@ export class TikTeachServerDb {
     const credentials: Record<string, AuthSecretRecord> = {};
     const adminPass = process.env.ADMIN_PASSCODE || DEFAULT_DEMO_PASS;
     for (const acc of state.accounts) {
+      if (acc.authProvider === 'google' || /^acc-\d+$/.test(acc.id)) continue;
       const pw = acc.role === 'admin' ? adminPass : DEFAULT_DEMO_PASS;
       credentials[acc.id] = {
         accountId: acc.id,
@@ -447,10 +448,19 @@ export class TikTeachServerDb {
     const role = viewer.role;
     const isAdmin = role === 'admin';
     const accountId = viewer.accountId;
+    const viewerAccount = accountId ? this.state.accounts.find((a) => a.id === accountId) : undefined;
     const currentTutor =
       (viewer.tutorId && this.state.tutors.find((t) => t.id === viewer.tutorId)) ||
       (accountId ? this.state.tutors.find((t) => t.userId === accountId) : undefined);
     const myTutorId = role === 'tutor' ? currentTutor?.id : undefined;
+    const peerRole = role === 'parent' ? 'tutor' : role === 'tutor' ? 'parent' : null;
+    const hasPeerCustomerAccount = Boolean(
+      viewerAccount &&
+        peerRole &&
+        this.state.accounts.some(
+          (a) => a.role === peerRole && a.email.toLowerCase() === viewerAccount.email.toLowerCase()
+        )
+    );
 
     const isParty = (classId: string) => {
       if (isAdmin) return true;
@@ -549,9 +559,17 @@ export class TikTeachServerDb {
       evidenceFiles,
       currentRole: role,
       viewerAccountId: accountId,
-      currentParentId: role === 'parent' && accountId ? accountId : this.state.currentParentId,
-      currentTutorId: role === 'tutor' && currentTutor ? currentTutor.id : this.state.currentTutorId,
       accounts,
+      currentAccountId: accountId || null,
+      hasPeerCustomerAccount,
+      currentParentId:
+        role === 'parent' && accountId
+          ? accountId
+          : this.state.currentParentId,
+      currentTutorId:
+        role === 'tutor' && currentTutor
+          ? currentTutor.id
+          : this.state.currentTutorId,
       classes,
       tutors,
       applications,
