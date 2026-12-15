@@ -58,6 +58,7 @@ export type RefundMode = 'Hoàn 100%' | 'Hoàn một phần' | 'Giữ phí' | 'K
 export interface AccountRecord {
   id: string;
   role: Exclude<UserRole, 'guest'>;
+  authProvider?: 'google';
   fullName: string;
   email: string;
   phone: string;
@@ -511,6 +512,8 @@ export interface SystemConfig {
 export interface TikTeachState {
   currentRole: UserRole;
   viewerAccountId?: string;
+  currentAccountId?: string | null;
+  hasPeerCustomerAccount?: boolean;
   currentParentId: string;
   currentTutorId: string;
   currentAdminName: string;

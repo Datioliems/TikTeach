@@ -1059,7 +1059,7 @@ export const RegisterPage: React.FC = () => {
   const isSignedCustomer = Boolean(
     currentAccount && (currentAccount.role === 'parent' || currentAccount.role === 'tutor')
   );
-  const canInstantPeerAction = isSignedCustomer && peerCustomerRole === role;
+  const canInstantPeerAction = isSignedCustomer && currentAccount?.role !== role;
 
   const validateField = (field: string, value: string | boolean): string => {
     if (field === 'fullName' && String(value).trim().length < 2) {
@@ -1111,6 +1111,7 @@ export const RegisterPage: React.FC = () => {
     setSubmitting(false);
     if (!res.ok) {
       if (
+        res.code === 'DUPLICATE_ROLE_EMAIL' ||
         res.error?.toLowerCase().includes('đã được đăng ký') ||
         res.error?.toLowerCase().includes('đã có tài khoản')
       ) {
@@ -1766,8 +1767,10 @@ export const LoginPage: React.FC = () => {
         </form>
 
         {googleEnabled && (
-          <a href={`/api/auth/google?vaiTro=${activeTab}`}
-             className="mt-4 flex min-h-[48px] items-center justify-center rounded-lg border border-[#D8DFDC] font-semibold">
+          <a
+            href={`/api/auth/google?vaiTro=${activeTab}`}
+            className="mt-4 flex min-h-[48px] items-center justify-center rounded-lg border border-[#D8DFDC] font-semibold"
+          >
             Tiếp tục với Google
           </a>
         )}
@@ -1958,7 +1961,7 @@ export const ForgotPasswordPage: React.FC = () => {
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   };
 
-  const roleArg = targetRole === 'auto' ? undefined : targetRole;
+  const roleArg = targetRole;
 
   const handleRequestOtp = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1968,7 +1971,7 @@ export const ForgotPasswordPage: React.FC = () => {
     }
     setError('');
     setSubmitting(true);
-    const res = await forgotPasswordRequest(email.trim());
+    const res = await forgotPasswordRequest(email.trim(), roleArg);
     setSubmitting(false);
     if (!res.ok) {
       setError(res.error || 'Không thể gửi mã đặt lại mật khẩu.');
@@ -2003,6 +2006,7 @@ export const ForgotPasswordPage: React.FC = () => {
       email: email.trim(),
       code: otpCode.trim(),
       newPassword,
+      role: roleArg,
     });
     setSubmitting(false);
     if (!res.ok) {
