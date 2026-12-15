@@ -371,12 +371,13 @@ export const EditorialAccountMenu: React.FC = () => {
   );
 
   return (
-    <div ref={wrapRef} className="relative">
+    <div ref={wrapRef} className="sm:relative">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-haspopup="menu"
+        aria-label={roleLabel[state.currentRole]}
         className="tt-press relative inline-flex min-h-[42px] items-center gap-2 whitespace-nowrap rounded-lg border border-[#D8DFDC] bg-white px-3.5 text-[14px] font-semibold text-[#0F241D] hover:border-[#0F241D] hover:bg-[#ECEFED]"
       >
         {isStaff ? (
@@ -396,7 +397,7 @@ export const EditorialAccountMenu: React.FC = () => {
       </button>
 
       {open && (
-        <div className="tt-popover-in absolute right-0 mt-2.5 w-[360px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-[#D8DFDC] bg-white shadow-[0_20px_48px_rgba(15,36,29,0.16)]">
+        <div className="tt-popover-in absolute inset-x-4 top-full mt-2.5 sm:inset-x-auto sm:right-0 sm:w-[360px] sm:max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-[#D8DFDC] bg-white shadow-[0_20px_48px_rgba(15,36,29,0.16)]">
           {/* Header tabs */}
           {isStaff ? (
             <div className="grid grid-cols-2 border-b border-[#D8DFDC] bg-[#F6F8F7] text-[13px] font-semibold">
