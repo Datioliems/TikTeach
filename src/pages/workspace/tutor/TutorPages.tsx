@@ -31,6 +31,9 @@ import {
   getCountdownInfo,
 } from '../../../utils/format';
 import { getClassCoverImage } from '../../../utils/textbookCovers';
+import { checkTutorCompleteness } from '../../../utils/tutorProfile';
+import type { TutorProfile } from '../../../types/tikteach';
+import { TutorProfileDocuments } from './TutorProfileDocuments';
 
 const WEEKLY_SLOTS = [
   'Sáng T2',
@@ -60,14 +63,29 @@ const WEEKLY_SLOTS = [
  * PG-13 · HỒ SƠ GIA SƯ (TẠO, SỬA)
  * ========================================================================== */
 export const TutorProfileEditPage: React.FC = () => {
-  const { state, updateTutorProfile, navigate } = useTikTeach();
-  const tutor = state.tutors.find((t) => t.id === state.currentTutorId) || state.tutors[0];
+  const { state } = useTikTeach();
+  const tutor = state.currentRole === 'tutor' ? state.tutors.find((t) => t.id === state.currentTutorId) : undefined;
+  return tutor ? <TutorProfileForm tutor={tutor} key={tutor.id} /> : <TutorProfileAccess />;
+};
+
+function TutorProfileAccess() {
+  const { state, currentPath } = useTikTeach();
+  if (state.currentRole === 'tutor') return <p className="mx-auto max-w-[1000px] p-6">Hồ sơ gia sư chưa khả dụng.</p>;
+  return <a className="m-6 inline-block font-semibold text-[#1B5E4A] underline"
+    href={`/dang-nhap?vaiTro=tutor&tiepTuc=${encodeURIComponent(currentPath + window.location.search)}`}>
+    Đăng nhập với vai trò Gia sư
+  </a>;
+}
+
+function TutorProfileForm({ tutor }: { tutor: TutorProfile }) {
+  const { updateTutorProfile, navigate, queryParams } = useTikTeach();
 
   const [fullName, setFullName] = useState(tutor.fullName);
   const [university, setUniversity] = useState(tutor.university);
   const [major, setMajor] = useState(tutor.major);
   const [studyYear, setStudyYear] = useState(tutor.studyYear);
   const [subjects, setSubjects] = useState<string[]>(tutor.subjects);
+  const [grades, setGrades] = useState<string[]>(tutor.grades || []);
   const [districts, setDistricts] = useState<string[]>(tutor.districts);
   const [availability, setAvailability] = useState<string[]>(tutor.availability);
   const [expectedFee, setExpectedFee] = useState(tutor.expectedFee);
@@ -75,6 +93,14 @@ export const TutorProfileEditPage: React.FC = () => {
   const [credentials, setCredentials] = useState(tutor.credentials);
   const [avatarUrl, setAvatarUrl] = useState(tutor.avatarUrl || IMAGE_ASSETS.tutorAvatar);
   const [savedNotice, setSavedNotice] = useState('');
+  const [saveError, setSaveError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const focusTarget = queryParams.get('boSung') === 'giay-to' ? 'tp-documents'
+    : queryParams.get('boSung') === 'khoi-lop' ? 'tp-grades' : null;
+
+  useEffect(() => {
+    if (focusTarget) document.getElementById(focusTarget)?.focus();
+  }, [focusTarget]);
 
   const missingItems = useMemo(() => {
     const missing: { label: string; targetId: string }[] = [];
@@ -82,13 +108,15 @@ export const TutorProfileEditPage: React.FC = () => {
     if (!university.trim()) missing.push({ label: 'Trường đại học', targetId: 'tp-uni' });
     if (!major.trim()) missing.push({ label: 'Chuyên ngành', targetId: 'tp-major' });
     if (subjects.length === 0) missing.push({ label: 'Ít nhất 1 môn dạy', targetId: 'tp-subjects' });
+    if (grades.length === 0) missing.push({ label: 'Khối/lớp dạy', targetId: 'tp-grades' });
     if (districts.length === 0) missing.push({ label: 'Khu vực dạy', targetId: 'tp-districts' });
     if (availability.length === 0) missing.push({ label: 'Lịch rảnh theo tuần', targetId: 'tp-avail' });
     if (!bio.trim()) missing.push({ label: 'Giới thiệu kinh nghiệm', targetId: 'tp-bio' });
+    if (!tutor.documents?.length && !credentials.trim()) missing.push({ label: 'Giấy tờ chuyên môn', targetId: 'tp-documents' });
     return missing;
-  }, [fullName, university, major, subjects, districts, availability, bio]);
+  }, [fullName, university, major, subjects, grades, districts, availability, bio, credentials, tutor.documents]);
 
-  const totalCriteria = 7;
+  const totalCriteria = 9;
   const completionPct = Math.round(((totalCriteria - missingItems.length) / totalCriteria) * 100);
   const isMinimumMet = missingItems.length === 0 && tutor.ocrStatus === 'Đã xác minh';
 
@@ -96,14 +124,19 @@ export const TutorProfileEditPage: React.FC = () => {
     setList(list.includes(item) ? list.filter((x) => x !== item) : [...list, item]);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateTutorProfile({
+    if (saving) return;
+    setSaving(true);
+    setSavedNotice('');
+    setSaveError('');
+    const result = await updateTutorProfile({
       fullName,
       university,
       major,
       studyYear,
       subjects,
+      grades,
       districts,
       availability,
       expectedFee,
@@ -111,7 +144,9 @@ export const TutorProfileEditPage: React.FC = () => {
       credentials,
       avatarUrl,
     });
-    setSavedNotice('Đã lưu nháp và cập nhật hồ sơ gia sư.');
+    setSaving(false);
+    if (result.ok) setSavedNotice('Đã lưu hồ sơ gia sư.');
+    else setSaveError(result.error || 'Chưa lưu được hồ sơ. Vui lòng thử lại.');
   };
 
   return (
@@ -191,6 +226,7 @@ export const TutorProfileEditPage: React.FC = () => {
           {savedNotice}
         </div>
       )}
+      {saveError && <p role="alert" className="mt-4 text-sm font-semibold text-[#C22E2E]">{saveError}</p>}
 
       <form onSubmit={handleSave} className="mt-6 space-y-6 rounded-xl border border-[#D8DFDC] bg-white p-6 shadow-[var(--shadow-surface)]">
         <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
@@ -303,6 +339,20 @@ export const TutorProfileEditPage: React.FC = () => {
           </div>
         </fieldset>
 
+        <fieldset id="tp-grades" tabIndex={-1} className="focus-visible:outline-2 focus-visible:outline-[#235699]">
+          <legend className="text-[14px] font-semibold text-[#0F241D]">Khối/lớp nhận dạy</legend>
+          <p className="mt-1 text-sm text-[#51605A]">Chọn ít nhất một lớp, rồi bấm Lưu hồ sơ gia sư.</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {Array.from(new Set([...Array.from({ length: 12 }, (_, index) => `Lớp ${index + 1}`), ...grades])).map((grade) => (
+              <label key={grade} className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-[#D8DFDC] px-3 text-sm has-checked:border-[#1B5E4A] has-checked:bg-[#E8F2EE]">
+                <input type="checkbox" checked={grades.includes(grade)} onChange={() => toggleItem(grades, setGrades, grade)}
+                  className="h-4 w-4 accent-[#1B5E4A]" />
+                {grade}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
         <fieldset id="tp-districts" tabIndex={-1}>
           <legend className="text-[14px] font-semibold text-[#0F241D]">Khu vực dạy tại Hà Nội</legend>
           <div className="mt-2 flex flex-wrap gap-2">
@@ -366,7 +416,7 @@ export const TutorProfileEditPage: React.FC = () => {
           </div>
           <div>
             <label htmlFor="tp-cred" className="block text-[14px] font-semibold text-[#0F241D]">
-              Thành tích / Minh chứng (tùy chọn)
+              Thành tích (mô tả, tùy chọn)
             </label>
             <input
               id="tp-cred"
@@ -391,12 +441,15 @@ export const TutorProfileEditPage: React.FC = () => {
           />
         </div>
 
+        <TutorProfileDocuments documents={tutor.documents || []} />
+
         <div className="flex flex-wrap items-center gap-3 pt-2">
           <button
             type="submit"
+            disabled={saving}
             className="tt-press min-h-[44px] rounded-lg bg-[#0F241D] px-7 text-[15px] font-semibold text-white hover:bg-[#1B5E4A]"
           >
-            Lưu hồ sơ gia sư
+            {saving ? 'Đang lưu hồ sơ…' : 'Lưu hồ sơ gia sư'}
           </button>
           <a
             href="/gia-su/xac-minh"
@@ -418,8 +471,16 @@ export const TutorProfileEditPage: React.FC = () => {
  * PG-14 · XÁC MINH CĂN CƯỚC (OCR)
  * ========================================================================== */
 export const TutorOcrVerificationPage: React.FC = () => {
+  const { state } = useTikTeach();
+  const tutor = state.currentRole === 'tutor' ? state.tutors.find((t) => t.id === state.currentTutorId) : undefined;
+  return tutor ? <TutorOcrForm tutor={tutor} key={tutor.id} /> : <TutorProfileAccess />;
+};
+
+function TutorOcrForm({ tutor }: { tutor: TutorProfile }) {
   const { state, submitOcrVerification, submitManualOcrReview, navigate } = useTikTeach();
-  const tutor = state.tutors.find((t) => t.id === state.currentTutorId) || state.tutors[0];
+  const missingItems = checkTutorCompleteness(tutor);
+  const needsGrades = !tutor.grades?.length;
+  const needsDocuments = !tutor.documents?.length && !tutor.credentials?.trim();
 
   const [frontName, setFrontName] = useState('');
   const [backName, setBackName] = useState('');
@@ -556,6 +617,18 @@ export const TutorOcrVerificationPage: React.FC = () => {
         </div>
       </section>
 
+      {missingItems.length > 0 && (
+        <section className="mt-6 rounded-lg border border-[#D8DFDC] bg-white p-5" aria-labelledby="ocr-profile-missing">
+          <h2 id="ocr-profile-missing" className="font-semibold">Bổ sung hồ sơ trước khi xác minh</h2>
+          <p className="mt-1 text-sm text-[#51605A]">Còn thiếu {missingItems.join(', ')}.</p>
+          <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm font-semibold text-[#1B5E4A]">
+            {needsGrades && <a className="underline" href="/gia-su/ho-so?boSung=khoi-lop">Chọn khối/lớp dạy</a>}
+            {needsDocuments && <a className="underline" href="/gia-su/ho-so?boSung=giay-to">Tải giấy tờ chuyên môn</a>}
+            <a className="underline" href="/gia-su/ho-so">Mở hồ sơ gia sư</a>
+          </div>
+        </section>
+      )}
+
       {/* Upload Front & Back + Declared comparison inputs */}
       <section className="mt-6 rounded-xl border border-[#D8DFDC] bg-white p-6 shadow-[var(--shadow-surface)]">
         <h2 className="text-[20px] font-bold text-[#0F241D]">Tải lên ảnh mặt trước và mặt sau</h2>
@@ -571,7 +644,7 @@ export const TutorOcrVerificationPage: React.FC = () => {
               <div className="mt-3">
                 <button
                   type="button"
-                  disabled={manualSubmitting}
+                  disabled={manualSubmitting || missingItems.length > 0}
                   onClick={handleManualFallback}
                   className="tt-press min-h-[40px] rounded-lg border border-[#9A3412] bg-white px-4 text-[13px] font-semibold text-[#9A3412] hover:bg-[#FDF0EA]"
                 >
@@ -672,7 +745,7 @@ export const TutorOcrVerificationPage: React.FC = () => {
         <div className="mt-5 flex flex-wrap gap-3">
           <button
             type="button"
-            disabled={processing}
+            disabled={processing || missingItems.length > 0}
             onClick={handleVerifyOcr}
             className="tt-press inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#0F241D] px-6 text-[15px] font-semibold text-white hover:bg-[#1B5E4A] disabled:opacity-60"
           >
@@ -681,7 +754,7 @@ export const TutorOcrVerificationPage: React.FC = () => {
           </button>
           <button
             type="button"
-            disabled={manualSubmitting}
+            disabled={manualSubmitting || missingItems.length > 0}
             onClick={handleManualFallback}
             className="tt-press min-h-[44px] rounded-lg border border-[#0F241D] px-5 text-[14px] font-semibold text-[#0F241D] hover:bg-[#ECEFED] disabled:opacity-60"
           >
@@ -710,31 +783,32 @@ export const TutorOcrVerificationPage: React.FC = () => {
           </div>
         )}
 
-        {tutor.ocrNote && (
+        {tutor.ocrNote && !tutor.ocrNote.startsWith('Hồ sơ còn thiếu:') && (
           <p className="mt-3 rounded-lg border border-[#9A3412]/40 bg-[#FDF0EA] p-3 text-[14px] text-[#9A3412]">
             {tutor.ocrNote}
           </p>
         )}
 
-        <div className="mt-4 overflow-x-auto rounded-lg border border-[#D8DFDC]">
-          <table className="w-full border-collapse text-left text-[14px]">
-            <thead>
-              <tr className="border-b border-[#D8DFDC] bg-[#ECEFED]">
-                <th className="px-4 py-3 font-bold text-[#0F241D]">Trường thông tin</th>
-                <th className="px-4 py-3 font-bold text-[#0F241D]">Khai báo</th>
-                <th className="px-4 py-3 font-bold text-[#0F241D]">OCR đọc được</th>
-                <th className="px-4 py-3 font-bold text-[#0F241D]">Kết quả</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#D8DFDC]">
-              {tutor.ocrFields.map((row) => (
-                <tr key={row.field}>
-                  <td className="px-4 py-3 font-semibold text-[#0F241D]">{row.field}</td>
-                  <td className="px-4 py-3 text-[#51605A]">{row.declared}</td>
-                  <td className="px-4 py-3 font-mono-tabular text-[#0F241D]">{row.extracted}</td>
-                  <td className="px-4 py-3">
-                    {row.matched ? (
-                      <span className="font-semibold text-[#235699]">Khớp</span>
+        {tutor.ocrFields.length ? (
+          <div className="mt-4 overflow-x-auto rounded-lg border border-[#D8DFDC]">
+            <table className="w-full border-collapse text-left text-[14px]">
+              <thead>
+                <tr className="border-b border-[#D8DFDC] bg-[#ECEFED]">
+                  <th className="px-4 py-3 font-bold text-[#0F241D]">Trường thông tin</th>
+                  <th className="px-4 py-3 font-bold text-[#0F241D]">Khai báo</th>
+                  <th className="px-4 py-3 font-bold text-[#0F241D]">OCR đọc được</th>
+                  <th className="px-4 py-3 font-bold text-[#0F241D]">Kết quả</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#D8DFDC]">
+                {tutor.ocrFields.map((row) => (
+                  <tr key={row.field}>
+                    <td className="px-4 py-3 font-semibold text-[#0F241D]">{row.field}</td>
+                    <td className="px-4 py-3 text-[#51605A]">{row.declared}</td>
+                    <td className="px-4 py-3 font-mono-tabular text-[#0F241D]">{row.extracted}</td>
+                    <td className="px-4 py-3">
+                      {row.matched ? (
+                        <span className="font-semibold text-[#235699]">Khớp</span>
                     ) : (
                       <span className="font-semibold text-[#C22E2E]">Không khớp — cần kiểm duyệt thủ công</span>
                     )}
@@ -744,6 +818,9 @@ export const TutorOcrVerificationPage: React.FC = () => {
             </tbody>
           </table>
         </div>
+        ) : (
+          <p className="mt-4 text-sm text-[#51605A]">Chưa có kết quả đối chiếu căn cước.</p>
+        )}
 
         <div className="mt-5 flex flex-wrap gap-3">
           <a
