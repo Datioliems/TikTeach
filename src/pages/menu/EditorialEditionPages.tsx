@@ -983,7 +983,7 @@ export const EditorialHomePage: React.FC = () => {
 
   const newClasses = useMemo(() => {
     return state.classes
-      .filter((c) => c.moderationStatus === 'Đã duyệt' && (c.status === 'Đang tuyển' || c.status === 'Đã ứng tuyển'))
+      .filter((c) => c.moderationStatus === 'Đã duyệt' && c.status !== 'Đã hủy')
       .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
       .slice(0, 6);
   }, [state.classes]);

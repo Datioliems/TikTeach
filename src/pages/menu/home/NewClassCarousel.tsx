@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Bookmark, Check } from 'lucide-react';
-import { ResilientImage } from '../../../components/ui/SharedUI';
+import { ResilientImage, StatusBadge } from '../../../components/ui/SharedUI';
 import type { ClassPosting } from '../../../types/tikteach';
 import { formatVnd } from '../../../utils/format';
 import { getClassCoverImage } from '../../../utils/textbookCovers';
@@ -50,7 +50,7 @@ export function NewClassCarousel({
       {loading ? (
         <p role="status" className="px-5 py-10 text-[#51605A]">Đang tải lớp học…</p>
       ) : classes.length === 0 ? (
-        <p className="px-5 py-10 text-[#51605A]">Chưa có lớp mới đang tuyển.</p>
+        <p className="px-5 py-10 text-[#51605A]">Chưa có lớp mới.</p>
       ) : (
         <div
           ref={track}
@@ -86,7 +86,10 @@ export function NewClassCarousel({
                     </button>
                   </div>
                   <p className="mt-2 text-sm text-[#51605A]">{cls.scheduleText}</p>
-                  <p className="mt-2 font-semibold tabular-nums text-[#0F241D]">{formatVnd(cls.feePerSession)}/buổi</p>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <p className="font-semibold tabular-nums text-[#0F241D]">{formatVnd(cls.feePerSession)}/buổi</p>
+                    <StatusBadge status={cls.status} />
+                  </div>
                 </div>
               </article>
             );
