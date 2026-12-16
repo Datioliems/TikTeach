@@ -1,3 +1,4 @@
+import { NewClassCarousel } from './home/NewClassCarousel';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -60,7 +61,6 @@ import {
 } from '../../components/EditorialInteractiveWidgets';
 import {
   EditorialClassDetailSkeleton,
-  EditorialClassGridSkeleton,
   usePerceivedLoading,
 } from '../../components/ui/EditorialSkeletons';
 import { OsmClassMap } from '../../components/OsmClassMap';
@@ -970,7 +970,7 @@ export const EditorialHomePage: React.FC = () => {
     ? ['/quan-tri', 'Mở trang quản trị']
     : state.currentRole === 'tutor'
       ? ['/gia-su/lop-cua-toi', 'Xem lớp của tôi']
-      : [createPostHref, state.currentRole === 'parent' ? 'Đăng nhu cầu tìm gia sư' : 'Phụ huynh: Đăng nhu cầu'];
+      : [];
   const pageRef = useRef<HTMLDivElement>(null);
   const stagePanelRef = useRef<HTMLDivElement>(null);
   const trialLogPanelRef = useRef<HTMLDivElement>(null);
@@ -981,17 +981,17 @@ export const EditorialHomePage: React.FC = () => {
   useHeroChoreography(pageRef, []);
   useScrollChoreography(pageRef, [isHomeLoading]);
 
-  const featuredClasses = useMemo(() => {
+  const newClasses = useMemo(() => {
     return state.classes
-      .filter((c) => c.moderationStatus === 'Đã duyệt' && c.status !== 'Đã hủy')
-      .slice(0, 3);
+      .filter((c) => c.moderationStatus === 'Đã duyệt' && (c.status === 'Đang tuyển' || c.status === 'Đã ứng tuyển'))
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+      .slice(0, 6);
   }, [state.classes]);
 
   const completedTrialLogs = useMemo(() => {
     return state.trialLogs.filter((l) => l.completed).slice(0, 3);
   }, [state.trialLogs]);
 
-  const spotlightClass = featuredClasses[0] || state.classes[0];
   const featuredTutor = state.tutors[0];
   const activeStage = LIFECYCLE_STAGES[activeStageIdx];
   const activeTrialLog = completedTrialLogs[activeLogIdx] || completedTrialLogs[0];
@@ -1022,9 +1022,6 @@ export const EditorialHomePage: React.FC = () => {
                 </span>
               </h1>
 
-              <p className="mt-5 max-w-xl text-base leading-relaxed text-[#51605A]">
-                Phụ huynh đăng nhu cầu theo môn và lịch học. Gia sư có thể xem lớp đang tuyển và chọn lớp để ứng tuyển.
-              </p>
               <div className="mt-7 flex flex-wrap items-center gap-3">
                 <a
                   href="/lop-hoc"
@@ -1033,248 +1030,46 @@ export const EditorialHomePage: React.FC = () => {
                   <span>Khám phá lớp đang tuyển</span>
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </a>
-                <a
-                  href={workspaceHref}
-                  className="inline-flex min-h-[48px] items-center rounded-lg border border-[#1B5E4A] bg-white px-5 text-[15px] font-semibold text-[#0F241D] hover:bg-[#E8F2EE] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1B5E4A]"
-                >
-                  {workspaceLabel}
-                </a>
-              </div>
-            </div>
-
-            {/* Right: 3:4 Editorial Portrait + Floating Live Dossier Card */}
-            <div data-gsap="hero-scroll-media" className="relative lg:col-span-5">
-              <div
-                data-gsap="hero-media"
-                className="tt-surface-elevated relative overflow-hidden"
-              >
-                <div className="flex items-center justify-center overflow-hidden bg-gradient-to-br from-[#F6F8F7] via-white to-[#FDF0EA]/70 px-6 py-6">
-                  {spotlightClass ? (
-                    (() => {
-                      const spotlightCover = getClassCoverImage(
-                        spotlightClass.subject,
-                        spotlightClass.grade
-                      );
-                      return (
-                        <ResilientImage
-                          src={spotlightCover.src}
-                          alt={spotlightCover.alt}
-                          width={480}
-                          height={640}
-                          className="h-[300px] w-auto rounded-md object-contain drop-shadow-[0_14px_26px_rgba(15,36,29,0.18)] sm:h-[372px]"
-                        />
-                      );
-                    })()
-                  ) : (
-                    <ResilientImage
-                      src={IMAGE_ASSETS.parentStudent}
-                      alt="Phụ huynh và học sinh học tập cùng gia sư tại Hà Nội"
-                      width={640}
-                      height={800}
-                      className="h-[340px] w-full object-cover sm:h-[420px]"
-                    />
-                  )}
-                </div>
-                {isHomeLoading ? (
-                  <div className="flex items-center justify-between gap-4 border-t border-[#D8DFDC] bg-[#F6F8F7] px-5 py-4">
-                    <div className="space-y-1.5">
-                      <div className="tt-editorial-skeleton h-3 w-24 rounded" />
-                      <div className="tt-editorial-skeleton h-5 w-48 rounded" />
-                    </div>
-                    <div className="tt-editorial-skeleton h-5 w-24 rounded" />
-                  </div>
-                ) : (
-                  spotlightClass && (
-                    <div className="flex items-center justify-between gap-4 border-t border-[#D8DFDC] bg-[#F6F8F7] px-5 py-4">
-                      <div className="min-w-0">
-                        <p className="tt-caption text-[13px] text-[#C84B28]">Tiêu điểm tuần này</p>
-                        <a
-                          href={`/lop-hoc/${spotlightClass.id}`}
-                          onClick={(e) => {
-                            e.preventDefault();
-                            navigate(`/lop-hoc/${spotlightClass.id}`);
-                          }}
-                          className="font-display block truncate text-[18px] font-bold text-[#0F241D] hover:text-[#1B5E4A]"
-                        >
-                          {spotlightClass.subject} {spotlightClass.grade} ({spotlightClass.district})
-                        </a>
-                      </div>
-                      <span className="font-mono-tabular shrink-0 text-[16px] font-bold text-[#0F241D]">
-                        {formatVnd(spotlightClass.feePerSession)}
-                      </span>
-                    </div>
-                  )
+                {workspaceHref && (
+                  <a
+                    href={workspaceHref}
+                    className="inline-flex min-h-[48px] items-center rounded-lg border border-[#1B5E4A] bg-white px-5 text-[15px] font-semibold text-[#0F241D] hover:bg-[#E8F2EE] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1B5E4A]"
+                  >
+                    {workspaceLabel}
+                  </a>
                 )}
               </div>
+            </div>
 
+            <div className="min-w-0 lg:col-span-5">
+              <NewClassCarousel
+                classes={newClasses}
+                loading={isHomeLoading}
+                shortlistedClassIds={shortlistedClassIds}
+                toggleShortlistClass={toggleShortlistClass}
+              />
             </div>
           </div>
         </div>
-      </section>
-
-      {/* Section 2: Featured Class Collection Grid (3-Column Editorial Bento) */}
-      <section className="mx-auto max-w-[1280px] px-4 py-16 sm:px-6">
-        <div data-gsap="reveal-up" className="flex flex-wrap items-end justify-between gap-4 pb-5">
-          <div>
-            <h2 className="tt-section-heading text-[#0F241D]">
-              Lớp học đang tuyển gia sư
-            </h2>
-          </div>
-          <a
-            href="/lop-hoc"
-            onClick={(e) => {
-              e.preventDefault();
-              navigate('/lop-hoc');
-            }}
-            className="inline-flex items-center gap-1.5 border-b border-[#0F241D] pb-0.5 text-[14px] font-semibold text-[#0F241D] hover:border-[#C84B28] hover:text-[#C84B28]"
-          >
-            <span>Xem toàn bộ danh mục</span>
-            <ArrowRight className="h-4 w-4" aria-hidden="true" />
-          </a>
-        </div>
-        <div data-gsap="line-draw" className="h-px w-full bg-[#D8DFDC]" />
-
-        {isHomeLoading ? (
-          <div className="mt-8">
-            <EditorialClassGridSkeleton count={3} columns={3} />
-          </div>
-        ) : (
-          <div data-gsap="stagger-group" className="mt-8 grid gap-6 md:grid-cols-3">
-            {featuredClasses.map((cls, idx) => {
-              const saved = shortlistedClassIds.includes(cls.id);
-              const appCount = state.applications.filter((a) => a.classId === cls.id).length;
-              const cover = getClassCoverImage(cls.subject, cls.grade);
-
-              return (
-                <article
-                  key={cls.id}
-                  data-gsap="stagger-item"
-                  className="tt-surface-card group flex flex-col overflow-hidden"
-                >
-                  <div data-gsap="tilt-card" className="flex flex-1 flex-col">
-                  <a
-                    href={`/lop-hoc/${cls.id}`}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      navigate(`/lop-hoc/${cls.id}`);
-                    }}
-                    className="relative block overflow-hidden border-b border-[#D8DFDC] bg-[#F6F8F7]"
-                  >
-                    <div data-gsap="card-curtain" className="overflow-hidden">
-                      <div
-                        data-gsap="card-parallax-img"
-                        className="flex h-64 items-center justify-center px-6 py-4"
-                      >
-                        <ResilientImage
-                          src={cover.src}
-                          alt={cover.alt}
-                          width={360}
-                          height={480}
-                          lazy
-                          className="max-h-full w-auto rounded-[4px] object-contain drop-shadow-[0_10px_18px_rgba(15,36,29,0.16)] transition-transform duration-500 group-hover:scale-[1.03]"
-                        />
-                      </div>
-                    </div>
-                    <div className="flex items-center justify-between border-t border-[#D8DFDC] bg-white px-4 py-2 text-[12px] text-[#51605A]">
-                      <span className="font-mono-tabular font-semibold text-[#0F241D]">
-                        <span className="tt-step-num mr-1.5 text-[#C84B28]">0{idx + 1}</span>
-                        {cls.code}
-                      </span>
-                      <span>
-                        {cls.mode}, {appCount} ứng viên
-                      </span>
-                    </div>
-                  </a>
-
-                  <div className="flex flex-1 flex-col justify-between p-5">
-                    <div>
-                      <div className="flex items-baseline justify-between gap-3">
-                        <a
-                          href={`/lop-hoc/${cls.id}`}
-                          onClick={(e) => {
-                            e.preventDefault();
-                            navigate(`/lop-hoc/${cls.id}`);
-                          }}
-                          className="font-display text-[19px] font-bold leading-snug text-[#0F241D] hover:text-[#1B5E4A]"
-                        >
-                          {cls.subject} {cls.grade}
-                        </a>
-                        <span className="font-mono-tabular shrink-0 text-[15px] font-bold text-[#C84B28]">
-                          {formatVnd(cls.feePerSession)}
-                        </span>
-                      </div>
-                      <p className="mt-1.5 text-[14px] text-[#51605A]">
-                        {cls.district}, {cls.scheduleText}
-                      </p>
-                    </div>
-
-                    <div className="mt-5 flex items-center justify-between gap-3 border-t border-[#D8DFDC] pt-4">
-                      <button
-                        type="button"
-                        onClick={() => toggleShortlistClass(cls.id, !saved)}
-                        className={`tt-press inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border px-3.5 text-[13px] font-semibold ${
-                          saved
-                            ? 'border-[#235699] bg-[#EBF2FB] text-[#235699]'
-                            : 'border-[#D8DFDC] bg-white text-[#0F241D] hover:border-[#0F241D] hover:bg-[#ECEFED]'
-                        }`}
-                      >
-                        {saved ? (
-                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                        ) : (
-                          <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
-                        )}
-                        <span>{saved ? 'Đã lưu' : 'Lưu chọn nhanh'}</span>
-                      </button>
-                      <a
-                        href={`/lop-hoc/${cls.id}`}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          navigate(`/lop-hoc/${cls.id}`);
-                        }}
-                        className="text-[13px] font-semibold text-[#1B5E4A] underline underline-offset-4 hover:text-[#C84B28]"
-                      >
-                        Xem hồ sơ lớp
-                      </a>
-                    </div>
-                  </div>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        )}
       </section>
 
       {/* Section 2.2: 3-Block Role Band (Phụ huynh | Học tại nhà | Gia sư) */}
       <section className="border-t border-[#D8DFDC] bg-white py-12">
         <div className="mx-auto max-w-[1280px] px-4 sm:px-6">
-          <div data-gsap="reveal-up" className="grid gap-0 overflow-hidden rounded-xl border border-[#D8DFDC] shadow-[var(--shadow-surface)] lg:grid-cols-3">
+          <div className="grid gap-0 overflow-hidden rounded-xl border border-[#D8DFDC] shadow-[var(--shadow-surface)] lg:grid-cols-3">
             {/* Block 1: Phụ huynh */}
             <div className="flex flex-col justify-between border-b border-[#D8DFDC] bg-white p-8 lg:border-b-0 lg:border-r">
               <div>
-                <p className="tt-kicker text-[#C84B28]">Dành cho phụ huynh</p>
-                <h3 className="font-display mt-3 text-[25px] font-bold leading-tight text-[#0F241D]">
-                  Đăng nhu cầu và theo dõi hồ sơ ứng tuyển
-                </h3>
-                <p className="mt-4 text-[15px] text-[#51605A]">
-                  Bài đăng được kiểm duyệt trước khi công khai. Phụ huynh có thể xem hồ sơ và chọn tối đa ba ứng viên theo thứ tự ưu tiên.
-                </p>
-              </div>
-              <div className="mt-7 flex flex-wrap gap-3">
+                <h2 className="font-display text-[25px] font-bold leading-tight text-[#0F241D]">
+                  Nếu bạn là phụ huynh muốn đăng lớp:
+                </h2>
                 <a
                   href={createPostHref}
-                  className="tt-press inline-flex min-h-[44px] items-center rounded-lg bg-[#0F241D] px-5 text-[14px] font-semibold text-white hover:bg-[#1B5E4A]"
+                  className="mt-5 inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#0F241D] px-5 text-[14px] font-semibold text-white hover:bg-[#1B5E4A] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1B5E4A]"
                 >
-                  {state.currentRole === 'parent' ? 'Mở biểu mẫu đăng lớp' : 'Đăng nhập để đăng lớp'}
+                  Đăng nhu cầu tuyển gia sư
+                  <ArrowRight className="size-4" aria-hidden="true" />
                 </a>
-                {state.currentRole === 'guest' && (
-                  <a
-                    href="/dang-ky?vaiTro=parent"
-                    className="inline-flex min-h-[44px] items-center rounded-lg border border-[#D8DFDC] px-4 text-[14px] font-semibold text-[#0F241D] hover:bg-[#F6F8F7]"
-                  >
-                    Đăng ký làm phụ huynh
-                  </a>
-                )}
               </div>
             </div>
 
