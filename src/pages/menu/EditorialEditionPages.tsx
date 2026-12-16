@@ -950,7 +950,9 @@ export const EditorialHomePage: React.FC = () => {
     return state.trialLogs.filter((l) => l.completed).slice(0, 3);
   }, [state.trialLogs]);
 
-  const featuredTutor = state.tutors[0];
+  const featuredTutor = state.tutors.find(
+    (tutor) => tutor.ocrStatus === 'Đã xác minh' && tutor.restriction === 'Bình thường'
+  );
   const activeStage = LIFECYCLE_STAGES[activeStageIdx];
   const activeTrialLog = completedTrialLogs[activeLogIdx] || completedTrialLogs[0];
 

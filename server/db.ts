@@ -103,6 +103,16 @@ function rowsToRecord<T>(rows: StoredRow[] | undefined): Record<string, T> {
 const sampleCatalog = createSeedStateCore();
 const sampleClassIds = new Set(sampleCatalog.classes.map(({ id }) => id));
 const sampleTutorIds = new Set(sampleCatalog.tutors.map(({ id }) => id));
+const sampleCustomerIds = new Set(sampleCatalog.accounts.filter(({ role }) => role !== 'admin').map(({ id }) => id));
+const allowTestCredentials = process.env.NODE_ENV !== 'production' ||
+  (process.env.ALLOW_LOCAL_TEST_ACCOUNTS === 'true' && !process.env.RENDER && !process.env.DATABASE_URL);
+
+export function isDisabledSampleAccount(accountId: string): boolean {
+  return !allowTestCredentials && sampleCustomerIds.has(accountId);
+}
+
+// Lớp kiểm thử đã lưu trong CSDL. Giữ nguyên hồ sơ để quản trị viên tra cứu.
+const internalClassIds = new Set(['cls-mxmzuhph-axhqu']);
 
 export class TikTeachServerDb {
   public state!: TikTeachState;
@@ -273,10 +283,11 @@ export class TikTeachServerDb {
 
   private buildInitialSecrets(state: TikTeachState): AuthSecretsStore {
     const credentials: Record<string, AuthSecretRecord> = {};
-    const adminPass = process.env.ADMIN_PASSCODE || DEFAULT_DEMO_PASS;
+    const adminPass = process.env.ADMIN_PASSCODE || (allowTestCredentials ? DEFAULT_DEMO_PASS : undefined);
     for (const acc of state.accounts) {
       if (acc.authProvider === 'google' || /^acc-\d+$/.test(acc.id)) continue;
-      const pw = acc.role === 'admin' ? adminPass : DEFAULT_DEMO_PASS;
+      const pw = acc.role === 'admin' ? adminPass : allowTestCredentials ? DEFAULT_DEMO_PASS : undefined;
+      if (!pw) continue;
       credentials[acc.id] = {
         accountId: acc.id,
         passwordHash: hashPassword(pw),
@@ -462,7 +473,7 @@ export class TikTeachServerDb {
       viewerAccount &&
         peerRole &&
         this.state.accounts.some(
-          (a) => a.role === peerRole && a.email.toLowerCase() === viewerAccount.email.toLowerCase()
+          (a) => !isDisabledSampleAccount(a.id) && a.role === peerRole && a.email.toLowerCase() === viewerAccount.email.toLowerCase()
         )
     );
 
@@ -478,7 +489,7 @@ export class TikTeachServerDb {
     const visibleClasses = this.state.classes.filter(
       (cls) =>
         isAdmin ||
-        (cls.moderationStatus === 'Đã duyệt' && !sampleClassIds.has(cls.id)) ||
+        (cls.moderationStatus === 'Đã duyệt' && !sampleClassIds.has(cls.id) && !internalClassIds.has(cls.id)) ||
         (role === 'parent' && cls.parentId === accountId) ||
         (role === 'tutor' && cls.assignedTutorId === myTutorId)
     );
@@ -522,7 +533,9 @@ export class TikTeachServerDb {
       };
     });
 
-    const accounts = this.state.accounts.map((a) =>
+    const accounts = this.state.accounts.filter((a) =>
+      isAdmin || (role !== 'guest' && !isDisabledSampleAccount(a.id))
+    ).map((a) =>
       isAdmin || a.id === accountId
         ? { ...a }
         : { ...a, email: '', phone: '', violations: [], restrictionReason: undefined, lastLoginAt: undefined }

@@ -17,7 +17,7 @@ import {
   validatePasswordComplexity,
   verifyPassword,
 } from './server/auth';
-import { TikTeachServerDb } from './server/db';
+import { isDisabledSampleAccount, TikTeachServerDb } from './server/db';
 import { mailEnabled, sendOtpMailInBackground } from './server/mailer';
 import {
   GOOGLE_STATE_COOKIE,
@@ -141,7 +141,7 @@ interface AuthedRequest extends Request {
 
 function attachSession(req: AuthedRequest, _res: Response, next: NextFunction) {
   const { claims, viaCookie } = extractSessionFromRequest(req);
-  req.sessionClaims = claims;
+  req.sessionClaims = claims && !isDisabledSampleAccount(claims.sub) ? claims : null;
   req.authViaCookie = viaCookie;
   next();
 }
@@ -718,7 +718,7 @@ async function startServer() {
         id: newTutorId,
         userId: newAccId,
         fullName,
-        avatarUrl: input.avatarUrl || db.state.tutors[0]?.avatarUrl || '',
+        avatarUrl: input.avatarUrl || '',
         university: '',
         major: '',
         studyYear: 'Năm 3',
@@ -779,7 +779,7 @@ async function startServer() {
     }
 
     const sameRoleEmailExists = db.state.accounts.some(
-      (a) => a.email.toLowerCase() === cleanEmail && a.role === role
+      (a) => !isDisabledSampleAccount(a.id) && a.email.toLowerCase() === cleanEmail && a.role === role
     );
     if (sameRoleEmailExists) {
       return res.status(409).json({
@@ -793,7 +793,7 @@ async function startServer() {
     }
 
     const phoneUsedByOtherPerson = db.state.accounts.some(
-      (a) => a.phone === cleanPhone && a.email.toLowerCase() !== cleanEmail
+      (a) => !isDisabledSampleAccount(a.id) && a.phone === cleanPhone && a.email.toLowerCase() !== cleanEmail
     );
     if (phoneUsedByOtherPerson) {
       return res.status(409).json({
@@ -803,7 +803,7 @@ async function startServer() {
     }
 
     const peerAccount = db.state.accounts.find(
-      (a) => a.email.toLowerCase() === cleanEmail && (a.role === 'parent' || a.role === 'tutor')
+      (a) => !isDisabledSampleAccount(a.id) && a.email.toLowerCase() === cleanEmail && (a.role === 'parent' || a.role === 'tutor')
     );
 
     const nowIso = new Date().toISOString();
@@ -834,7 +834,7 @@ async function startServer() {
         id: newTutorId,
         userId: newAccId,
         fullName: fullName.trim(),
-        avatarUrl: db.state.tutors[0]?.avatarUrl || '',
+        avatarUrl: '',
         university: '',
         major: '',
         studyYear: 'Năm 3',
@@ -962,7 +962,7 @@ async function startServer() {
     const clean = identifier.trim().toLowerCase();
     const rawTrimmed = identifier.trim();
     const allMatches = db.state.accounts.filter(
-      (a) => a.email.toLowerCase() === clean || a.phone === rawTrimmed
+      (a) => !isDisabledSampleAccount(a.id) && (a.email.toLowerCase() === clean || a.phone === rawTrimmed)
     );
 
     if (allMatches.length === 0) {
@@ -1069,7 +1069,7 @@ async function startServer() {
       return res.status(401).json({ ok: false, error: 'Phiên đăng nhập không hợp lệ.' });
     }
     const peerAcc = db.state.accounts.find(
-      (a) => a.email.toLowerCase() === currentAcc.email.toLowerCase() && a.role === targetRole
+      (a) => !isDisabledSampleAccount(a.id) && a.email.toLowerCase() === currentAcc.email.toLowerCase() && a.role === targetRole
     );
     if (!peerAcc) {
       return res.status(404).json({
@@ -1111,7 +1111,7 @@ async function startServer() {
     }
 
     const existing = db.state.accounts.find(
-      (a) => a.email.toLowerCase() === currentAcc.email.toLowerCase() && a.role === targetRole
+      (a) => !isDisabledSampleAccount(a.id) && a.email.toLowerCase() === currentAcc.email.toLowerCase() && a.role === targetRole
     );
     if (existing) {
       const token = signSessionToken(existing.id, existing.role);
@@ -1148,7 +1148,7 @@ async function startServer() {
         id: newTutorId,
         userId: newAccId,
         fullName: currentAcc.fullName,
-        avatarUrl: db.state.tutors[0]?.avatarUrl || '',
+        avatarUrl: '',
         university: '',
         major: '',
         studyYear: 'Năm 3',
@@ -1281,6 +1281,7 @@ async function startServer() {
 
     let account = db.state.accounts.find(
       (a) =>
+        !isDisabledSampleAccount(a.id) &&
         a.email.toLowerCase() === profile.email &&
         (!flow?.role || a.role === flow.role)
     );
@@ -1359,6 +1360,7 @@ async function startServer() {
     const message = 'Nếu email thuộc một tài khoản TikTeach, hệ thống sẽ gửi mã có hiệu lực trong 15 phút. Hãy kiểm tra cả thư rác.';
     const matched = db.state.accounts.find(
       (a) =>
+        !isDisabledSampleAccount(a.id) &&
         a.email.toLowerCase() === cleanEmail &&
         (['parent', 'tutor', 'admin'].includes(requestedRole)
           ? a.role === requestedRole
@@ -1435,6 +1437,7 @@ async function startServer() {
 
     const matchedAccounts = db.state.accounts.filter(
       (a) =>
+        !isDisabledSampleAccount(a.id) &&
         a.email.toLowerCase() === cleanEmail &&
         (['parent', 'tutor', 'admin'].includes(requestedRole) ? a.role === requestedRole : a.role !== 'admin')
     );

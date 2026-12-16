@@ -1506,18 +1506,17 @@ export const EditorialTutorProfilePage: React.FC<{ tutorId: string }> = ({ tutor
   useHeroChoreography(pageRef, [tutorId, isProfileLoading]);
   useScrollChoreography(pageRef, [tutorId, isProfileLoading]);
 
-  const tutor = state.tutors.find((t) => t.id === tutorId) || state.tutors[0];
-  const tutorReviews = state.reviews.filter((r) => r.targetTutorId === tutor.id);
-  const isRestricted = tutor.restriction === 'Tạm hạn chế' || tutor.restriction === 'Chặn';
+  const tutor = state.tutors.find((t) => t.id === tutorId);
+  const tutorReviews = state.reviews.filter((r) => r.targetTutorId === tutorId);
   const matchingClasses = useMemo(
     () =>
       state.classes.filter(
         (c) =>
           c.moderationStatus === 'Đã duyệt' &&
           c.status !== 'Đã hủy' &&
-          tutor.subjects.includes(c.subject)
+          tutor?.subjects.includes(c.subject)
       ),
-    [state.classes, tutor.subjects]
+    [state.classes, tutor]
   );
   const [selectedMatchClassId, setSelectedMatchClassId] = useState<string>(
     matchingClasses[0]?.id || ''
@@ -1526,11 +1525,11 @@ export const EditorialTutorProfilePage: React.FC<{ tutorId: string }> = ({ tutor
 
   useEffect(() => {
     setSelectedMatchClassId(matchingClasses[0]?.id || '');
-  }, [tutor.id]);
+  }, [tutorId, matchingClasses]);
 
   const selectedMatchClass =
     matchingClasses.find((c) => c.id === selectedMatchClassId) || matchingClasses[0];
-  const tutorHomeOrigin = tutor.homeDistrict || tutor.districts[0] || 'Cầu Giấy';
+  const tutorHomeOrigin = tutor?.homeDistrict || tutor?.districts[0] || 'Cầu Giấy';
   const parentCommute = useMemo(
     () => calculateHanoiCommute(findHanoiPoint(tutorHomeOrigin), parentDistrict),
     [tutorHomeOrigin, parentDistrict]
@@ -1539,6 +1538,16 @@ export const EditorialTutorProfilePage: React.FC<{ tutorId: string }> = ({ tutor
   if (isProfileLoading) {
     return <EditorialTutorProfileSkeleton />;
   }
+
+  if (!tutor) {
+    return (
+      <div className="mx-auto max-w-[960px] px-4 py-12 sm:px-6">
+        <h1 className="font-display text-3xl font-bold">Không tìm thấy hồ sơ gia sư</h1>
+        <a href="/doi-ngu-gia-su" className="mt-4 inline-block font-semibold text-[#1B5E4A] underline">Xem danh sách gia sư</a>
+      </div>
+    );
+  }
+  const isRestricted = tutor.restriction === 'Tạm hạn chế' || tutor.restriction === 'Chặn';
 
   return (
     <div ref={pageRef} className="mx-auto max-w-[1280px] px-4 py-8 pb-16 sm:px-6">

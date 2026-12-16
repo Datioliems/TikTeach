@@ -88,15 +88,13 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
   useHeroChoreography(detailRef, [classId, isDetailLoading]);
   useScrollChoreography(detailRef, [classId, isDetailLoading]);
 
-  const cls = state.classes.find((c) => c.id === classId) || state.classes[0];
-  const currentTutor = state.tutors.find((t) => t.id === state.currentTutorId) || state.tutors[0];
-  const saved = shortlistedClassIds.includes(cls.id);
-  const apps = state.applications.filter((a) => a.classId === cls.id);
+  const cls = state.classes.find((c) => c.id === classId);
+  const currentTutor = state.tutors.find((t) => t.id === state.currentTutorId);
+  const saved = shortlistedClassIds.includes(classId);
+  const apps = state.applications.filter((a) => a.classId === classId);
   const alreadyApplied =
-    Boolean(currentTutor) &&
     state.currentRole === 'tutor' &&
-    apps.some((a) => a.tutorId === currentTutor.id);
-  const isClosed = !['Đang tuyển', 'Đã ứng tuyển'].includes(cls.status);
+    apps.some((a) => a.tutorId === currentTutor?.id);
   const profileComplete = Boolean(
     currentTutor?.university && currentTutor?.subjects.length && currentTutor?.bio
   );
@@ -135,6 +133,17 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
   const activeCandidate =
     candidateTutors.find((c) => c.tutor.id === selectedTutorId) || candidateTutors[0];
 
+  if (isDetailLoading) return <EditorialClassDetailSkeleton />;
+  if (!cls) {
+    return (
+      <div className="mx-auto max-w-[960px] px-4 py-12 sm:px-6">
+        <h1 className="font-display text-3xl font-bold">Không tìm thấy lớp học</h1>
+        <a href="/lop-hoc" className="mt-4 inline-block font-semibold text-[#1B5E4A] underline">Xem danh sách lớp học</a>
+      </div>
+    );
+  }
+  const isClosed = !['Đang tuyển', 'Đã ứng tuyển'].includes(cls.status);
+
   const handleQuickApply = async (e: React.FormEvent) => {
     e.preventDefault();
     if (state.currentRole === 'guest') {
@@ -157,10 +166,6 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
     setApplyNotice('Đã gửi hồ sơ ứng tuyển thành công!');
     setApplyOpen(false);
   };
-
-  if (isDetailLoading) {
-    return <EditorialClassDetailSkeleton />;
-  }
 
   return (
     <div ref={detailRef} className="mx-auto max-w-[1280px] px-4 py-8 pb-24 sm:px-6 md:pb-12">

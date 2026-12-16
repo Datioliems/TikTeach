@@ -70,7 +70,7 @@ const child = spawn(process.execPath, ['--import', loader, join(root, 'server.ts
   env: {
     SystemRoot: process.env.SystemRoot, PATH: process.env.PATH,
     NODE_ENV: 'production', PORT: String(port), ENABLE_DEMO_TOOLS: 'false', PAYMENT_SANDBOX_ENABLED: 'true',
-    DEMO_PASSWORD: password, ADMIN_PASSCODE: password,
+    DEMO_PASSWORD: password, ADMIN_PASSCODE: password, ALLOW_LOCAL_TEST_ACCOUNTS: 'true',
   },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
