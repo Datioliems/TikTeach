@@ -6,12 +6,25 @@ import { usePerceivedLoading } from '../../../../components/ui/EditorialSkeleton
 import { DeadlineText, ResilientImage, StateGuard, StatusBadge } from '../../../../components/ui/SharedUI';
 import { formatVnd } from '../../../../utils/format';
 import { calculateHanoiCommute, findHanoiPoint } from '../../../../utils/hanoiMap';
+import type { ClassPosting } from '../../../../types/tikteach';
 
 export const ParentPostDetailPage: React.FC<{ classId: string }> = ({ classId }) => {
+  const { state, currentAccount } = useTikTeach();
+  const cls = state.classes.find((c) => c.id === classId && c.parentId === currentAccount?.id);
+  if (state.currentRole === 'guest') {
+    return <a className="m-6 inline-block font-semibold underline"
+      href={`/dang-nhap?vaiTro=parent&tiepTuc=${encodeURIComponent('/phu-huynh/bai-dang/' + classId)}`}>
+      Đăng nhập để xem bài đăng
+    </a>;
+  }
+  if (!cls) return <p className="m-6">Không tìm thấy bài đăng của bạn.</p>;
+  return <ParentPostDetail cls={cls} key={cls.id} />;
+};
+
+function ParentPostDetail({ cls }: { cls: ClassPosting }) {
   const { state, navigate, selectTutorsForClass } = useTikTeach();
-  const cls = state.classes.find((c) => c.id === classId) || state.classes[0];
   const apps = state.applications.filter((a) => a.classId === cls.id);
-  const isCandidatesLoading = usePerceivedLoading([classId], 180);
+  const isCandidatesLoading = usePerceivedLoading([cls.id], 180);
 
   const [summaryOpen, setSummaryOpen] = useState(true);
   const [selectedOrder, setSelectedOrder] = useState<string[]>(cls.selectedTutorIds || []);
