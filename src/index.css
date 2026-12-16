@@ -82,7 +82,8 @@
     font-feature-settings: "kern" 1, "liga" 1;
   }
 
-  html.tt-has-smoother {
+  html.tt-has-smoother,
+  html:has(.tt-homepage) {
     scroll-behavior: auto !important;
   }
 

@@ -961,7 +961,7 @@ export const EditorialHomePage: React.FC = () => {
   };
 
   return (
-    <div ref={pageRef} className="bg-white text-[#0F241D]">
+    <div ref={pageRef} className="tt-homepage bg-white text-[#0F241D]">
       {/* Section 1: Architectural Editorial Hero & Floating Class Spotlight */}
       <section
         data-gsap="hero-section"
