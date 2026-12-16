@@ -7,7 +7,7 @@ services:
     plan: free
     region: singapore
     # Đổi thành "main" sau khi đã gộp (merge) nhánh này vào main
-    branch: feat/quy-trinh-supabase
+    branch: main
     buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
