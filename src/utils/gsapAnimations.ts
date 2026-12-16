@@ -21,10 +21,12 @@ function ensureGsapPlugins() {
 export function useEditorialSmoothScroll(
   wrapperRef: React.RefObject<HTMLElement | null>,
   contentRef: React.RefObject<HTMLElement | null>,
-  routeKey: string
+  routeKey: string,
+  enabled = true,
 ) {
   useEffect(() => {
     ensureGsapPlugins();
+    if (!enabled) return;
     const wrapper = wrapperRef.current;
     const content = contentRef.current;
     if (!wrapper || !content) return;
@@ -51,7 +53,7 @@ export function useEditorialSmoothScroll(
       mm.revert();
       document.documentElement.classList.remove('tt-has-smoother');
     };
-  }, [wrapperRef, contentRef]);
+  }, [wrapperRef, contentRef, enabled]);
 
   useEffect(() => {
     ensureGsapPlugins();

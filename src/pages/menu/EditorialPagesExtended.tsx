@@ -315,7 +315,7 @@ export const EditorialTutorsDirectoryPage: React.FC = () => {
       ? [{ key: 'slot', label: `Buổi ${slotPeriodFilter.toLowerCase()}`, onRemove: () => { captureFlip(); setSlotPeriodFilter('Tất cả'); } }]
       : []),
     ...(onlyVerified
-      ? [{ key: 'ocr', label: 'Đã xác minh OCR', onRemove: () => { captureFlip(); setOnlyVerified(false); } }]
+      ? [{ key: 'ocr', label: 'Đã xác minh giấy tờ', onRemove: () => { captureFlip(); setOnlyVerified(false); } }]
       : []),
     ...(maxDistanceKm !== null
       ? [{ key: 'rad', label: `Cách ${originDistrict} ≤ ${maxDistanceKm} km`, onRemove: () => { captureFlip(); setMaxDistanceKm(null); } }]
@@ -674,7 +674,7 @@ export const EditorialTutorsDirectoryPage: React.FC = () => {
                   }}
                   className="h-4 w-4 accent-[#235699]"
                 />
-                <span>Đã xác minh OCR</span>
+                <span>Đã xác minh giấy tờ</span>
               </label>
             </div>
           </div>
@@ -817,7 +817,7 @@ export const EditorialTutorsDirectoryPage: React.FC = () => {
                           {tutor.ocrStatus === 'Đã xác minh' ? (
                             <span className="inline-flex items-center gap-1 font-semibold text-[#235699]">
                               <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-                              <span>Đã xác minh OCR</span>
+                              <span>Đã xác minh giấy tờ</span>
                             </span>
                           ) : (
                             <span className="font-semibold text-[#9A3412]">{tutor.ocrStatus}</span>
@@ -931,7 +931,7 @@ const PROCESS_STEPS = [
     code: '01',
     title: 'Phụ huynh gửi nhu cầu học tập 3 bước',
     detail:
-      'Hệ thống tự động kiểm tra và nhắc gỡ bỏ số điện thoại, tài khoản mạng xã hội khỏi phần mô tả công khai trước khi đưa vào hàng chờ duyệt trong 24 giờ.',
+      'Hệ thống tự động kiểm tra và nhắc gỡ bỏ số điện thoại, tài khoản mạng xã hội khỏi phần mô tả công khai trước khi đưa vào hàng chờ duyệt.',
     rule: 'Chống lộ thông tin liên hệ sớm',
     img: IMAGE_ASSETS.parentStudent,
   },
@@ -956,7 +956,7 @@ const PROCESS_STEPS = [
     title: 'Thanh toán phí nhận lớp và dạy thử',
     detail:
       'Số điện thoại phụ huynh chỉ mở khi gia sư hoàn tất phí nhận lớp đúng hạn. Sau buổi dạy thử, hai bên xác nhận độc lập việc có tiếp tục hay không.',
-    rule: 'Hoàn phí minh bạch khi không đạt thỏa thuận',
+    rule: 'Yêu cầu xem xét hoàn phí theo điều kiện giao dịch',
     img: IMAGE_ASSETS.emptyNotebook,
   },
 ];
@@ -964,7 +964,7 @@ const PROCESS_STEPS = [
 const FAQ_ITEMS = [
   {
     q: 'Tại sao TikTeach ẩn số điện thoại phụ huynh trên bài đăng công khai?',
-    a: 'Việc ẩn số điện thoại giúp phụ huynh không bị làm phiền bởi cuộc gọi ngoài hệ thống và bảo đảm chỉ gia sư đã được phụ huynh chọn ưu tiên mới tiếp cận thông tin liên hệ sau khi hoàn tất phí nhận lớp.',
+    a: 'Gia sư chỉ xem được số điện thoại của phụ huynh sau khi nhận lời mời hợp lệ và hoàn tất phí nhận lớp.',
   },
   {
     q: 'Nếu buổi dạy thử không phù hợp thì gia sư có được hoàn phí không?',
@@ -972,7 +972,7 @@ const FAQ_ITEMS = [
   },
   {
     q: 'Sinh viên năm nhất hoặc gia sư chưa có ảnh CCCD rõ nét xử lý thế nào?',
-    a: 'Nếu ảnh chụp bị lóa hoặc hệ thống OCR trích xuất chưa khớp hoàn toàn, hồ sơ sẽ tự động chuyển sang hàng chờ kiểm duyệt thủ công để chuyên viên đối chiếu lại trong vòng 24 giờ.',
+    a: 'Nếu ảnh chụp bị lóa hoặc hệ thống OCR trích xuất chưa khớp hoàn toàn, TikTeach có thể yêu cầu chụp lại hoặc chuyển hồ sơ sang kiểm tra thủ công.',
   },
 ];
 
@@ -1255,7 +1255,7 @@ const JOURNAL_ARTICLES = [
     title: 'Làm sao chọn gia sư Toán THPT phù hợp lực học của con tại Hà Nội?',
     excerpt:
       'Thay vì chỉ nhìn vào điểm thi đại học cũ của gia sư, phụ huynh nên đối chiếu phương pháp truyền đạt trong buổi dạy thử và giáo án tuần đầu.',
-    body: 'Trong quá trình theo dõi hàng trăm lớp học tại Cầu Giấy và Đống Đa, đội ngũ chuyên môn nhận thấy yếu tố quyết định độ bền của lớp học nằm ở khả năng lắng nghe và chia nhỏ mục tiêu tuần đầu. Phụ huynh nên ưu tiên xem xét nhật ký 2 buổi dạy thử đầu tiên và thảo luận rõ kỳ vọng trước khi chốt học chính thức.',
+    body: 'Trong buổi dạy thử, trao đổi về phần học sinh còn vướng và mục tiêu của tuần đầu. Sau buổi học, xem nhận xét của gia sư và trao đổi với học sinh trước khi quyết định tiếp tục.',
     img: IMAGE_ASSETS.parentStudent,
   },
   {
@@ -1263,10 +1263,10 @@ const JOURNAL_ARTICLES = [
     category: 'Xác minh OCR',
     readTime: '3 phút đọc',
     date: '02/2026',
-    title: 'Chuẩn bị ảnh CCCD rõ nét để hệ thống OCR duyệt hồ sơ trong 1 lần',
+    title: 'Cách chụp ảnh căn cước để xác minh hồ sơ',
     excerpt:
-      'Đặt thẻ trên mặt bàn tối màu dưới ánh sáng tự nhiên giúp tỷ lệ nhận diện họ tên và mã số đạt trên 98%.',
-    body: 'Ánh đèn tuýp chiếu thẳng thường gây lóa góc nhựa trên thẻ căn cước gắn chip. Gia sư chỉ cần đặt thẻ trên mặt bàn gỗ sẫm màu, chụp thẳng góc cách 20cm để toàn bộ 4 góc thẻ nằm gọn trong khung hình là hệ thống tự động đối chiếu khớp ngay với hồ sơ.',
+      'Chụp rõ cả bốn góc của thẻ và tránh ánh sáng phản chiếu.',
+    body: 'Đặt thẻ trên mặt phẳng. Chụp thẳng góc, giữ chữ rõ nét và kiểm tra ảnh trước khi gửi. Nếu thông tin đọc từ ảnh chưa khớp, làm theo hướng dẫn trên trang xác minh.',
     img: IMAGE_ASSETS.ocrGuide,
   },
   {
@@ -1274,10 +1274,10 @@ const JOURNAL_ARTICLES = [
     category: 'Gia sư',
     readTime: '5 phút đọc',
     date: '01/2026',
-    title: 'Ghi nhật ký dạy thử 14 ngày: Quyền lợi bảo vệ phí nhận lớp cho gia sư',
+    title: 'Ghi gì vào nhật ký dạy thử?',
     excerpt:
-      'Một bản ghi ngắn 3 dòng sau mỗi buổi dạy thử chính là căn cứ quan trọng nhất nếu cần đối chứng hoặc hoàn phí.',
-    body: 'Nhiều gia sư thường bỏ qua bước cập nhật nhận xét sau buổi đầu tiên. Trên TikTeach, việc lưu nhanh nội dung giảng dạy và nhận xét học sinh ngay sau buổi học giúp cả phụ huynh và ban kiểm duyệt theo dõi tiến độ khách quan, bảo đảm công bằng tuyệt đối khi phát sinh điều chỉnh lịch.',
+      'Ghi nội dung buổi học và những điểm cần trao đổi với phụ huynh.',
+    body: 'Sau buổi dạy thử, ghi chủ đề đã dạy và đề xuất cho buổi tiếp theo. Nhật ký giúp hai bên xem lại nội dung đã trao đổi khi cần.',
     img: IMAGE_ASSETS.emptyNotebook,
   },
   {
@@ -1285,10 +1285,10 @@ const JOURNAL_ARTICLES = [
     category: 'Thị trường',
     readTime: '4 phút đọc',
     date: '01/2026',
-    title: 'Bảng tham khảo học phí gia sư 1 kèm 1 theo khu vực Hà Nội năm 2026',
+    title: 'Cách so sánh học phí giữa các lớp',
     excerpt:
-      'Tổng hợp mức học phí phổ biến theo cấp học và hình thức dạy trực tiếp hoặc trực tuyến để phụ huynh dễ cân đối ngân sách.',
-    body: 'Học phí lớp Tiểu học dao động từ 180.000 đến 230.000 đ/buổi; THCS từ 210.000 đến 260.000 đ/buổi; THPT và luyện thi chuyên từ 250.000 đến 340.000 đ/buổi. Với hình thức học trực tuyến có giáo án số hóa, mức phí thường tiết kiệm hơn khoảng 10 đến 15% chi phí đi lại.',
+      'So sánh học phí theo buổi, thời lượng và số buổi mỗi tuần.',
+    body: 'Khi xem lớp trên TikTeach, đối chiếu học phí mỗi buổi với thời lượng và số buổi dự kiến. Với lớp trực tiếp, cân nhắc khu vực và thời gian di chuyển.',
     img: IMAGE_ASSETS.onlineTutor,
   },
 ];
@@ -1479,220 +1479,21 @@ export const EditorialJournalPage: React.FC = () => {
 /* ============================================================================
  * ED-07 · VĂN PHÒNG & LIÊN HỆ HÀ NỘI (/van-phong)
  * ========================================================================== */
-export const EditorialContactPage: React.FC = () => {
-  const pageRef = useRef<HTMLDivElement>(null);
-  const confirmRef = useRef<HTMLDivElement>(null);
-  const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [roleType, setRoleType] = useState<'Phụ huynh' | 'Gia sư'>('Phụ huynh');
-  const [message, setMessage] = useState('');
-  const [formError, setFormError] = useState('');
-  const [submittedNote, setSubmittedNote] = useState('');
-
-  useHeroChoreography(pageRef, []);
-  useScrollChoreography(pageRef, []);
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (name.trim().length < 2) {
-      setFormError('Vui lòng nhập họ và tên tối thiểu 2 ký tự.');
-      return;
-    }
-    if (!/^0\d{9,10}$/.test(phone.trim())) {
-      setFormError('Vui lòng nhập số điện thoại Việt Nam hợp lệ (10 đến 11 chữ số).');
-      return;
-    }
-    if (message.trim().length < 10) {
-      setFormError('Vui lòng mô tả ngắn gọn nội dung cần hỗ trợ (tối thiểu 10 ký tự).');
-      return;
-    }
-    setFormError('');
-    setSubmittedNote(
-      `Đã tiếp nhận yêu cầu từ ${roleType} ${name.trim()}. Kiểm duyệt viên tại Cầu Giấy sẽ liên hệ lại số ${phone.trim()} trong giờ làm việc.`
-    );
-    setName('');
-    setPhone('');
-    setMessage('');
-    setTimeout(() => animatePanelSwap(confirmRef.current), 20);
-  };
-
-  return (
-    <div ref={pageRef} className="bg-white text-[#0F241D]">
-      <section className="tt-editorial-grid-bg border-b border-[#D8DFDC] bg-gradient-to-br from-[#E8F2EE] via-[#F6F8F7] to-[#FDF0EA] py-12">
-        <div className="mx-auto max-w-[1280px] px-4 sm:px-6">
-          <h1
-            data-gsap="hero-title"
-            className="text-[38px] font-bold leading-tight text-[#0F241D] sm:text-[48px]"
-          >
-            Liên hệ và hỗ trợ trực tiếp tại Hà Nội
-          </h1>
-        </div>
-      </section>
-
-      <section className="mx-auto max-w-[1280px] px-4 py-12 sm:px-6">
-        <div className="grid gap-10 lg:grid-cols-12">
-          {/* Left: Office Info + Parallax Photo */}
-          <div className="space-y-6 lg:col-span-6">
-            <div
-              data-gsap="hero-media"
-              className="overflow-hidden rounded-xl border border-[#D8DFDC] bg-[#ECEFED]"
-            >
-              <div data-gsap="parallax-img">
-                <ResilientImage
-                  src={IMAGE_ASSETS.operationsTeam}
-                  alt="Văn phòng Kiểm duyệt TikTeach tại 118 Xuân Thủy, Cầu Giấy"
-                  width={800}
-                  height={480}
-                  className="h-64 w-full object-cover sm:h-80"
-                />
-              </div>
-            </div>
-
-            <div data-gsap="reveal-up" className="tt-surface-secondary p-6">
-              <h2 className="font-display text-[22px] font-bold text-[#0F241D]">
-                Thông tin Văn phòng Hà Nội
-              </h2>
-              <div className="mt-4 space-y-3 text-[15px]">
-                <p className="flex items-start gap-2.5">
-                  <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#C84B28]" aria-hidden="true" />
-                  <span>Tầng 5, 118 Xuân Thủy, Quận Cầu Giấy, Hà Nội</span>
-                </p>
-                <p className="flex items-center gap-2.5">
-                  <Phone className="h-4 w-4 shrink-0 text-[#1B5E4A]" aria-hidden="true" />
-                  <span className="font-mono-tabular font-semibold">024 7300 2026</span>
-                </p>
-                <p className="flex items-center gap-2.5">
-                  <Mail className="h-4 w-4 shrink-0 text-[#1B5E4A]" aria-hidden="true" />
-                  <span>hotro@tikteach.vn</span>
-                </p>
-                <p className="flex items-center gap-2.5">
-                  <Clock className="h-4 w-4 shrink-0 text-[#C84B28]" aria-hidden="true" />
-                  <span>Thứ 2 đến Thứ 6 (08:00 đến 20:00), Thứ 7 &amp; CN (08:30 đến 17:30)</span>
-                </p>
-              </div>
-            </div>
-
-            <div data-gsap="reveal-up">
-              <HanoiDistrictMapCard />
-            </div>
-          </div>
-
-          {/* Right: Direct Inquiry Form */}
-          <div data-gsap="reveal-up" className="lg:col-span-6">
-            <form
-              onSubmit={handleSubmit}
-              noValidate
-              className="tt-surface-elevated space-y-5 p-6 sm:p-8"
-            >
-              <div>
-                <h2 className="font-display text-[26px] font-bold text-[#0F241D]">
-                  Cần hỗ trợ nhanh về lớp học hoặc hồ sơ?
-                </h2>
-              </div>
-
-              {formError && (
-                <div
-                  role="alert"
-                  className="rounded-lg border border-[#C22E2E]/40 bg-[#FDECEC] p-3.5 text-[14px] font-medium text-[#C22E2E]"
-                >
-                  {formError}
-                </div>
-              )}
-
-              {submittedNote && (
-                <div
-                  ref={confirmRef}
-                  role="status"
-                  className="flex items-start gap-2.5 rounded-lg border border-[#235699]/40 bg-[#EBF2FB] p-4 text-[14px] font-semibold text-[#235699]"
-                >
-                  <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-                  <span>{submittedNote}</span>
-                </div>
-              )}
-
-              <div>
-                <span className="block text-[14px] font-semibold text-[#0F241D]">Bạn là</span>
-                <div className="mt-2 grid grid-cols-2 gap-2.5">
-                  {(['Phụ huynh', 'Gia sư'] as const).map((r) => (
-                    <button
-                      key={r}
-                      type="button"
-                      onClick={() => setRoleType(r)}
-                      className={`tt-press min-h-[42px] rounded-lg border text-[14px] font-semibold ${
-                        roleType === r
-                          ? 'border-[#0F241D] bg-[#0F241D] text-white'
-                          : 'border-[#D8DFDC] bg-white text-[#0F241D] hover:bg-[#ECEFED]'
-                      }`}
-                    >
-                      {r}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="contact-name" className="block text-[14px] font-semibold text-[#0F241D]">
-                    Họ và tên
-                  </label>
-                  <input
-                    id="contact-name"
-                    type="text"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="Nguyễn Minh Anh"
-                    className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#D8DFDC] bg-white px-3.5 text-[15px]"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="contact-phone" className="block text-[14px] font-semibold text-[#0F241D]">
-                    Số điện thoại liên hệ
-                  </label>
-                  <input
-                    id="contact-phone"
-                    type="tel"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="0912345678"
-                    className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#D8DFDC] bg-white px-3.5 text-[15px]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label htmlFor="contact-msg" className="block text-[14px] font-semibold text-[#0F241D]">
-                  Nội dung cần hỗ trợ
-                </label>
-                <textarea
-                  id="contact-msg"
-                  rows={4}
-                  value={message}
-                  onChange={(e) => setMessage(e.target.value)}
-                  placeholder="Ví dụ: Nhờ tư vấn ghép gia sư Toán 11 khu vực Cầu Giấy hoặc kiểm tra lại ảnh OCR..."
-                  className="mt-1.5 w-full rounded-lg border border-[#D8DFDC] bg-white px-3.5 py-2.5 text-[15px]"
-                />
-              </div>
-
-              <button
-                type="submit"
-                data-gsap="magnetic"
-                className="tt-press inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-[#0F241D] px-6 text-[15px] font-semibold text-white hover:bg-[#1B5E4A]"
-              >
-                <Send className="h-4 w-4 text-[#E0633C]" aria-hidden="true" />
-                <span>Gửi yêu cầu cho Văn phòng Hà Nội</span>
-              </button>
-
-              <p className="tt-caption flex items-center gap-2 text-[13px] text-[#51605A]">
-                <FileCheck2 className="h-4 w-4 text-[#235699]" aria-hidden="true" />
-                <span>Thông tin của bạn chỉ dùng để liên hệ hỗ trợ trực tiếp.</span>
-              </p>
-            </form>
-          </div>
-        </div>
-      </section>
+export const EditorialContactPage: React.FC = () => (
+  <section className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
+    <h1 className="font-display text-4xl font-bold text-[#0F241D]">Hỗ trợ TikTeach</h1>
+    <div className="mt-6 space-y-5">
+      <div className="tt-surface-secondary p-5">
+        <h2 className="font-display text-xl font-bold">Cần hướng dẫn tìm hoặc nhận lớp?</h2>
+        <a href="/quy-trinh" className="mt-2 inline-flex min-h-11 items-center font-semibold text-[#1B5E4A] underline">Xem quy trình TikTeach</a>
+      </div>
+      <div className="tt-surface-secondary p-5">
+        <h2 className="font-display text-xl font-bold">Có vấn đề với lớp hoặc giao dịch?</h2>
+        <a href="/khieu-nai" className="mt-2 inline-flex min-h-11 items-center font-semibold text-[#1B5E4A] underline">Mở mục Khiếu nại</a>
+      </div>
     </div>
-  );
-};
+  </section>
+);
 
 /* ============================================================================
  * ED-08 · HỒ SƠ GIA SƯ CÔNG KHAI BẢN BIÊN TẬP (/gia-su/:id)

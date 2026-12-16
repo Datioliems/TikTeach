@@ -108,8 +108,6 @@ export const EditorialShell: React.FC<EditorialShellProps> = ({
   } = useTikTeach();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [newsletterEmail, setNewsletterEmail] = useState('');
-  const [newsletterMsg, setNewsletterMsg] = useState('');
   const mainRef = useRef<HTMLElement>(null);
   const progressBarRef = useRef<HTMLDivElement>(null);
   const smoothWrapperRef = useRef<HTMLDivElement>(null);
@@ -117,7 +115,8 @@ export const EditorialShell: React.FC<EditorialShellProps> = ({
   const shortlistBtnRef = useRef<HTMLButtonElement>(null);
   const prevShortlistCountRef = useRef(shortlistedClassIds.length);
 
-  useEditorialSmoothScroll(smoothWrapperRef, smoothContentRef, currentPath);
+  const isHomepage = currentPath === '/' || currentPath === '/an-pham';
+  useEditorialSmoothScroll(smoothWrapperRef, smoothContentRef, currentPath, !isHomepage);
   useScrollProgressBar(progressBarRef, [currentPath]);
   usePageTransition(mainRef, currentPath);
 
@@ -153,17 +152,6 @@ export const EditorialShell: React.FC<EditorialShellProps> = ({
         ? 'border-[#C84B28] text-[#0F241D]'
         : 'border-transparent text-[#51605A] hover:text-[#0F241D]'
     }`;
-  };
-
-  const handleNewsletter = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = newsletterEmail.trim();
-    if (!trimmed || !trimmed.includes('@')) {
-      setNewsletterMsg('Vui lòng nhập địa chỉ email hợp lệ.');
-      return;
-    }
-    setNewsletterMsg(`Đã đăng ký nhận bản tin lớp mới mỗi tuần tới ${trimmed}.`);
-    setNewsletterEmail('');
   };
 
   return (
@@ -699,39 +687,9 @@ export const EditorialShell: React.FC<EditorialShellProps> = ({
               <p translate="no" className="font-display text-[30px] font-bold tracking-tight">
                 TikTeach
               </p>
-              <p className="tt-caption mt-3 text-[#BAC4C0]">
-                Nhận danh sách lớp học mới tại Hà Nội được chọn lọc mỗi tuần qua email.
-              </p>
-              <form onSubmit={handleNewsletter} noValidate className="mt-5">
-                <label htmlFor="editorial-newsletter" className="sr-only">
-                  Email nhận bản tin lớp mới
-                </label>
-                <div className="flex items-center border-b border-white/35 pb-1.5 focus-within:border-[#E0633C]">
-                  <input
-                    id="editorial-newsletter"
-                    type="email"
-                    value={newsletterEmail}
-                    onChange={(e) => {
-                      setNewsletterEmail(e.target.value);
-                      if (newsletterMsg) setNewsletterMsg('');
-                    }}
-                    placeholder="Email của bạn..."
-                    className="min-h-[38px] flex-1 bg-transparent text-[15px] text-white placeholder:text-[#BAC4C0]/75 focus:outline-none"
-                  />
-                  <button
-                    type="submit"
-                    aria-label="Đăng ký nhận bản tin"
-                    className="tt-press inline-flex h-9 w-9 items-center justify-center rounded-md text-[#E0633C] hover:bg-white/10"
-                  >
-                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                </div>
-                {newsletterMsg && (
-                  <p role="status" className="mt-2 text-[13px] font-medium text-[#E0633C]">
-                    {newsletterMsg}
-                  </p>
-                )}
-              </form>
+              <a href="/lop-hoc" className="mt-3 inline-flex min-h-11 items-center text-[#BAC4C0] underline underline-offset-4 hover:text-white">
+                Xem lớp đang tuyển
+              </a>
             </div>
 
             {/* Col 2: Hỗ trợ Phụ huynh & Gia sư */}
@@ -771,7 +729,7 @@ export const EditorialShell: React.FC<EditorialShellProps> = ({
                     }}
                     className="hover:text-white"
                   >
-                    Khiếu nại &amp; bảo vệ 14 ngày
+                    Khiếu nại và hoàn phí
                   </a>
                 </li>
                 <li>
@@ -802,7 +760,7 @@ export const EditorialShell: React.FC<EditorialShellProps> = ({
                     }}
                     className="hover:text-white"
                   >
-                    Văn phòng 118 Xuân Thủy, Cầu Giấy
+                    Trung tâm hỗ trợ
                   </a>
                 </li>
                 <li>
@@ -1137,7 +1095,7 @@ export const EditorialHomePage: React.FC = () => {
           <div data-gsap="reveal-up" className="flex flex-wrap items-end justify-between gap-4">
             <div>
               <h2 className="tt-section-heading text-[#0F241D]">
-                Hệ thống minh bạch và rõ ràng cho cả phụ huynh và gia sư
+                Quy trình tìm và nhận lớp
               </h2>
             </div>
           </div>
@@ -1235,72 +1193,10 @@ export const EditorialHomePage: React.FC = () => {
                     </a>
                     <span className="flex items-center gap-1.5 text-[13px] font-medium text-[#51605A]">
                       <Layers className="h-4 w-4 text-[#C84B28]" aria-hidden="true" />
-                      <span>Quy trình minh bạch</span>
+                      <span>Các bước thực hiện</span>
                     </span>
                   </div>
                 </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Section 3: Văn phòng & Trung tâm Vận hành Hà Nội (Parallax + Reveal) */}
-      <section className="border-y border-[#D8DFDC] bg-white py-16">
-        <div className="mx-auto max-w-[1280px] px-4 sm:px-6">
-          <div className="grid items-center gap-10 lg:grid-cols-12">
-            <div className="overflow-hidden rounded-xl border border-[#D8DFDC] bg-[#ECEFED] shadow-[var(--shadow-surface)] lg:col-span-7">
-              <div data-gsap="parallax-img">
-                <ResilientImage
-                  src={IMAGE_ASSETS.operationsTeam}
-                  alt="Không gian làm việc của đội ngũ kiểm duyệt và hỗ trợ TikTeach tại Hà Nội"
-                  width={960}
-                  height={540}
-                  lazy
-                  className="h-[300px] w-full object-cover sm:h-[380px]"
-                />
-              </div>
-            </div>
-
-            <div data-gsap="reveal-up" className="lg:col-span-5">
-              <h2 className="font-display text-[30px] font-bold leading-tight text-[#0F241D]">
-                Văn phòng hỗ trợ tại Hà Nội
-              </h2>
-
-              <div className="mt-6 space-y-3 border-t border-[#D8DFDC] pt-5 text-[14px]">
-                <p className="flex items-start gap-2.5 text-[#0F241D]">
-                  <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#C84B28]" aria-hidden="true" />
-                  <span>Tầng 5, 118 Xuân Thủy, Quận Cầu Giấy, Hà Nội</span>
-                </p>
-                <p className="flex items-center gap-2.5 text-[#0F241D]">
-                  <Phone className="h-4 w-4 shrink-0 text-[#1B5E4A]" aria-hidden="true" />
-                  <span className="font-mono-tabular font-semibold">024 7300 2026</span>
-                </p>
-                <p className="flex items-center gap-2.5 text-[#0F241D]">
-                  <Mail className="h-4 w-4 shrink-0 text-[#1B5E4A]" aria-hidden="true" />
-                  <span>hotro@tikteach.vn</span>
-                </p>
-              </div>
-
-              <div className="mt-5 rounded-lg border border-[#D8DFDC] bg-[#F6F8F7] p-4">
-                <p className="flex items-center gap-2 text-[13px] font-bold text-[#0F241D]">
-                  <Clock className="h-4 w-4 text-[#C84B28]" aria-hidden="true" />
-                  <span>Khung giờ tiếp nhận &amp; kiểm duyệt trực tiếp</span>
-                </p>
-                <dl className="mt-2.5 space-y-1.5 text-[14px]">
-                  <div className="flex justify-between">
-                    <dt className="font-normal text-[#51605A]">Thứ 2 đến Thứ 6</dt>
-                    <dd className="font-mono-tabular font-semibold text-[#0F241D]">08:00 đến 20:00</dd>
-                  </div>
-                  <div className="flex justify-between">
-                    <dt className="font-normal text-[#51605A]">Thứ 7</dt>
-                    <dd className="font-mono-tabular font-semibold text-[#0F241D]">08:30 đến 17:30</dd>
-                  </div>
-                  <div className="flex justify-between">
-                    <dt className="font-normal text-[#51605A]">Chủ nhật</dt>
-                    <dd className="font-mono-tabular font-semibold text-[#0F241D]">09:00 đến 16:00</dd>
-                  </div>
-                </dl>
               </div>
             </div>
           </div>
@@ -1485,14 +1381,14 @@ export const EditorialHomePage: React.FC = () => {
 
                     <div className="border-t border-[#D8DFDC] pt-4">
                       <a
-                        href="/phu-huynh/lop/cls-5/day-thu"
+                        href="/quy-trinh"
                         onClick={(e) => {
                           e.preventDefault();
-                          navigate('/phu-huynh/lop/cls-5/day-thu');
+                          navigate('/quy-trinh');
                         }}
                         className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#1B5E4A] underline underline-offset-4 hover:text-[#C84B28]"
                       >
-                        <span>Mở luồng theo dõi dạy thử đầy đủ</span>
+                        <span>Xem quy trình dạy thử</span>
                         <ArrowRight className="h-4 w-4" aria-hidden="true" />
                       </a>
                     </div>
@@ -1526,20 +1422,20 @@ export const EditorialHomePage: React.FC = () => {
               {
                 img: IMAGE_ASSETS.ocrGuide,
                 alt: 'Hướng dẫn đặt căn cước công dân trên bàn đủ sáng để đối chiếu OCR',
-                caption: 'Đối chiếu CCCD 2 mặt bảo đảm danh tính gia sư.',
-                to: '/gia-su/xac-minh',
+                caption: 'Hướng dẫn xác minh hồ sơ gia sư',
+                to: '/quy-trinh',
               },
               {
                 img: IMAGE_ASSETS.emptyNotebook,
                 alt: 'Sổ tay ghi chép nhật ký buổi dạy thử',
-                caption: 'Lưu nhật ký từng buổi dạy thử làm căn cứ minh bạch.',
-                to: '/phu-huynh/lop/cls-5/day-thu',
+                caption: 'Quy trình dạy thử',
+                to: '/quy-trinh',
               },
               {
                 img: IMAGE_ASSETS.tutorAvatar,
                 alt: 'Chân dung gia sư tại Hà Nội',
-                caption: 'Đội ngũ gia sư từ các trường đại học trọng điểm.',
-                to: '/gia-su/tutor-1',
+                caption: 'Xem danh sách gia sư',
+                to: '/doi-ngu-gia-su',
               },
             ].map((card, i) => (
               <a

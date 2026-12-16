@@ -589,8 +589,8 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
               },
               {
                 id: 'trial' as const,
-                title: 'Quy định dạy thử 14 ngày & Hoàn tiền',
-                body: `Sau khi mở thông tin liên hệ, hai bên thống nhất buổi dạy thử trong vòng ${state.config.trialWarningDays} ngày. Phụ huynh và gia sư xác nhận kết quả độc lập trên hệ thống để kích hoạt dạy chính thức hoặc hoàn phí minh bạch.`,
+                title: 'Lịch dạy thử và yêu cầu hoàn phí',
+                body: `Hai bên thống nhất lịch sau khi mở thông tin liên hệ và xác nhận kết quả riêng sau buổi dạy thử. TikTeach xem xét yêu cầu hoàn phí theo tình trạng giao dịch, lý do và minh chứng.`,
               },
             ].map((acc) => {
               const isOpen = openAccordion === acc.id;
