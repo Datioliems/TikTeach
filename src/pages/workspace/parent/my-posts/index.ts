@@ -1,0 +1,1 @@
+export { ParentMyPostsPage } from './ParentMyPostsPage';

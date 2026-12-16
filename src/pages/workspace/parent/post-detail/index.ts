@@ -1,0 +1,1 @@
+export { ParentPostDetailPage } from './ParentPostDetailPage';

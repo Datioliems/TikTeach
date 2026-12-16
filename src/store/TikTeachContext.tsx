@@ -117,8 +117,7 @@ interface TikTeachContextValue {
     notifyInApp: boolean;
   }) => Promise<{ ok: boolean; error?: string }>;
   // Parent Class Flows (PG-08..11) — mọi thao tác đều chờ server xác nhận
-  updateDraftPost: (patch: Partial<TikTeachState['draftPost']>) => void;
-  submitNewClass: () => Promise<ActionResult & { createdClass?: ClassPosting }>;
+  submitNewClass: (draft: Omit<TikTeachState['draftPost'], 'step'>) => Promise<ActionResult & { createdClass?: ClassPosting }>;
   resubmitClass: (classId: string, patch: Partial<ClassPosting>) => Promise<ActionResult>;
   closeClassPost: (classId: string, reason: string) => Promise<ActionResult>;
   /** 2.2.3 HĐ6: chọn MỘT gia sư (mảng giữ để tương thích, chỉ dùng phần tử đầu) */
@@ -840,13 +839,6 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [apiFetch, announce]
   );
 
-  const updateDraftPost: TikTeachContextValue['updateDraftPost'] = useCallback((patch) => {
-    setState((prev) => ({
-      ...prev,
-      draftPost: { ...prev.draftPost, ...patch },
-    }));
-  }, []);
-
   /** Gọi API ghi dữ liệu: server là nguồn sự thật, lỗi nghiệp vụ được báo cho người dùng */
   const mutate = useCallback(
     async <T = Record<string, unknown>>(
@@ -877,12 +869,12 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const submitNewClass: TikTeachContextValue['submitNewClass'] = useCallback(
-    () =>
+    (draft) =>
       mutate<{ createdClass?: ClassPosting }>(
         '/api/classes',
         'POST',
-        stateRef.current.draftPost,
-        'Đã gửi bài đăng. Quản trị viên sẽ duyệt trong 24 giờ.'
+        draft,
+        'Đã gửi bài đăng, hiện đang chờ duyệt.'
       ),
     [mutate]
   );
@@ -1397,7 +1389,6 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         changePassword,
         logout,
         updateAccountSettings,
-        updateDraftPost,
         submitNewClass,
         resubmitClass,
         closeClassPost,

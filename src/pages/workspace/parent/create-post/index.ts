@@ -1,0 +1,1 @@
+export { ParentCreatePostPage } from './ParentCreatePostPage';

@@ -26,12 +26,10 @@ import {
   AdminReportsPage,
   AdminTransactionsPage,
 } from './pages/workspace/admin/AdminPages';
-import {
-  ParentCreatePostPage,
-  ParentMyPostsPage,
-  ParentPostDetailPage,
-  ParentTrialSchedulePage,
-} from './pages/workspace/parent/ParentPages';
+import { ParentCreatePostPage } from './pages/workspace/parent/create-post';
+import { ParentMyPostsPage } from './pages/workspace/parent/my-posts';
+import { ParentPostDetailPage } from './pages/workspace/parent/post-detail';
+import { ParentTrialSchedulePage } from './pages/workspace/parent/trial-schedule';
 import {
   ForgotPasswordPage,
   LoginPage,
@@ -181,6 +179,13 @@ const TikTeachRouter: React.FC = () => {
 
     // PG-08: Đăng bài tìm gia sư
     if (currentPath === '/phu-huynh/dang-bai') {
+      if (state.currentRole !== 'parent') {
+        return {
+          shell: 'public',
+          pageTitle: 'Đăng nhập để đăng nhu cầu',
+          node: <LoginPage parentPostIntent />,
+        };
+      }
       return {
         shell: 'parent',
         pageTitle: 'Đăng nhu cầu tìm gia sư',

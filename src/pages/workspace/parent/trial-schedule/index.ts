@@ -1,0 +1,1 @@
+export { ParentTrialSchedulePage } from './ParentTrialSchedulePage';

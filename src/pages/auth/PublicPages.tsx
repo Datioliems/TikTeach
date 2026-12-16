@@ -1509,10 +1509,10 @@ export const RegisterPage: React.FC = () => {
 /* ============================================================================
  * PG-05 · CỔNG KHÁCH — ĐĂNG NHẬP 2 TAB (PHỤ HUYNH & GIA SƯ)
  * ========================================================================== */
-export const LoginPage: React.FC = () => {
+export const LoginPage: React.FC<{ parentPostIntent?: boolean }> = ({ parentPostIntent = false }) => {
   const { queryParams, navigate, loginAccount } = useTikTeach();
   const initialTab: 'parent' | 'tutor' =
-    queryParams.get('vaiTro') === 'tutor' || queryParams.get('tab') === 'gia-su'
+    !parentPostIntent && (queryParams.get('vaiTro') === 'tutor' || queryParams.get('tab') === 'gia-su')
       ? 'tutor'
       : 'parent';
 
@@ -1527,7 +1527,11 @@ export const LoginPage: React.FC = () => {
   const [restrictedMsg, setRestrictedMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const nextUrl = queryParams.get('tiepTuc');
+  const requestedNext = parentPostIntent ? '/phu-huynh/dang-bai' : queryParams.get('tiepTuc');
+  const isParentPostIntent = requestedNext === '/phu-huynh/dang-bai';
+  const nextUrl = isParentPostIntent && activeTab !== 'parent' ? null : requestedNext;
+  const googleQuery = new URLSearchParams({ vaiTro: activeTab });
+  if (nextUrl) googleQuery.set('tiepTuc', nextUrl);
 
   const handleTabSwitch = (tab: 'parent' | 'tutor') => {
     setActiveTab(tab);
@@ -1563,7 +1567,9 @@ export const LoginPage: React.FC = () => {
         <p className="tt-kicker text-[#1B5E4A]">Cổng Khách · Phụ huynh &amp; Gia sư</p>
         <h1 data-gsap="hero-title" className="mt-1.5 text-[30px] font-bold text-[#0F241D]">Đăng nhập tài khoản</h1>
         <p data-gsap="hero-copy" className="mt-1.5 text-[14px] text-[#51605A]">
-          Một địa chỉ email có thể đăng ký và đăng nhập riêng ở cả hai tab Phụ huynh và Gia sư.
+          {isParentPostIntent && activeTab === 'parent'
+            ? 'Đăng nhập với vai trò Phụ huynh để tiếp tục đến biểu mẫu đăng nhu cầu.'
+            : 'Một địa chỉ email có thể đăng ký và đăng nhập riêng ở cả hai tab Phụ huynh và Gia sư.'}
         </p>
 
         {/* 2 Customer Role Tabs */}
@@ -1695,7 +1701,7 @@ export const LoginPage: React.FC = () => {
 
         {googleEnabled && (
           <a
-            href={`/api/auth/google?vaiTro=${activeTab}`}
+            href={`/api/auth/google?${googleQuery}`}
             className="mt-4 flex min-h-[48px] items-center justify-center rounded-lg border border-[#D8DFDC] font-semibold"
           >
             Tiếp tục với Google
