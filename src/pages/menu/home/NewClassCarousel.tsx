@@ -50,7 +50,7 @@ export function NewClassCarousel({
       {loading ? (
         <p role="status" className="px-5 py-10 text-[#51605A]">Đang tải lớp học…</p>
       ) : classes.length === 0 ? (
-        <p className="px-5 py-10 text-[#51605A]">Chưa có lớp mới.</p>
+        <p className="px-5 py-10 text-[#51605A]">Hiện chưa có lớp nào đang tuyển gia sư.</p>
       ) : (
         <div
           ref={track}

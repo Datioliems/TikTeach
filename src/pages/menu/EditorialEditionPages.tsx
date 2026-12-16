@@ -1,3 +1,4 @@
+import { isOpenForApplications } from './home/isOpenForApplications';
 import { NewClassCarousel } from './home/NewClassCarousel';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -981,12 +982,11 @@ export const EditorialHomePage: React.FC = () => {
   useHeroChoreography(pageRef, []);
   useScrollChoreography(pageRef, [isHomeLoading]);
 
-  const newClasses = useMemo(() => {
-    return state.classes
-      .filter((c) => c.moderationStatus === 'Đã duyệt' && c.status !== 'Đã hủy')
-      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
-      .slice(0, 6);
-  }, [state.classes]);
+  const now = Date.now();
+  const newClasses = state.classes
+    .filter((cls) => isOpenForApplications(cls, now, state.config.maxApplicants ?? 5))
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+    .slice(0, 6);
 
   const completedTrialLogs = useMemo(() => {
     return state.trialLogs.filter((l) => l.completed).slice(0, 3);
