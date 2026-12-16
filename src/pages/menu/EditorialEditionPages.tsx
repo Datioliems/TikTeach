@@ -919,29 +919,29 @@ const LIFECYCLE_STAGES = [
     num: '01',
     title: 'Đối chiếu CCCD OCR & Hồ sơ chuẩn',
     summary: 'Tự động trích xuất thông tin căn cước 2 mặt, kiểm tra chéo ngành học và khung giờ trước khi cho phép nhận lớp.',
-    guarantee: '100% gia sư xác minh danh tính trước khi ứng tuyển',
-    metric: '24 giờ duyệt',
+    guarantee: 'Gia sư gửi thông tin xác minh để TikTeach kiểm tra hồ sơ.',
+    metric: 'Kiểm tra hồ sơ',
     img: IMAGE_ASSETS.ocrGuide,
     alt: 'Hướng dẫn đặt căn cước công dân đối chiếu OCR',
-    ctaLabel: 'Xem quy trình xác minh OCR',
-    ctaTo: '/gia-su/xac-minh',
+    ctaLabel: 'Đọc hướng dẫn xác minh hồ sơ',
+    ctaTo: '/quy-trinh',
   },
   {
     num: '02',
     title: 'Xếp hạng phù hợp & Chọn tối đa 3 gia sư',
     summary: 'Hệ thống chấm điểm mức độ khớp môn học, khu vực, lịch rảnh và uy tín thực tế để phụ huynh sắp xếp thứ tự ưu tiên 1, 2, 3.',
-    guarantee: 'Khóa chốt duy nhất 1 gia sư nhận lớp, không trùng lịch',
-    metric: '1 đến 2 ngày ghép lớp',
+    guarantee: 'Mỗi lớp chỉ chốt chính thức một gia sư.',
+    metric: 'Chọn theo thứ tự ưu tiên',
     img: IMAGE_ASSETS.tutorAvatar,
     alt: 'Chân dung gia sư tại Hà Nội',
-    ctaLabel: 'Xem hồ sơ gia sư',
-    ctaTo: '/gia-su/tutor-1',
+    ctaLabel: 'Xem danh sách gia sư',
+    ctaTo: '/doi-ngu-gia-su',
   },
   {
     num: '03',
     title: 'Giữ kín SĐT & Thanh toán phí nhận lớp',
     summary: 'Số điện thoại phụ huynh được ẩn hoàn toàn trên bài đăng công khai, chỉ mở khóa khi gia sư được chọn hoàn tất phí nhận lớp.',
-    guarantee: 'Bảo vệ riêng tư tuyệt đối, không phát sinh trung gian ngoài luồng',
+    guarantee: 'Giao dịch có biên lai để tra cứu.',
     metric: 'Minh bạch biên lai',
     img: IMAGE_ASSETS.onlineTutor,
     alt: 'Gia sư trao đổi giáo án trực tuyến sau khi mở thông tin lớp',
@@ -950,19 +950,27 @@ const LIFECYCLE_STAGES = [
   },
   {
     num: '04',
-    title: 'Dạy thử 14 ngày & Xác nhận độc lập 2 phía',
-    summary: 'Ghi nhật ký từng buổi dạy thử, nhắc mốc kiểm tra 14 ngày và để phụ huynh cùng gia sư xác nhận độc lập kết quả dạy chính thức.',
+    title: 'Dạy thử và xác nhận kết quả',
+    summary: 'Gia sư ghi nhật ký buổi dạy thử. Sau buổi học, phụ huynh và gia sư xác nhận riêng việc có tiếp tục hay không.',
     guarantee: 'Có cơ chế hoàn phí và giải quyết khiếu nại dựa trên nhật ký đối chứng',
-    metric: '14 ngày bảo vệ',
+    metric: 'Xác nhận sau buổi học',
     img: IMAGE_ASSETS.emptyNotebook,
     alt: 'Sổ tay ghi chép nhật ký buổi dạy thử',
-    ctaLabel: 'Xem nhật ký dạy thử',
-    ctaTo: '/phu-huynh/lop/cls-5/day-thu',
+    ctaLabel: 'Xem quy trình dạy thử',
+    ctaTo: '/quy-trinh',
   },
 ];
 
 export const EditorialHomePage: React.FC = () => {
   const { state, navigate, shortlistedClassIds, toggleShortlistClass, viewSimMode } = useTikTeach();
+  const createPostHref = state.currentRole === 'parent'
+    ? '/phu-huynh/dang-bai'
+    : '/dang-nhap?vaiTro=parent&tiepTuc=%2Fphu-huynh%2Fdang-bai';
+  const [workspaceHref, workspaceLabel] = state.currentRole === 'admin'
+    ? ['/quan-tri', 'Mở trang quản trị']
+    : state.currentRole === 'tutor'
+      ? ['/gia-su/lop-cua-toi', 'Xem lớp của tôi']
+      : [createPostHref, state.currentRole === 'parent' ? 'Đăng nhu cầu tìm gia sư' : 'Phụ huynh: Đăng nhu cầu'];
   const pageRef = useRef<HTMLDivElement>(null);
   const stagePanelRef = useRef<HTMLDivElement>(null);
   const trialLogPanelRef = useRef<HTMLDivElement>(null);
@@ -1003,7 +1011,7 @@ export const EditorialHomePage: React.FC = () => {
       >
         <div className="mx-auto max-w-[1280px] px-4 py-12 sm:px-6 lg:py-18">
           <div className="grid items-center gap-10 lg:grid-cols-12">
-            <div data-gsap="hero-scroll-text" className="lg:col-span-7">
+            <div className="lg:col-span-7">
               <h1 className="text-[42px] font-extrabold leading-[1.06] tracking-tight text-[#0F241D] sm:text-[58px]">
                 <span data-gsap="hero-title" data-gsap-split="words" className="block">
                   Kết nối gia sư{' '}
@@ -1014,118 +1022,23 @@ export const EditorialHomePage: React.FC = () => {
                 </span>
               </h1>
 
-              <div data-gsap="hero-cta" className="mt-8 flex flex-wrap items-center gap-4">
-                {state.currentRole !== 'guest' && (
-                  <a
-                    href={
-                      state.currentRole === 'parent'
-                        ? '/phu-huynh/bai-dang'
-                        : state.currentRole === 'tutor'
-                        ? '/gia-su/lop-cua-toi'
-                        : '/quan-tri'
-                    }
-                    onClick={(e) => {
-                      e.preventDefault();
-                      navigate(
-                        state.currentRole === 'parent'
-                          ? '/phu-huynh/bai-dang'
-                          : state.currentRole === 'tutor'
-                          ? '/gia-su/lop-cua-toi'
-                          : '/quan-tri'
-                      );
-                    }}
-                    className="group tt-press inline-flex min-h-[48px] items-center gap-2 rounded-lg bg-[#C84B28] px-6 text-[15px] font-semibold text-white shadow-sm hover:bg-[#A33A1C]"
-                  >
-                    <span>Vào bảng điều khiển</span>
-                    <ArrowRight
-                      className="h-4 w-4 transition-transform group-hover:translate-x-0.5"
-                      aria-hidden="true"
-                    />
-                  </a>
-                )}
+              <p className="mt-5 max-w-xl text-base leading-relaxed text-[#51605A]">
+                Phụ huynh đăng nhu cầu theo môn và lịch học. Gia sư có thể xem lớp đang tuyển và chọn lớp để ứng tuyển.
+              </p>
+              <div className="mt-7 flex flex-wrap items-center gap-3">
                 <a
                   href="/lop-hoc"
-                  data-gsap="magnetic"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    navigate('/lop-hoc');
-                  }}
-                  className="group tt-press inline-flex min-h-[48px] items-center gap-2 rounded-lg bg-[#0F241D] px-7 text-[15px] font-semibold text-white shadow-sm hover:bg-[#1B5E4A]"
+                  className="inline-flex min-h-[48px] items-center gap-2 rounded-lg bg-[#0F241D] px-5 text-[15px] font-semibold text-white hover:bg-[#1B5E4A] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1B5E4A]"
                 >
                   <span>Khám phá lớp đang tuyển</span>
-                  <ArrowRight
-                    className="h-4 w-4 text-[#E0633C] transition-transform group-hover:translate-x-0.5"
-                    aria-hidden="true"
-                  />
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </a>
                 <a
-                  href="/phu-huynh/dang-bai"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    navigate('/phu-huynh/dang-bai');
-                  }}
-                  className="inline-flex min-h-[44px] items-center border-b-2 border-[#C84B28] pb-0.5 text-[15px] font-semibold text-[#0F241D] hover:text-[#C84B28]"
+                  href={workspaceHref}
+                  className="inline-flex min-h-[48px] items-center rounded-lg border border-[#1B5E4A] bg-white px-5 text-[15px] font-semibold text-[#0F241D] hover:bg-[#E8F2EE] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1B5E4A]"
                 >
-                  Đăng nhu cầu tìm gia sư
+                  {workspaceLabel}
                 </a>
-                {state.currentRole === 'guest' && (
-                  <a
-                    href="/dang-ky"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      navigate('/dang-ky');
-                    }}
-                    className="inline-flex min-h-[44px] items-center border-b-2 border-[#1B5E4A] pb-0.5 text-[15px] font-semibold text-[#1B5E4A] hover:text-[#0F241D]"
-                  >
-                    Tạo tài khoản ngay
-                  </a>
-                )}
-              </div>
-
-              {/* 3-Column Editorial Metrics Index Strip with GSAP Count-Up */}
-              <div
-                data-gsap="hero-meta"
-                className="mt-9 grid grid-cols-3 gap-4 border-t border-[#D8DFDC] pt-6 sm:gap-6"
-              >
-                <div>
-                  <p
-                    data-gsap="counter"
-                    data-count-target="24"
-                    data-count-suffix="h"
-                    className="font-mono-tabular text-[26px] font-bold leading-none text-[#0F241D] sm:text-[32px]"
-                  >
-                    24h
-                  </p>
-                  <p className="mt-1.5 text-[13px] font-medium text-[#51605A]">
-                    Thời hạn duyệt bài đăng
-                  </p>
-                </div>
-                <div className="border-l border-[#D8DFDC] pl-4 sm:pl-6">
-                  <p
-                    data-gsap="counter"
-                    data-count-target="14"
-                    data-count-suffix=" ngày"
-                    className="font-mono-tabular text-[26px] font-bold leading-none text-[#C84B28] sm:text-[32px]"
-                  >
-                    14 ngày
-                  </p>
-                  <p className="mt-1.5 text-[13px] font-medium text-[#51605A]">
-                    Bảo vệ dạy thử 2 phía
-                  </p>
-                </div>
-                <div className="border-l border-[#D8DFDC] pl-4 sm:pl-6">
-                  <p
-                    data-gsap="counter"
-                    data-count-target="100"
-                    data-count-suffix="%"
-                    className="font-mono-tabular text-[26px] font-bold leading-none text-[#235699] sm:text-[32px]"
-                  >
-                    100%
-                  </p>
-                  <p className="mt-1.5 text-[13px] font-medium text-[#51605A]">
-                    Gia sư xác minh CCCD OCR
-                  </p>
-                </div>
               </div>
             </div>
 
@@ -1341,33 +1254,27 @@ export const EditorialHomePage: React.FC = () => {
               <div>
                 <p className="tt-kicker text-[#C84B28]">Dành cho phụ huynh</p>
                 <h3 className="font-display mt-3 text-[25px] font-bold leading-tight text-[#0F241D]">
-                  Đăng nhu cầu trong 3 bước, chọn gia sư có lý do rõ ràng
+                  Đăng nhu cầu và theo dõi hồ sơ ứng tuyển
                 </h3>
                 <p className="mt-4 text-[15px] text-[#51605A]">
-                  Bài đăng được duyệt trong 24 giờ. Khi có ứng viên, hệ thống hiển thị điểm phù hợp kèm các tiêu chí cụ thể để gia đình yên tâm lựa chọn.
+                  Bài đăng được kiểm duyệt trước khi công khai. Phụ huynh có thể xem hồ sơ và chọn tối đa ba ứng viên theo thứ tự ưu tiên.
                 </p>
               </div>
               <div className="mt-7 flex flex-wrap gap-3">
                 <a
-                  href="/phu-huynh/dang-bai"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    navigate('/phu-huynh/dang-bai');
-                  }}
+                  href={createPostHref}
                   className="tt-press inline-flex min-h-[44px] items-center rounded-lg bg-[#0F241D] px-5 text-[14px] font-semibold text-white hover:bg-[#1B5E4A]"
                 >
-                  Đăng nhu cầu tìm gia sư
+                  {state.currentRole === 'parent' ? 'Mở biểu mẫu đăng lớp' : 'Đăng nhập để đăng lớp'}
                 </a>
-                <a
-                  href="/dang-ky?vaiTro=parent"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    navigate('/dang-ky?vaiTro=parent');
-                  }}
-                  className="inline-flex min-h-[44px] items-center rounded-lg border border-[#D8DFDC] px-4 text-[14px] font-semibold text-[#0F241D] hover:bg-[#F6F8F7]"
-                >
-                  Tài khoản Phụ huynh
-                </a>
+                {state.currentRole === 'guest' && (
+                  <a
+                    href="/dang-ky?vaiTro=parent"
+                    className="inline-flex min-h-[44px] items-center rounded-lg border border-[#D8DFDC] px-4 text-[14px] font-semibold text-[#0F241D] hover:bg-[#F6F8F7]"
+                  >
+                    Đăng ký làm phụ huynh
+                  </a>
+                )}
               </div>
             </div>
 
@@ -1411,24 +1318,18 @@ export const EditorialHomePage: React.FC = () => {
               <div className="mt-6 flex flex-wrap gap-3">
                 <a
                   href="/lop-hoc"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    navigate('/lop-hoc');
-                  }}
                   className="tt-press inline-flex min-h-[44px] items-center rounded-lg bg-[#E0633C] px-5 text-[14px] font-bold text-[#0F241D] hover:bg-[#f0764f]"
                 >
                   Xem lớp đang tuyển
                 </a>
-                <a
-                  href="/dang-ky?vaiTro=tutor"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    navigate('/dang-ky?vaiTro=tutor');
-                  }}
-                  className="inline-flex min-h-[44px] items-center rounded-lg border border-white/25 px-4 text-[14px] font-semibold text-white hover:bg-white/10"
-                >
-                  Đăng ký Gia sư
-                </a>
+                {state.currentRole === 'guest' && (
+                  <a
+                    href="/dang-ky?vaiTro=tutor"
+                    className="inline-flex min-h-[44px] items-center rounded-lg border border-white/25 px-4 text-[14px] font-semibold text-white hover:bg-white/10"
+                  >
+                    Đăng ký làm gia sư
+                  </a>
+                )}
               </div>
             </div>
           </div>

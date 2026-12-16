@@ -940,7 +940,7 @@ const PROCESS_STEPS = [
     title: 'Gia sư hoàn thiện hồ sơ & đối chiếu CCCD OCR',
     detail:
       'Ảnh căn cước 2 mặt được trích xuất tự động và đối chiếu với họ tên, năm sinh, số CCCD khai báo. Trường hợp sai lệch tự động chuyển sang kiểm duyệt thủ công.',
-    rule: '100% gia sư ứng tuyển phải đạt chuẩn OCR',
+    rule: 'Gia sư gửi hồ sơ để được kiểm tra',
     img: IMAGE_ASSETS.ocrGuide,
   },
   {
@@ -953,9 +953,9 @@ const PROCESS_STEPS = [
   },
   {
     code: '04',
-    title: 'Thanh toán phí nhận lớp & Bảo vệ dạy thử 14 ngày',
+    title: 'Thanh toán phí nhận lớp và dạy thử',
     detail:
-      'Số điện thoại phụ huynh chỉ mở khi gia sư hoàn tất phí nhận lớp đúng hạn. Hai bên ghi nhận nhật ký dạy thử và tự xác nhận độc lập sau 14 ngày.',
+      'Số điện thoại phụ huynh chỉ mở khi gia sư hoàn tất phí nhận lớp đúng hạn. Sau buổi dạy thử, hai bên xác nhận độc lập việc có tiếp tục hay không.',
     rule: 'Hoàn phí minh bạch khi không đạt thỏa thuận',
     img: IMAGE_ASSETS.emptyNotebook,
   },
@@ -968,7 +968,7 @@ const FAQ_ITEMS = [
   },
   {
     q: 'Nếu buổi dạy thử không phù hợp thì gia sư có được hoàn phí không?',
-    a: 'Có. Trong vòng 14 ngày kể từ lúc mở thông tin lớp, cả hai phía xác nhận độc lập kết quả dạy thử kèm lý do cụ thể và minh chứng nhật ký buổi học để đội ngũ kiểm duyệt xử lý hoàn phí minh bạch.',
+    a: 'Gia sư có thể gửi yêu cầu xem xét hoàn phí nếu giao dịch đủ điều kiện. TikTeach xem lý do và minh chứng khi xử lý. Hệ thống cảnh báo khi lịch dạy thử cách thời điểm mở liên hệ quá 14 ngày.',
   },
   {
     q: 'Sinh viên năm nhất hoặc gia sư chưa có ảnh CCCD rõ nét xử lý thế nào?',
