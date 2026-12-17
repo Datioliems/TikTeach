@@ -28,6 +28,16 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      rolldownOptions: {
+        output: {
+          // Tesseract builds the language URL from its ISO language code.
+          assetFileNames: (asset) => asset.names.includes('vie.traineddata.gz')
+            ? 'assets/ocr/vie.traineddata.gz'
+            : 'assets/[name]-[hash][extname]',
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),

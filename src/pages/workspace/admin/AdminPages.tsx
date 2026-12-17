@@ -1,3 +1,4 @@
+import { getOcrComparisonLabel } from '../../../utils/ocrFields';
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -628,6 +629,21 @@ export const AdminOcrReviewPage: React.FC = () => {
                   </div>
                 )}
 
+                {!!activeTutor.documents?.length && (
+                  <section className="rounded-lg border border-[#D8DFDC] p-4">
+                    <h3 className="font-semibold">Giấy tờ minh chứng</h3>
+                    <ul className="mt-2 space-y-1 text-sm">
+                      {activeTutor.documents.map((document) => (
+                        <li key={document.id}>
+                          <a href={`/api/files/${encodeURIComponent(document.id)}`} target="_blank" rel="noreferrer"
+                            className="font-semibold text-[#1B5E4A] underline">{document.title}</a>
+                          <span className="ml-2 text-[#51605A]">{document.docType}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+
                 {/* Controlled ID image reveal with POL30 audit log */}
                 <div className="rounded-xl border border-[#D8DFDC] bg-[#ECEFED] p-5">
                   <div className="flex flex-wrap items-center justify-between gap-3">
@@ -730,7 +746,7 @@ export const AdminOcrReviewPage: React.FC = () => {
                               </span>
                             ) : (
                               <span className="inline-flex items-center gap-1 font-semibold text-[#C22E2E]">
-                                <AlertTriangle className="h-4 w-4" aria-hidden="true" /> Sai lệch
+                                {getOcrComparisonLabel(f)}
                               </span>
                             )}
                           </td>

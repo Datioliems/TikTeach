@@ -1,3 +1,4 @@
+import { getOcrComparisonLabel, parseIdentityText } from '../../../utils/ocrFields';
 import { TutorProposedFeeField } from '../../../components/ui/TutorProposedFeeField';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -503,7 +504,7 @@ function TutorOcrForm({ tutor }: { tutor: TutorProfile }) {
   const [frontImage, setFrontImage] = useState(tutor.frontImageUrl || '');
   const [backImage, setBackImage] = useState(tutor.backImageUrl || '');
   const [declaredDob, setDeclaredDob] = useState(
-    tutor.ocrFields.find((f) => f.field === 'Ngày sinh')?.declared || ''
+    tutor.ocrFields.find((f) => f.field === 'Ngày sinh' && /^\d/.test(f.declared))?.declared || ''
   );
   const [declaredCccd, setDeclaredCccd] = useState('');
   const [blurWarning, setBlurWarning] = useState('');
@@ -512,6 +513,7 @@ function TutorOcrForm({ tutor }: { tutor: TutorProfile }) {
   const [ocrAvailable, setOcrAvailable] = useState<boolean | null>(null);
   const [processing, setProcessing] = useState(false);
   const [manualSubmitting, setManualSubmitting] = useState(false);
+  const [localDraft, setLocalDraft] = useState<ReturnType<typeof parseIdentityText>>(null);
 
   useEffect(() => {
     let active = true;
@@ -523,6 +525,7 @@ function TutorOcrForm({ tutor }: { tutor: TutorProfile }) {
 
   const handleFileChange = (side: 'front' | 'back', file?: File) => {
     if (!file) return;
+    setLocalDraft(null);
     setOcrError('');
     setOcrSuccess('');
     if (file.size > state.config.maxUploadMb * 1024 * 1024) {
@@ -570,11 +573,27 @@ function TutorOcrForm({ tutor }: { tutor: TutorProfile }) {
       if (res.code === 'GEMINI_CONFIG_MISSING') setOcrAvailable(false);
       return;
     }
-    setOcrSuccess(
-      res.ocrStatus === 'Đã xác minh'
-        ? 'OCR trích xuất khớp hoàn toàn. Tài khoản đã đạt trạng thái Đã xác minh.'
-        : 'Đã ghi nhận kết quả OCR. Hồ sơ được chuyển kiểm duyệt thủ công để bảo đảm chính xác.'
-    );
+    setOcrSuccess(res.ocrStatus === 'Chờ thẩm định'
+      ? 'Đã đọc ảnh căn cước. Hồ sơ đang chờ quản trị viên thẩm định.'
+      : 'Đã có kết quả đọc ảnh. Hãy xem các trường bên dưới để bổ sung nếu cần.');
+  };
+
+  const scanOnDevice = async () => {
+    if (!frontImage || processing || manualSubmitting) return;
+    setOcrError('');
+    setLocalDraft(null);
+    setProcessing(true);
+    try {
+      const { readImageText } = await import('../../../utils/browserOcr');
+      const source = frontImage.startsWith('data:') ? frontImage : new URL(frontImage, window.location.href).href;
+      const draft = parseIdentityText(await readImageText(source));
+      if (draft && (draft.dob || draft.id)) setLocalDraft(draft);
+      else setOcrError('Chưa đọc được ngày sinh hoặc số định danh. Hãy dùng ảnh mặt trước căn cước rõ nét hoặc gửi duyệt thủ công.');
+    } catch {
+      setOcrError('Quét trên thiết bị chưa thành công. Em có thể gửi ảnh để quản trị viên kiểm tra.');
+    } finally {
+      setProcessing(false);
+    }
   };
 
   const handleManualFallback = async () => {
@@ -662,12 +681,11 @@ function TutorOcrForm({ tutor }: { tutor: TutorProfile }) {
         {ocrError && (
           <div role="alert" className="mt-3 rounded-lg border border-[#C22E2E] bg-[#FDECEC] p-4 text-[14px] text-[#C22E2E]">
             <p className="font-semibold">{ocrError}</p>
-
           </div>
         )}
         {ocrAvailable === false && !ocrError && (
           <p role="status" className="mt-3 rounded-lg border border-[#D8DFDC] bg-[#F6F8F7] p-4 text-[14px]">
-            Quét căn cước tự động hiện chưa khả dụng. Bạn có thể gửi ảnh để quản trị viên kiểm duyệt.
+            Có thể quét căn cước miễn phí trên thiết bị để điền trước. Quản trị viên sẽ đối chiếu ảnh khi duyệt hồ sơ.
           </p>
         )}
         {ocrSuccess && (
@@ -758,16 +776,31 @@ function TutorOcrForm({ tutor }: { tutor: TutorProfile }) {
           </div>
         </div>
 
+        {localDraft && (
+          <div className="mt-4 space-y-2 rounded-lg border border-[#D8DFDC] p-3 text-sm" role="status">
+            <p>Ngày sinh đọc được: {localDraft.dob || 'Không đọc được'}</p>
+            <p>Số định danh đọc được: {localDraft.id || 'Không đọc được'}</p>
+            <button type="button" className="font-semibold text-[#1B5E4A] underline" onClick={() => {
+              if (!declaredDob && localDraft.dob) setDeclaredDob(localDraft.dob);
+              if (!declaredCccd && localDraft.id) setDeclaredCccd(localDraft.id);
+              setLocalDraft(null);
+            }}>Dùng kết quả cho các ô đang trống</button>
+          </div>
+        )}
         <div className="mt-5 flex flex-wrap gap-3">
-          <button
+          <button type="button" disabled={processing || manualSubmitting || !frontImage} onClick={scanOnDevice}
+            className="tt-press min-h-[44px] rounded-lg border border-[#0F241D] px-4 text-sm font-semibold disabled:opacity-60">
+            Quét căn cước trên thiết bị
+          </button>
+          {ocrAvailable !== false && <button
             type="button"
-            disabled={processing || manualSubmitting || ocrAvailable === false || !frontImage || missingItems.length > 0}
+            disabled={processing || manualSubmitting || ocrAvailable !== true || !frontImage || missingItems.length > 0}
             onClick={handleVerifyOcr}
             className="tt-press inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#0F241D] px-6 text-[15px] font-semibold text-white hover:bg-[#1B5E4A] disabled:opacity-60"
           >
             <FileCheck2 className="h-4 w-4" aria-hidden="true" />
             <span>{processing ? 'Đang trích xuất OCR…' : 'Gửi quét OCR & đối chiếu'}</span>
-          </button>
+          </button>}
           <button
             type="button"
             disabled={manualSubmitting || processing || !frontImage || missingItems.length > 0}
@@ -826,7 +859,7 @@ function TutorOcrForm({ tutor }: { tutor: TutorProfile }) {
                       {row.matched ? (
                         <span className="font-semibold text-[#235699]">Khớp</span>
                     ) : (
-                      <span className="font-semibold text-[#C22E2E]">Không khớp — cần kiểm duyệt thủ công</span>
+                      <span className="font-semibold text-[#C22E2E]">{getOcrComparisonLabel(row)}</span>
                     )}
                   </td>
                 </tr>

@@ -1,3 +1,4 @@
+import { getOcrComparisonLabel, normalizeOcrDate, parseIdentityText, parseStudentCardText } from '../src/utils/ocrFields';
 import { estimateClassCommute, getClassGeoLocation, isClassOpenForApplications } from '../src/utils/hanoiMap';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
@@ -35,6 +36,20 @@ const tutors = [1, 2, 3].map((index) => {
   state.tutors.push(tutor);
   return { account, tutor };
 });
+
+const ocrAccount = { ...tutors[0].account, id: 'test-account-ocr', email: 'ocr@example.test' };
+const ocrTutor = { ...tutors[0].tutor, id: 'test-tutor-ocr', userId: ocrAccount.id,
+  university: 'Học viện Mẫu', major: 'Sư phạm', subjects: ['Toán'], grades: ['Lớp 6'],
+  expectedFee: 150_000, bio: 'Hồ sơ kiểm thử OCR', documents: [], ocrStatus: 'Chờ xử lý' as const };
+state.accounts.push(ocrAccount);
+state.tutors.push(ocrTutor);
+
+assert.equal(normalizeOcrDate('29/02/2025'), '');
+assert.deepEqual(parseIdentityText('CĂN CƯỚC\nSố định danh: 000000000001\nNgày sinh: 9/12/2001'),
+  { dob: '09/12/2001', id: '000000000001' });
+assert.equal(parseIdentityText('THẺ SINH VIÊN\nMSSV: SV251234'), null);
+assert.equal(parseStudentCardText('CĂN CƯỚC\nNgày sinh: 09/12/2001'), null);
+assert.equal(parseStudentCardText('THẺ SINH VIÊN\nMSSV: SV251234')?.studentId, 'SV251234');
 
 const cls = {
   ...state.classes[0], id: 'test-class', code: 'TEST-1', parentId: parent.id,
@@ -222,6 +237,24 @@ try {
   assert.equal(unavailableOcr.code, 'GEMINI_CONFIG_MISSING');
   assert.equal(unavailableOcr.canSubmitManualReview, true);
   console.log('PASS: OCR availability is private and a missing key allows manual review.');
+  const ocrToken = await login(ocrAccount.email);
+  const samplePng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jN1sAAAAASUVORK5CYII=';
+  await api('/api/tutors/documents', { docType: 'Thẻ sinh viên', title: 'Thẻ sinh viên mẫu',
+    fileName: 'the-sinh-vien-mau.png', dataUrl: samplePng }, ocrToken);
+  const manualState = (await api('/api/ocr/manual-submit', { frontImage: samplePng }, ocrToken)).state as TikTeachState;
+  const submittedTutor = manualState.tutors.find((item) => item.id === ocrTutor.id)!;
+  assert.equal(submittedTutor.ocrStatus, 'Chuyển kiểm duyệt thủ công');
+  assert.equal(submittedTutor.documents?.[0]?.docType, 'Thẻ sinh viên');
+  for (const row of submittedTutor.ocrFields.filter((item) => item.field !== 'Họ và tên')) {
+    assert.equal(row.declared, 'Chưa khai báo');
+    assert.equal(getOcrComparisonLabel(row), 'Chưa khai báo');
+    assert.equal(row.matched, false);
+  }
+  const reviewPath = '/api/admin/tutors/' + ocrTutor.id + '/ocr-review';
+  await api(reviewPath, { action: 'Đã xác minh' }, ocrToken, 403);
+  const reviewed = (await api(reviewPath, { action: 'Đã xác minh' }, adminToken)).state as TikTeachState;
+  assert.equal(reviewed.tutors.find((item) => item.id === ocrTutor.id)?.ocrStatus, 'Đã xác minh');
+  console.log('PASS: student evidence and ID review stay separate, blank declarations stay blank, and only admin verifies.');
   await api('/api/transactions/aged-payment/refund-request', { reason: 'Quá hạn' }, first, 409);
   const agedSettle = '/api/admin/classes/' + agedClass.id + '/settle';
   await api(agedSettle, { outcome: 'Hoàn tiền', note: 'Quá hạn', over14DayException: true }, adminToken, 409);

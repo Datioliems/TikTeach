@@ -966,7 +966,7 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
       announce(
         res.ocrStatus === 'Chờ thẩm định'
-          ? 'OCR khớp thông tin. Hồ sơ đang chờ quản trị viên thẩm định.'
+          ? 'Đã đọc căn cước. Hồ sơ đang chờ quản trị viên thẩm định.'
           : `Kết quả đối chiếu: ${res.ocrStatus}.`
       );
       return { ok: true, ocrStatus: res.ocrStatus };

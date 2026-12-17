@@ -1,3 +1,4 @@
+import { MANUAL_COMPARISON, NOT_DECLARED, NOT_READ, normalizeOcrDate } from './src/utils/ocrFields';
 import 'dotenv/config';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -2131,44 +2132,28 @@ async function startServer() {
     }
 
     const r = extraction.result;
-    const declaredNameNorm = normalizeVietnameseName(tutor.fullName);
-    const extractedNameNorm = normalizeVietnameseName(r.fullName);
-    const nameMatched =
-      Boolean(extractedNameNorm) &&
-      (extractedNameNorm === declaredNameNorm ||
-        extractedNameNorm.includes(declaredNameNorm) ||
-        declaredNameNorm.includes(extractedNameNorm));
+    const declaredName = tutor.fullName.trim();
+    const extractedName = r.fullName.trim();
+    const declaredNameNorm = normalizeVietnameseName(declaredName);
+    const nameMatched = Boolean(declaredNameNorm) && normalizeVietnameseName(extractedName) === declaredNameNorm;
+    const cleanDeclaredCccd = typeof declaredCccd === 'string' ? declaredCccd.replace(/\D/g, '') : '';
+    const extractedCccd = /^\d{12}$/.test(r.idNumber) ? r.idNumber : '';
+    const cccdMatched = Boolean(cleanDeclaredCccd && extractedCccd && cleanDeclaredCccd === extractedCccd);
+    const rawDeclaredDob = typeof declaredDob === 'string' ? declaredDob.trim() : '';
+    const cleanDeclaredDob = normalizeOcrDate(rawDeclaredDob);
+    const extractedDob = normalizeOcrDate(r.dateOfBirth);
+    const dobMatched = Boolean(cleanDeclaredDob && extractedDob && cleanDeclaredDob === extractedDob);
+    const maskedExtracted = extractedCccd ? maskCccdNumber(extractedCccd) : '';
 
-    const cleanDeclaredCccd =
-      typeof declaredCccd === 'string' ? declaredCccd.replace(/\D/g, '') : '';
-    const cccdMatched =
-      r.idNumber.length >= 9 &&
-      (!cleanDeclaredCccd || cleanDeclaredCccd === r.idNumber);
-
-    const dobMatched =
-      Boolean(r.dateOfBirth) &&
-      (!declaredDob || String(declaredDob).trim() === r.dateOfBirth);
-
-    const maskedExtracted = maskCccdNumber(r.idNumber || cleanDeclaredCccd);
-    tutor.maskedCccd = maskedExtracted;
+    tutor.maskedCccd = maskedExtracted || (cleanDeclaredCccd ? maskCccdNumber(cleanDeclaredCccd) : 'Chưa cập nhật');
     tutor.ocrConfidenceNote = r.confidenceNote;
     tutor.ocrFields = [
-      {
-        field: 'Họ và tên',
-        declared: tutor.fullName,
-        extracted: r.fullName || 'Không đọc được',
-        matched: nameMatched,
-      },
-      {
-        field: 'Ngày sinh',
-        declared: declaredDob ? String(declaredDob).trim() : r.dateOfBirth || 'Theo CCCD',
-        extracted: r.dateOfBirth || 'Không đọc được',
-        matched: dobMatched,
-      },
+      { field: 'Họ và tên', declared: declaredName || NOT_DECLARED, extracted: extractedName || NOT_READ, matched: nameMatched },
+      { field: 'Ngày sinh', declared: cleanDeclaredDob || rawDeclaredDob || NOT_DECLARED, extracted: extractedDob || NOT_READ, matched: dobMatched },
       {
         field: 'Số định danh',
-        declared: cleanDeclaredCccd ? maskCccdNumber(cleanDeclaredCccd) : maskedExtracted,
-        extracted: maskedExtracted,
+        declared: cleanDeclaredCccd ? maskCccdNumber(cleanDeclaredCccd) : NOT_DECLARED,
+        extracted: maskedExtracted || NOT_READ,
         matched: cccdMatched,
       },
     ];
@@ -2179,12 +2164,14 @@ async function startServer() {
         r.imageQuality === 'not_id_card'
           ? 'Ảnh tải lên chưa đúng định dạng thẻ Căn cước công dân. Vui lòng chụp lại rõ nét cả 4 góc thẻ.'
           : `Ảnh chưa đủ rõ nét (${r.confidenceNote || r.imageQuality}). Vui lòng chụp lại ở nơi đủ sáng hoặc gửi kiểm duyệt thủ công.`;
-    } else if (nameMatched && cccdMatched && dobMatched) {
+    } else if (nameMatched && (cccdMatched || (!cleanDeclaredCccd && extractedCccd)) && (dobMatched || (!rawDeclaredDob && extractedDob))) {
       // HĐ4 → HĐ7: OCR khớp vẫn phải qua QTV thẩm định, chưa được ứng tuyển ngay
       tutor.ocrStatus = 'Chờ thẩm định';
-      tutor.ocrNote = `OCR khớp thông tin CCCD. Hồ sơ đang chờ Quản trị viên thẩm định. ${r.confidenceNote || ''}`.trim();
+      tutor.ocrNote = cleanDeclaredCccd && rawDeclaredDob
+        ? 'Các trường đã khai báo khớp với dữ liệu OCR. Hồ sơ chờ quản trị viên thẩm định.'
+        : 'OCR đã đọc căn cước. Các trường chưa khai báo sẽ do quản trị viên đối chiếu khi thẩm định.';
       notifyAdmins({
-        title: `Hồ sơ gia sư ${tutor.fullName} chờ thẩm định (OCR khớp)`,
+        title: `Hồ sơ gia sư ${tutor.fullName} chờ thẩm định (đã quét căn cước)`,
         actor: tutor.fullName,
         actionRequired: 'Thẩm định hồ sơ, đối chiếu giấy tờ và phê duyệt / từ chối',
         linkTo: '/quan-tri/ho-so',
@@ -2252,7 +2239,9 @@ async function startServer() {
       return res.status(400).json({ ok: false, error: 'Vui lòng tải lên ít nhất ảnh mặt trước căn cước.' });
     }
 
-    const masked = declaredCccd ? maskCccdNumber(String(declaredCccd)) : tutor.maskedCccd;
+    const manualCccd = typeof declaredCccd === 'string' ? declaredCccd.replace(/\D/g, '') : '';
+    const manualDob = typeof declaredDob === 'string' ? declaredDob.trim() : '';
+    const masked = manualCccd ? maskCccdNumber(manualCccd) : 'Chưa cập nhật';
     tutor.maskedCccd = masked;
     tutor.ocrStatus = 'Chuyển kiểm duyệt thủ công';
     tutor.ocrExtractedAt = new Date().toISOString();
@@ -2260,9 +2249,9 @@ async function startServer() {
     tutor.submissionNo = (tutor.submissionNo || 0) + 1;
     pushTutorHistory(tutor, 'Nộp hồ sơ', tutor.fullName, 'Gửi kiểm duyệt thủ công');
     tutor.ocrFields = [
-      { field: 'Họ và tên', declared: tutor.fullName, extracted: 'Chờ đối chiếu thủ công', matched: false },
-      { field: 'Ngày sinh', declared: String(declaredDob || 'Chờ đối chiếu'), extracted: 'Chờ đối chiếu thủ công', matched: false },
-      { field: 'Số định danh', declared: masked, extracted: 'Chờ đối chiếu thủ công', matched: false },
+      { field: 'Họ và tên', declared: tutor.fullName, extracted: MANUAL_COMPARISON, matched: false },
+      { field: 'Ngày sinh', declared: manualDob || NOT_DECLARED, extracted: MANUAL_COMPARISON, matched: false },
+      { field: 'Số định danh', declared: manualCccd ? masked : NOT_DECLARED, extracted: MANUAL_COMPARISON, matched: false },
     ];
 
     pushNotification(
