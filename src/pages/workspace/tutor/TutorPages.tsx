@@ -31,7 +31,7 @@ import {
   formatVnd,
   getCountdownInfo,
 } from '../../../utils/format';
-import { refundBlockReason, trialExceedsProtection } from '../../../utils/trialPolicy';
+import { hasCompletedTrial, refundBlockReason, trialExceedsProtection, trialLogBlockReason } from '../../../utils/trialPolicy';
 import { getClassCoverImage } from '../../../utils/textbookCovers';
 import { checkTutorCompleteness, isValidTutorFee, MIN_TUTOR_FEE, TUTOR_FEE_ERROR } from '../../../utils/tutorProfile';
 import type { ClassPosting, TutorProfile } from '../../../types/tikteach';
@@ -1807,7 +1807,9 @@ export const TutorPaymentPage: React.FC<{ classId: string }> = ({ classId }) => 
 export const TutorTrialAndLogPage: React.FC<{ cls: ClassPosting }> = ({ cls }) => {
   const { state, proposeTrialSchedule, addTrialLog, navigate } = useTikTeach();
   const schedule = state.trialSchedules.find((s) => s.classId === cls.id && !s.superseded);
-  const logs = state.trialLogs.filter((l) => l.classId === cls.id);
+  const logs = state.trialLogs.filter((log) => log.classId === cls.id && (log.sessionType || 'Dạy thử') === 'Dạy thử');
+  const logBlockReason = trialLogBlockReason(cls.status, schedule);
+  const canConfirmOutcome = ['Chờ dạy thử', 'Chờ xử lý'].includes(cls.status) && hasCompletedTrial(cls, logs);
 
   const todayYmd = new Date().toISOString().slice(0, 10);
   const defaultNextDate = new Date(Date.now() + 2 * 86400 * 1000).toISOString().slice(0, 10);
@@ -1823,6 +1825,8 @@ export const TutorTrialAndLogPage: React.FC<{ cls: ClassPosting }> = ({ cls }) =
   const [logContent, setLogContent] = useState('');
   const [logComment, setLogComment] = useState('');
   const [logDuration, setLogDuration] = useState(60);
+  const [logError, setLogError] = useState('');
+  const [savingLog, setSavingLog] = useState(false);
 
   const refUnlock = cls.unlockedAt || new Date().toISOString();
   const isOver14 = trialExceedsProtection(refUnlock, date, time);
@@ -1962,7 +1966,7 @@ export const TutorTrialAndLogPage: React.FC<{ cls: ClassPosting }> = ({ cls }) =
       <section className="rounded-xl border border-[#D8DFDC] bg-white p-6 shadow-[var(--shadow-surface)]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-[20px] font-bold text-[#0F241D]">Nhật ký buổi dạy thử</h2>
-          <a
+          {canConfirmOutcome && <a
             href={`/lop/${cls.id}/xac-nhan`}
             onClick={(e) => {
               e.preventDefault();
@@ -1970,23 +1974,35 @@ export const TutorTrialAndLogPage: React.FC<{ cls: ClassPosting }> = ({ cls }) =
             }}
             className="tt-press inline-flex min-h-[44px] items-center rounded-lg border border-[#0F241D] px-5 text-[14px] font-semibold text-[#0F241D] hover:bg-[#ECEFED]"
           >
-            Đi tới Xác nhận sau dạy thử
-          </a>
+            Xác nhận sau dạy thử
+          </a>}
         </div>
 
-        <form
-          onSubmit={(e) => {
+        {logBlockReason ? (
+          <p role="status" className="mt-4 rounded-lg bg-[#F4F7F5] p-3 text-sm text-[#51605A]">{logBlockReason}</p>
+        ) : <form
+          onSubmit={async (e) => {
             e.preventDefault();
-            if (!logContent.trim()) return;
-            addTrialLog(cls.id, {
-              sessionDate: date,
-              durationMinutes: logDuration,
-              content: logContent.trim(),
-              tutorComment: logComment.trim() || 'Đã hoàn thành buổi dạy thử theo giáo án.',
-              completed: true,
-            });
-            setLogContent('');
-            setLogComment('');
+            if (!schedule || logBlockReason || savingLog || !logContent.trim()) return;
+            setLogError('');
+            setSavingLog(true);
+            try {
+              const result = await addTrialLog(cls.id, {
+                sessionDate: schedule.date,
+                durationMinutes: logDuration,
+                content: logContent.trim(),
+                tutorComment: logComment.trim(),
+                completed: true,
+              });
+              if (!result.ok) {
+                setLogError(result.error || 'Không thể lưu nhật ký dạy thử.');
+                return;
+              }
+              setLogContent('');
+              setLogComment('');
+            } finally {
+              setSavingLog(false);
+            }
           }}
           className="mt-4 space-y-3 border-b border-[#D8DFDC] pb-5"
         >
@@ -2029,13 +2045,15 @@ export const TutorTrialAndLogPage: React.FC<{ cls: ClassPosting }> = ({ cls }) =
               className="mt-1 min-h-[44px] w-full rounded-lg border border-[#D8DFDC] px-3 text-[15px]"
             />
           </div>
+          {logError && <p role="alert" className="text-sm text-[#C22E2E]">{logError}</p>}
           <button
             type="submit"
-            className="tt-press min-h-[44px] rounded-lg bg-[#1B5E4A] px-5 text-[14px] font-semibold text-white hover:bg-[#0F241D]"
+            disabled={savingLog || !logContent.trim()}
+            className="tt-press min-h-[44px] rounded-lg bg-[#1B5E4A] px-5 text-[14px] font-semibold text-white hover:bg-[#0F241D] disabled:opacity-50"
           >
-            Ghi nhật ký buổi học
+            {savingLog ? 'Đang lưu nhật ký…' : 'Ghi nhật ký buổi học'}
           </button>
-        </form>
+        </form>}
 
         <div className="mt-4 space-y-3">
           {logs.length === 0 ? (

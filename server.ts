@@ -91,7 +91,7 @@ import { isValidTutorFee, PROPOSED_TUTOR_FEE_ERROR, TUTOR_FEE_ERROR } from './sr
 import { reviewStages } from './src/utils/classAccess';
 import { formatClassSchedule, validClassSchedule } from './src/utils/classSchedule';
 import { detectContactViolation } from './src/utils/format';
-import { DAY_MS, refundBlockReason, trialExceedsProtection, trialStart } from './src/utils/trialPolicy';
+import { DAY_MS, hasCompletedTrial, isConfirmedSide, refundBlockReason, trialExceedsProtection, trialLogBlockReason, trialStart } from './src/utils/trialPolicy';
 
 const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
@@ -283,22 +283,12 @@ function currentTrialSchedule(classId: string) {
   return db.state.trialSchedules.find((s) => s.classId === classId && !s.superseded);
 }
 
-function hasCompletedTrial(cls: ClassPosting): boolean {
-  const unlockedAt = cls.unlockedAt;
-  return Boolean(unlockedAt && db.state.trialLogs.some((log) =>
-    log.classId === cls.id && (log.sessionType || 'Dạy thử') === 'Dạy thử' && log.completed &&
-    (log.createdAt ? log.createdAt >= unlockedAt : cls.settlementDecision?.outcome !== 'Mở lại lớp')
-  ));
-}
-
 function currentPlacementTransaction(cls: ClassPosting) {
   return db.state.transactions.find((tx) =>
     tx.classId === cls.id && tx.tutorId === cls.assignedTutorId &&
     tx.escrowStatus === 'Đang ký quỹ' && ['Thành công', 'Đang hoàn tiền'].includes(tx.status)
   );
 }
-
-const isConfirmedSide = (status?: string) => status === 'Đã xác nhận' || status === 'Đã tự xác nhận';
 
 function eligibleOfferCandidate(cls: ClassPosting, tutorId: string) {
   const application = db.state.applications.find(
@@ -2789,7 +2779,7 @@ async function startServer() {
     if (!cls.unlockedAt || !['Đã mở thông tin', 'Chờ dạy thử'].includes(cls.status)) {
       return res.status(409).json({ ok: false, error: 'Lớp không ở giai đoạn sắp xếp dạy thử.' });
     }
-    if (hasCompletedTrial(cls)) {
+    if (hasCompletedTrial(cls, db.state.trialLogs)) {
       return res.status(409).json({ ok: false, error: 'Buổi dạy thử đã diễn ra, không thể đổi lịch.' });
     }
     const { date, time, mode, location, riskAck, note, trialSessions } = req.body || {};
@@ -2905,16 +2895,14 @@ async function startServer() {
     if (!cls) return res.status(404).json({ ok: false, error: 'Không tìm thấy lớp học.' });
     if (partyOf(req, cls) !== 'tutor') return res.status(403).json({ ok: false, error: 'Bạn không phải gia sư của lớp này.' });
     const sch = currentTrialSchedule(cls.id);
-    if (!sch || !isConfirmedSide(sch.parentStatus) || !isConfirmedSide(sch.tutorStatus)) {
-      return res.status(409).json({ ok: false, error: 'Lịch dạy thử chưa được cả hai bên xác nhận.' });
-    }
-    if (cls.status !== 'Chờ dạy thử') return res.status(409).json({ ok: false, error: 'Lớp không ở giai đoạn dạy thử.' });
-    const { sessionDate, durationMinutes, content, tutorComment, completed } = req.body || {};
+    const blocked = trialLogBlockReason(cls.status, sch);
+    if (!sch || blocked) return res.status(409).json({ ok: false, error: blocked });
+    const { durationMinutes, content, tutorComment, completed } = req.body || {};
     if (!String(content || '').trim()) return res.status(400).json({ ok: false, error: 'Vui lòng nhập nội dung đã dạy.' });
     const log: TrialLog = {
       id: newId('log'),
       classId: cls.id,
-      sessionDate: String(sessionDate || sch.date),
+      sessionDate: sch.date,
       durationMinutes: Math.max(0, Number(durationMinutes) || 60),
       content: String(content).slice(0, 2000),
       tutorComment: String(tutorComment || '').slice(0, 2000),
@@ -3181,7 +3169,7 @@ async function startServer() {
     if (!['Chờ dạy thử', 'Chờ xử lý'].includes(cls.status)) {
       return res.status(409).json({ ok: false, error: 'Lớp không ở giai đoạn xác nhận sau dạy thử.' });
     }
-    if (!hasCompletedTrial(cls)) {
+    if (!hasCompletedTrial(cls, db.state.trialLogs)) {
       return res.status(409).json({ ok: false, error: 'Gia sư chưa cập nhật kết quả buổi dạy thử.' });
     }
     const mine = side === 'parent' ? cls.parentConfirmation : cls.tutorConfirmation;

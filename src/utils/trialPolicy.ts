@@ -1,7 +1,34 @@
-import type { ClassPosting, TransactionRecord, TrialSchedule } from '../types/tikteach';
+import type { ClassPosting, TransactionRecord, TrialLog, TrialSchedule } from '../types/tikteach';
 
 export const DAY_MS = 86_400_000;
 export const REFUND_DAYS = 14;
+
+export function isConfirmedSide(status?: string): boolean {
+  return status === 'Đã xác nhận' || status === 'Đã tự xác nhận';
+}
+
+export function trialLogBlockReason(
+  classStatus: ClassPosting['status'],
+  schedule?: Pick<TrialSchedule, 'parentStatus' | 'tutorStatus' | 'superseded'>
+): string | undefined {
+  if (!schedule || schedule.superseded) return 'Hãy lưu lịch dạy thử trước khi ghi nhật ký.';
+  if (schedule.parentStatus === 'Từ chối' || schedule.tutorStatus === 'Từ chối') {
+    return 'Lịch dạy thử đã bị từ chối. Hãy thống nhất và gửi lịch mới.';
+  }
+  if (classStatus !== 'Chờ dạy thử') return 'Lớp không ở giai đoạn dạy thử.';
+  if (!isConfirmedSide(schedule.parentStatus)) {
+    return 'Nhật ký sẽ mở khi phụ huynh xác nhận hoặc hệ thống tự xác nhận lịch theo mốc 24 giờ.';
+  }
+  if (!isConfirmedSide(schedule.tutorStatus)) return 'Gia sư cần xác nhận lịch trước khi ghi nhật ký.';
+}
+
+export function hasCompletedTrial(cls: ClassPosting, logs: TrialLog[]): boolean {
+  const unlockedAt = cls.unlockedAt;
+  return Boolean(unlockedAt && logs.some((log) =>
+    log.classId === cls.id && (log.sessionType || 'Dạy thử') === 'Dạy thử' && log.completed &&
+    (log.createdAt ? log.createdAt >= unlockedAt : cls.settlementDecision?.outcome !== 'Mở lại lớp')
+  ));
+}
 
 export function trialStart(date: string, time: string): number {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return NaN;
