@@ -157,6 +157,22 @@ try {
 
   const parentToken = await login(parent.email);
   const adminToken = await login(admin.email);
+  const secondParentToken = await login(otherParent.email);
+  const otherPost = (await api('/api/classes', {
+    subject: 'Toán', grade: 'Lớp 5', district: 'Đống Đa', scheduleText: 'Thứ Hai 19:00',
+    sessionsPerWeek: 1, feePerSession: 120000, requirements: 'Hỗ trợ ôn tập kiến thức.',
+  }, secondParentToken, 201)).createdClass;
+  await api('/api/admin/classes/' + otherPost.id + '/moderate', { action: 'Đã duyệt' }, adminToken);
+  const ownNotice = async () => {
+    const state = (await api('/api/bootstrap', undefined, secondParentToken)).state as TikTeachState;
+    return state.notifications.find((notice) => notice.title.includes(otherPost.code))!;
+  };
+  const notice = await ownNotice();
+  assert(notice && !notice.read);
+  await api('/api/notifications/read', { notiId: notice.id }, parentToken, 404);
+  await api('/api/notifications/read-all', {}, parentToken);
+  assert.equal((await ownNotice()).read, false);
+
   await api('/api/disputes', { classId: outsideClass.id, description: 'Không thuộc lớp này' }, parentToken, 403);
   await api('/api/disputes', { classId: outsideClass.id, description: 'Không thuộc lớp này' }, await login(tutors[0].account.email), 403);
 
@@ -274,6 +290,7 @@ try {
   assert.equal(placement(completed).status, 'Đã kết thúc');
   const retried = (await api(url + '/complete', { note: 'Yêu cầu lặp lại' }, parentToken)).state as TikTeachState;
   assert.equal(placement(retried).status, 'Đã kết thúc');
+  await api('/api/reviews', { classId: cls.id, rating: 5, stage: 'Sau khi hủy lớp' }, parentToken, 409);
   await api('/api/reviews', { classId: cls.id, rating: 5, stage: 'Sau khi học chính thức' }, parentToken);
 
   const sepaySelection = await api(`/api/classes/${sepayClass.id}/select-tutors`, { orderedTutorIds: [ids[0]] }, parentToken);

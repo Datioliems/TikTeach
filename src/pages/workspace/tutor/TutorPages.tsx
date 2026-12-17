@@ -32,7 +32,7 @@ import {
 import { refundBlockReason, trialExceedsProtection } from '../../../utils/trialPolicy';
 import { getClassCoverImage } from '../../../utils/textbookCovers';
 import { checkTutorCompleteness } from '../../../utils/tutorProfile';
-import type { TutorProfile } from '../../../types/tikteach';
+import type { ClassPosting, TutorProfile } from '../../../types/tikteach';
 import { TutorProfileDocuments } from './TutorProfileDocuments';
 
 const WEEKLY_SLOTS = [
@@ -843,9 +843,15 @@ function TutorOcrForm({ tutor }: { tutor: TutorProfile }) {
  * PG-15 · CHI TIẾT BÀI ĐĂNG VÀ ỨNG TUYỂN
  * ========================================================================== */
 export const TutorClassApplyPage: React.FC<{ classId: string }> = ({ classId }) => {
+  const { state } = useTikTeach();
+  const cls = state.classes.find((item) => item.id === classId);
+  const tutor = state.tutors.find((item) => item.id === state.currentTutorId);
+  if (state.currentRole !== 'tutor' || !cls || !tutor) return <p className="m-6">Không tìm thấy lớp hoặc hồ sơ gia sư.</p>;
+  return <TutorClassApplication key={cls.id} cls={cls} tutor={tutor} />;
+};
+
+function TutorClassApplication({ cls, tutor }: { cls: ClassPosting; tutor: TutorProfile }) {
   const { state, applyToClass, navigate } = useTikTeach();
-  const cls = state.classes.find((c) => c.id === classId) || state.classes[0];
-  const tutor = state.tutors.find((t) => t.id === state.currentTutorId) || state.tutors[0];
 
   const [intro, setIntro] = useState(
     'Em đã xem kỹ yêu cầu lớp và có giáo án phù hợp. Rất mong được đồng hành cùng học sinh.'
@@ -1342,6 +1348,11 @@ export const TutorPaymentPage: React.FC<{ classId: string }> = ({ classId }) => 
     setActiveIntent(null);
   };
 
+  if (state.currentRole === 'guest') {
+    const next = encodeURIComponent('/gia-su/lop/' + classId + '/thanh-toan');
+    return <a className="m-6 inline-block font-semibold underline" href={'/dang-nhap?vaiTro=tutor&tiepTuc=' + next}>Đăng nhập gia sư để xem lượt nhận lớp</a>;
+  }
+  if (state.currentRole !== 'tutor') return <p role="status" className="m-6">Vui lòng dùng tài khoản gia sư để xem lượt nhận lớp.</p>;
   if (!cls) return <p role="status" className="mx-auto max-w-[960px] px-6 py-10">Không có lớp phù hợp với lượt nhận này.</p>;
 
   const respond = async (decision: 'accept' | 'decline', reason?: string) => {
@@ -1387,9 +1398,11 @@ export const TutorPaymentPage: React.FC<{ classId: string }> = ({ classId }) => 
         </section>
       ) : (!offer || countdown.isExpired || offer.status !== 'Chờ thanh toán') && !isPaid ? (
         <div role="alert" className="mt-6 rounded-xl border border-[#C22E2E] bg-[#FDECEC] p-6">
-          <h2 className="text-[20px] font-bold text-[#C22E2E]">Yêu cầu giữ lớp đã hết hạn</h2>
+          <h2 className="text-[20px] font-bold text-[#C22E2E]">{offer && countdown.isExpired ? 'Lượt nhận lớp đã hết hạn' : 'Bạn không có lượt nhận lớp đang hiệu lực'}</h2>
           <p className="mt-2 text-[16px] text-[#0F241D]">
-            Đã quá thời hạn {state.config.paymentDeadlineHours} giờ kể từ lúc nhận thông báo được chọn. Lớp có thể được chuyển sang gia sư ưu tiên kế tiếp.
+            {offer && countdown.isExpired
+              ? 'Thời hạn phản hồi hoặc thanh toán đã kết thúc. Lớp có thể được chuyển sang gia sư ưu tiên kế tiếp.'
+              : 'Kiểm tra thông báo hoặc mục Lớp của tôi để xem các lời mời dành cho bạn.'}
           </p>
           <a
             href="/lop-hoc"
@@ -1730,12 +1743,8 @@ export const TutorPaymentPage: React.FC<{ classId: string }> = ({ classId }) => 
 /* ============================================================================
  * PG-18 · LỊCH DẠY THỬ VÀ NHẬT KÝ (GIA SƯ)
  * ========================================================================== */
-export const TutorTrialAndLogPage: React.FC<{ classId: string }> = ({ classId }) => {
+export const TutorTrialAndLogPage: React.FC<{ cls: ClassPosting }> = ({ cls }) => {
   const { state, proposeTrialSchedule, addTrialLog, navigate } = useTikTeach();
-  const cls =
-    state.classes.find((c) => c.id === classId) ||
-    state.classes.find((c) => c.status === 'Đã mở thông tin' || c.status === 'Chờ dạy thử') ||
-    state.classes[0];
   const schedule = state.trialSchedules.find((s) => s.classId === cls.id && !s.superseded);
   const logs = state.trialLogs.filter((l) => l.classId === cls.id);
 

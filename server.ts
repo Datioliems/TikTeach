@@ -84,6 +84,7 @@ import {
   TutorProfile,
   UserRole,
 } from './src/types/tikteach';
+import { reviewStages } from './src/utils/classAccess';
 import { formatClassSchedule, validClassSchedule } from './src/utils/classSchedule';
 import { detectContactViolation } from './src/utils/format';
 import { DAY_MS, refundBlockReason, trialExceedsProtection, trialStart } from './src/utils/trialPolicy';
@@ -3359,20 +3360,24 @@ async function startServer() {
     return res.json({ ok: true, requiresEvidence, state: buildViewerState(req.sessionClaims) });
   });
 
+  const canReadNotification = (notice: (typeof db.state.notifications)[number], claims: SessionClaims) =>
+    notice.targetRole === claims.role && (!notice.targetAccountId || notice.targetAccountId === claims.sub);
+
   app.post('/api/notifications/read', requireAuth(), (req: AuthedRequest, res) => {
     const { notiId } = req.body || {};
-    db.state.notifications = db.state.notifications.map((n) =>
-      n.id === notiId ? { ...n, read: true } : n
+    const notice = db.state.notifications.find((item) =>
+      item.id === notiId && canReadNotification(item, req.sessionClaims!)
     );
+    if (!notice) return res.status(404).json({ ok: false, error: 'Không tìm thấy thông báo của bạn.' });
+    notice.read = true;
     db.persistState();
     return res.json({ ok: true, state: buildViewerState(req.sessionClaims) });
   });
 
   app.post('/api/notifications/read-all', requireAuth(), (req: AuthedRequest, res) => {
-    const role = req.sessionClaims!.role;
-    db.state.notifications = db.state.notifications.map((n) =>
-      n.targetRole === role ? { ...n, read: true } : n
-    );
+    for (const notice of db.state.notifications) {
+      if (canReadNotification(notice, req.sessionClaims!)) notice.read = true;
+    }
     db.persistState();
     return res.json({ ok: true, state: buildViewerState(req.sessionClaims) });
   });
@@ -3580,19 +3585,11 @@ async function startServer() {
     if (!Number.isInteger(stars) || stars < 1 || stars > 5) {
       return res.status(400).json({ ok: false, error: 'Số sao phải từ 1 đến 5.' });
     }
-    const allowed: NonNullable<ReviewRecord['stage']>[] = [];
-    if (db.state.trialLogs.some((l) => l.classId === cls.id && (l.sessionType || 'Dạy thử') === 'Dạy thử')) {
-      allowed.push('Sau dạy thử');
+    const allowed = reviewStages(cls, db.state.trialLogs);
+    if (stage !== undefined && !allowed.includes(stage)) {
+      return res.status(409).json({ ok: false, error: 'Lớp chưa đủ điều kiện đánh giá ở giai đoạn đã chọn.' });
     }
-    if (
-      cls.status === 'Đã kết thúc' ||
-      (cls.status === 'Dạy chính thức' &&
-        db.state.trialLogs.some((l) => l.classId === cls.id && l.sessionType === 'Chính thức' && l.parentConfirmation === 'Đã xác nhận'))
-    ) {
-      allowed.push('Sau khi học chính thức');
-    }
-    if (['Đã hủy', 'Kết thúc sau dạy thử'].includes(cls.status)) allowed.push('Sau khi hủy lớp');
-    const chosen = (allowed.includes(stage) ? stage : allowed[allowed.length - 1]) as ReviewRecord['stage'];
+    const chosen = (stage ?? allowed.at(-1)) as ReviewRecord['stage'];
     if (!chosen) return res.status(409).json({ ok: false, error: 'Lớp chưa đến giai đoạn được đánh giá.' });
 
     const actor = actorOf(req);
@@ -3601,6 +3598,7 @@ async function startServer() {
     }
     const tutor = db.state.tutors.find((t) => t.id === cls.assignedTutorId);
     const targetAccountId = side === 'parent' ? tutor?.userId : cls.parentId;
+    if (!targetAccountId) return res.status(409).json({ ok: false, error: 'Lớp chưa có bên còn lại để đánh giá.' });
     const review: ReviewRecord = {
       id: newId('rev'),
       classId: cls.id,

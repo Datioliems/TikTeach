@@ -1,3 +1,4 @@
+import type { ClassPosting } from '../../../../types/tikteach';
 import React, { useState } from 'react';
 import { AlertTriangle, MapPin } from 'lucide-react';
 import { useTikTeach } from '../../../../store/TikTeachContext';
@@ -6,9 +7,9 @@ import { ConfirmModal, StateGuard, StatusBadge } from '../../../../components/ui
 import { formatDateTimeVi, formatDateVi } from '../../../../utils/format';
 import { calculateHanoiCommute, findHanoiPoint, isMappedHanoiDistrict } from '../../../../utils/hanoiMap';
 
-export const ParentTrialSchedulePage: React.FC<{ classId: string }> = ({ classId }) => {
+export const ParentTrialSchedulePage: React.FC<{ cls: ClassPosting }> = ({ cls }) => {
+  const classId = cls.id;
   const { state, respondTrialSchedule, navigate } = useTikTeach();
-  const cls = state.classes.find((c) => c.id === classId) || state.classes.find((c) => c.status === 'Chờ dạy thử') || state.classes[0];
   const assignedTutor = state.tutors.find((t) => t.id === cls.assignedTutorId);
   const tutorCommute =
     assignedTutor && cls.mode !== 'Trực tuyến' && isMappedHanoiDistrict(cls.district) &&

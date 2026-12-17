@@ -55,6 +55,17 @@ import {
 } from './pages/workspace/tutor/TutorPages';
 import { TikTeachProvider, useTikTeach } from './store/TikTeachContext';
 
+import type { ClassPosting, TikTeachState } from './types/tikteach';
+import { isClassParticipant } from './utils/classAccess';
+
+function classWorkspacePage(state: TikTeachState, classId: string, render: (cls: ClassPosting) => React.ReactNode, role?: 'parent' | 'tutor') {
+  const cls = state.classes.find((item) => item.id === classId && isClassParticipant(state, item));
+  if (!cls || (role && state.currentRole !== role)) {
+    return <p role="status" className="mx-auto max-w-[960px] px-6 py-10">Không tìm thấy lớp hoặc bạn không có quyền xem lớp này.</p>;
+  }
+  return render(cls);
+}
+
 interface RouteMatch {
   shell: ShellVariant;
   pageTitle: string;
@@ -228,7 +239,7 @@ const TikTeachRouter: React.FC = () => {
           { label: 'Lịch dạy thử' },
           { label: 'Xác nhận lịch' },
         ],
-        node: <ParentTrialSchedulePage classId={parentTrialMatch[1]} />,
+        node: classWorkspacePage(state, parentTrialMatch[1], (cls) => <ParentTrialSchedulePage key={cls.id} cls={cls} />, 'parent'),
         isWorkspaceRoute: true,
       };
     }
@@ -247,7 +258,7 @@ const TikTeachRouter: React.FC = () => {
           { label: 'Sau dạy thử' },
           { label: 'Xác nhận kết quả' },
         ],
-        node: <PostTrialConfirmationPage classId={postTrialConfirmMatch[1]} />,
+        node: classWorkspacePage(state, postTrialConfirmMatch[1], (cls) => <PostTrialConfirmationPage key={cls.id} cls={cls} />),
         isWorkspaceRoute: true,
       };
     }
@@ -304,7 +315,7 @@ const TikTeachRouter: React.FC = () => {
           { label: 'Nhận lớp' },
           { label: 'Thanh toán' },
         ],
-        node: <TutorPaymentPage classId={tutorPayMatch[1]} />,
+        node: <TutorPaymentPage key={tutorPayMatch[1]} classId={tutorPayMatch[1]} />,
         isWorkspaceRoute: true,
       };
     }
@@ -319,7 +330,7 @@ const TikTeachRouter: React.FC = () => {
           { label: 'Liên hệ' },
           { label: 'Lịch & Nhật ký dạy thử' },
         ],
-        node: <TutorTrialAndLogPage classId={tutorTrialMatch[1]} />,
+        node: classWorkspacePage(state, tutorTrialMatch[1], (cls) => <TutorTrialAndLogPage key={cls.id} cls={cls} />, 'tutor'),
         isWorkspaceRoute: true,
       };
     }
@@ -355,7 +366,7 @@ const TikTeachRouter: React.FC = () => {
           { label: 'Trao đổi' },
           { label: 'Tin nhắn trong lớp' },
         ],
-        node: <ClassMessagingPage classId={msgMatch[1]} />,
+        node: classWorkspacePage(state, msgMatch[1], (cls) => <ClassMessagingPage key={cls.id} cls={cls} />),
         isWorkspaceRoute: true,
       };
     }

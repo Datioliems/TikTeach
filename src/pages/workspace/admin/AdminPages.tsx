@@ -41,7 +41,7 @@ export const AdminDashboardPage: React.FC = () => {
 
   const pendingPosts = state.classes.filter((c) => c.moderationStatus === 'Chờ duyệt');
   const urgentPostsCount = pendingPosts.filter((c) => getCountdownInfo(c.approvalDeadline).isUrgent).length;
-  const pendingOcrTutors = state.tutors.filter((t) => t.ocrStatus !== 'Đã xác minh');
+  const pendingOcrTutors = state.tutors.filter((t) => ['Chờ thẩm định', 'Chuyển kiểm duyệt thủ công'].includes(t.ocrStatus));
   const pendingPostTrial = state.classes.filter((c) => c.status === 'Chờ xử lý');
   const openDisputes = state.disputes.filter((d) => d.status !== 'Đã giải quyết');
 
@@ -535,13 +535,14 @@ export const AdminOcrReviewPage: React.FC = () => {
   const { state, reviewOcrProfile, recordAdminIdImageView } = useTikTeach();
   const isOcrLoading = usePerceivedLoading([], 180);
   const [selectedTutorId, setSelectedTutorId] = useState<string>(
-    () => state.tutors.find((t) => t.ocrStatus !== 'Đã xác minh')?.id || state.tutors[0]?.id || ''
+    () => state.tutors.find((t) => ['Chờ thẩm định', 'Chuyển kiểm duyệt thủ công'].includes(t.ocrStatus))?.id || state.tutors[0]?.id || ''
   );
   const [revealedTutorIds, setRevealedTutorIds] = useState<Record<string, boolean>>({});
   const [modalMode, setModalMode] = useState<null | 'Cần bổ sung' | 'Từ chối'>(null);
 
-  const pendingTutors = state.tutors.filter((t) => t.ocrStatus !== 'Đã xác minh');
-  const activeTutor = state.tutors.find((t) => t.id === selectedTutorId) || state.tutors[0];
+  const pendingTutors = state.tutors.filter((t) => ['Chờ thẩm định', 'Chuyển kiểm duyệt thủ công'].includes(t.ocrStatus));
+  const activeTutor = state.tutors.find((t) => t.id === selectedTutorId) || pendingTutors[0] || state.tutors[0];
+  const canReviewActiveTutor = pendingTutors.some((tutor) => tutor.id === activeTutor?.id);
   const isImageRevealed = activeTutor ? Boolean(revealedTutorIds[activeTutor.id]) : false;
 
   const handleRevealIdImage = () => {
@@ -739,35 +740,37 @@ export const AdminOcrReviewPage: React.FC = () => {
                   </table>
                 </div>
 
-                <div className="flex flex-wrap gap-3 pt-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      reviewOcrProfile(
-                        activeTutor.id,
-                        'Đã xác minh',
-                        'Quản trị viên đã đối chiếu thủ công khớp với ảnh căn cước.'
-                      )
-                    }
-                    className="tt-press min-h-[44px] rounded-lg bg-[#0F241D] px-6 text-[14px] font-semibold text-white hover:bg-[#1B5E4A]"
-                  >
-                    Duyệt xác minh
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setModalMode('Cần bổ sung')}
-                    className="tt-press min-h-[44px] rounded-lg border border-[#0F241D] px-5 text-[14px] font-semibold text-[#0F241D] hover:bg-[#ECEFED]"
-                  >
-                    Yêu cầu bổ sung ảnh
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setModalMode('Từ chối')}
-                    className="tt-press min-h-[44px] rounded-lg border border-[#C22E2E] px-5 text-[14px] font-semibold text-[#C22E2E] hover:bg-[#FDECEC]"
-                  >
-                    Từ chối hồ sơ
-                  </button>
-                </div>
+                {canReviewActiveTutor && (
+                  <div className="flex flex-wrap gap-3 pt-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        reviewOcrProfile(
+                          activeTutor.id,
+                          'Đã xác minh',
+                          'Quản trị viên đã đối chiếu thủ công khớp với ảnh căn cước.'
+                        )
+                      }
+                      className="tt-press min-h-[44px] rounded-lg bg-[#0F241D] px-6 text-[14px] font-semibold text-white hover:bg-[#1B5E4A]"
+                    >
+                      Duyệt xác minh
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setModalMode('Cần bổ sung')}
+                      className="tt-press min-h-[44px] rounded-lg border border-[#0F241D] px-5 text-[14px] font-semibold text-[#0F241D] hover:bg-[#ECEFED]"
+                    >
+                      Yêu cầu bổ sung ảnh
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setModalMode('Từ chối')}
+                      className="tt-press min-h-[44px] rounded-lg border border-[#C22E2E] px-5 text-[14px] font-semibold text-[#C22E2E] hover:bg-[#FDECEC]"
+                    >
+                      Từ chối hồ sơ
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -784,7 +787,7 @@ export const AdminOcrReviewPage: React.FC = () => {
         reasonLabel="Lý do / hướng dẫn chi tiết"
         onCancel={() => setModalMode(null)}
         onConfirm={(note) => {
-          if (!activeTutor || !modalMode) return;
+          if (!activeTutor || !modalMode || !canReviewActiveTutor) return;
           reviewOcrProfile(activeTutor.id, modalMode, note);
           setModalMode(null);
         }}
@@ -1570,12 +1573,17 @@ export const AdminAccountsPage: React.FC = () => {
                 {filtered.map((acc) => (
                   <tr
                     key={acc.id}
-                    className={activeAcc?.id === acc.id ? 'bg-[#E8F2EE]/45' : 'hover:bg-[#ECEFED]/60'}
+                    onClick={() => setSelectedAccId(acc.id)}
+                    className={'cursor-pointer ' + (activeAcc?.id === acc.id ? 'bg-[#E8F2EE]/45' : 'hover:bg-[#ECEFED]/60')}
                   >
                     <td className="px-4 py-3">
                       <button
                         type="button"
-                        onClick={() => setSelectedAccId(acc.id)}
+                        aria-pressed={activeAcc?.id === acc.id}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setSelectedAccId(acc.id);
+                        }}
                         className="text-left"
                       >
                         <p className="font-semibold text-[#0F241D]">{acc.fullName}</p>

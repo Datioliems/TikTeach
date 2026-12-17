@@ -76,7 +76,9 @@ function ParentPostDetail({ cls }: { cls: ClassPosting }) {
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
             <span className="font-mono-tabular text-[14px] font-bold text-[#1B5E4A]">{cls.code}</span>
-            <StatusBadge status={cls.status} />
+            {cls.moderationStatus === 'Đã duyệt' || cls.status === 'Đã hủy'
+              ? <StatusBadge status={cls.status} />
+              : <span className="text-sm font-semibold">{cls.moderationStatus}</span>}
           </div>
           <h1 className="mt-2 text-[28px] font-bold leading-tight text-[#0F241D] sm:text-[32px]">
             {cls.subject} — {cls.grade} ({cls.district})

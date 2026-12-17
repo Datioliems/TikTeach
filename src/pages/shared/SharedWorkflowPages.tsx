@@ -1,3 +1,5 @@
+import type { ClassPosting, ReviewRecord } from '../../types/tikteach';
+import { isClassParticipant, reviewStages } from '../../utils/classAccess';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -326,12 +328,9 @@ export const AccountSettingsPage: React.FC = () => {
 /* ============================================================================
  * PG-12 · XÁC NHẬN SAU DẠY THỬ (BLIND CONFIRMATION)
  * ========================================================================== */
-export const PostTrialConfirmationPage: React.FC<{ classId: string }> = ({ classId }) => {
+export const PostTrialConfirmationPage: React.FC<{ cls: ClassPosting }> = ({ cls }) => {
+  const classId = cls.id;
   const { state, submitPostTrialConfirmation, navigate } = useTikTeach();
-  const cls =
-    state.classes.find((c) => c.id === classId) ||
-    state.classes.find((c) => c.status === 'Chờ dạy thử') ||
-    state.classes[0];
   const logs = state.trialLogs.filter((l) => l.classId === cls.id);
 
   const activeSide: 'parent' | 'tutor' = state.currentRole === 'tutor' ? 'tutor' : 'parent';
@@ -727,7 +726,8 @@ export const NotificationsPage: React.FC = () => {
 /* ============================================================================
  * PG-21 · TIN NHẮN TRONG LỚP
  * ========================================================================== */
-export const ClassMessagingPage: React.FC<{ classId: string }> = ({ classId }) => {
+export const ClassMessagingPage: React.FC<{ cls: ClassPosting }> = ({ cls }) => {
+  const classId = cls.id;
   const {
     state,
     sendClassMessage,
@@ -738,11 +738,6 @@ export const ClassMessagingPage: React.FC<{ classId: string }> = ({ classId }) =
     wsConnected,
     viewSimMode,
   } = useTikTeach();
-
-  const cls =
-    state.classes.find((c) => c.id === classId) ||
-    state.classes.find((c) => Boolean(c.unlockedAt)) ||
-    state.classes[0];
 
   const isUnlocked =
     Boolean(cls.unlockedAt) ||
@@ -1009,10 +1004,7 @@ export const ClassMessagingPage: React.FC<{ classId: string }> = ({ classId }) =
 export const DisputesPage: React.FC = () => {
   const { state, submitDispute, supplementDispute } = useTikTeach();
   const [selectedClassId, setClassId] = useState('');
-  const eligibleClasses = state.classes.filter((item) =>
-    (state.currentRole === 'parent' && Boolean(state.currentParentId) && item.parentId === state.currentParentId) ||
-    (state.currentRole === 'tutor' && Boolean(state.currentTutorId) && item.assignedTutorId === state.currentTutorId)
-  );
+  const eligibleClasses = state.classes.filter((item) => isClassParticipant(state, item));
   const classId = eligibleClasses.some((item) => item.id === selectedClassId) ? selectedClassId : '';
   const [sending, setSending] = useState(false);
   const [category, setCategory] = useState('Gia sư vắng mặt hoặc đến trễ buổi dạy thử');
@@ -1250,27 +1242,28 @@ export const DisputesPage: React.FC = () => {
  * ========================================================================== */
 export const RatingsAndReputationPage: React.FC = () => {
   const { state, submitReview } = useTikTeach();
-  const eligibleClasses = state.classes.filter((c) =>
-    ['Dạy chính thức', 'Đã kết thúc'].includes(c.status)
-  );
-  const [selectedClassId, setSelectedClassId] = useState(eligibleClasses[0]?.id || '');
-  const [rating, setRating] = useState<number>(5);
+  const activeAccount = state.accounts.find((account) => account.id === state.currentAccountId);
+  const eligibleClasses = state.classes.filter((cls) => isClassParticipant(state, cls) && cls.assignedTutorId)
+    .flatMap((cls) => reviewStages(cls, state.trialLogs).map((stage) => ({ cls, stage, key: cls.id + '/' + stage })))
+    .filter(({ cls, stage }) => !state.reviews.some((review) =>
+      review.classId === cls.id && review.stage === stage && review.fromAccountId === activeAccount?.id
+    ));
+  const [selectedClassId, setSelectedClassId] = useState('');
+  const selected = eligibleClasses.find((item) => item.key === selectedClassId);
+  const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
   const [submittedOk, setSubmittedOk] = useState(false);
+  const [sendingReview, setSendingReview] = useState(false);
+  const [reviewError, setReviewError] = useState('');
 
-  const activeAccount =
-    state.accounts.find((a) =>
-      state.currentRole === 'tutor'
-        ? a.id === state.tutors.find((t) => t.id === state.currentTutorId)?.userId
-        : a.id === state.currentParentId
-    ) || state.accounts[0];
+  if (!activeAccount) return <p className="m-6">Đăng nhập để xem điểm uy tín và đánh giá của bạn.</p>;
 
   return (
     <div className="mx-auto max-w-[1000px] px-4 py-8 sm:px-6 space-y-6">
       <div className="border-b border-[#D8DFDC] pb-5">
         <h1 className="text-[32px] font-bold text-[#0F241D]">Đánh giá và điểm uy tín</h1>
         <p className="mt-1 text-[16px] text-[#51605A]">
-          Đánh giá bên còn lại sau khi lớp đạt trạng thái Dạy chính thức hoặc Đã kết thúc.
+          Chọn lớp và giai đoạn em đã tham gia để gửi đánh giá.
         </p>
       </div>
 
@@ -1300,27 +1293,35 @@ export const RatingsAndReputationPage: React.FC = () => {
       {/* Rating Form */}
       <section className="rounded-xl border border-[#D8DFDC] bg-white p-6 shadow-[var(--shadow-surface)]">
         <h2 className="font-display text-[21px] font-bold text-[#0F241D]">Đánh giá lớp đủ điều kiện</h2>
+        {submittedOk && <p role="status" className="mt-2 text-sm font-semibold text-[#1B5E4A]">Đã gửi đánh giá thành công.</p>}
         {eligibleClasses.length === 0 ? (
           <p className="mt-3 text-[15px] text-[#51605A]">
-            Chưa có lớp đủ điều kiện đánh giá. Bạn có thể gửi đánh giá ngay khi lớp đạt trạng thái Dạy chính thức hoặc Đã kết thúc.
+            Chưa có giai đoạn nào đủ điều kiện để gửi thêm đánh giá.
           </p>
         ) : (
           <form
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
-              if (!selectedClassId || !comment.trim()) return;
-              submitReview({ classId: selectedClassId, rating, comment: comment.trim() });
-              setComment('');
-              setSubmittedOk(true);
+              if (!selected || !comment.trim() || sendingReview) return;
+              setSendingReview(true);
+              setReviewError('');
+              setSubmittedOk(false);
+              try {
+                const result = await submitReview({ classId: selected.cls.id, stage: selected.stage, rating, comment: comment.trim() });
+                if (!result.ok) {
+                  setReviewError(result.error || 'Chưa thể gửi đánh giá.');
+                  return;
+                }
+                setComment('');
+                setSelectedClassId('');
+                setSubmittedOk(true);
+              } finally {
+                setSendingReview(false);
+              }
             }}
             className="mt-4 space-y-4"
           >
-            {submittedOk && (
-              <div role="status" className="flex items-center gap-2 rounded-lg border border-[#235699] bg-[#EBF2FB] p-3 text-[14px] font-semibold text-[#235699]">
-                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                <span>Đã gửi đánh giá thành công.</span>
-              </div>
-            )}
+            {reviewError && <p role="alert" className="text-sm text-[#C22E2E]">{reviewError}</p>}
 
             <div>
               <label htmlFor="rv-cls" className="block text-[14px] font-semibold text-[#0F241D]">
@@ -1328,14 +1329,13 @@ export const RatingsAndReputationPage: React.FC = () => {
               </label>
               <select
                 id="rv-cls"
-                value={selectedClassId}
+                value={selected?.key || ''}
                 onChange={(e) => setSelectedClassId(e.target.value)}
                 className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#D8DFDC] bg-white px-3 text-[15px]"
               >
-                {eligibleClasses.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.code} · {c.subject} {c.grade} ({c.status})
-                  </option>
+                <option value="">Chọn lớp và giai đoạn</option>
+                {eligibleClasses.map(({ cls, stage, key }) => (
+                  <option key={key} value={key}>{cls.code} · {cls.subject} {cls.grade} · {stage}</option>
                 ))}
               </select>
             </div>
@@ -1380,6 +1380,7 @@ export const RatingsAndReputationPage: React.FC = () => {
 
             <button
               type="submit"
+              disabled={!selected || sendingReview || !comment.trim()}
               className="tt-press min-h-[44px] rounded-lg bg-[#0F241D] px-6 text-[15px] font-semibold text-white hover:bg-[#1B5E4A]"
             >
               Gửi đánh giá
