@@ -93,6 +93,21 @@ function getAccessToken(session: ZohoSession): Promise<string> {
   return session.pending;
 }
 
+function zohoDiagnostic(value: unknown, sensitive: string[]): string | undefined {
+  if (typeof value !== 'string' || !value.trim()) return undefined;
+  let redacted = value.slice(0, 1000);
+  for (const secret of sensitive) {
+    if (secret) redacted = redacted.replaceAll(secret, '[redacted]');
+  }
+  return redacted
+    .replace(/[^\s<>"']+@[^\s<>"']+/g, '[email]')
+    .replace(/https?:\/\/[^\s<>"']+/g, '[url]')
+    .replace(/[A-Za-z0-9._+/=-]{15,}/g, '[id]')
+    .replace(/\d{6,}/g, '[number]')
+    .replace(/[\r\n\t]/g, ' ')
+    .slice(0, 240);
+}
+
 export async function sendWithZoho(
   config: ZohoMailConfig,
   message: { to: string; subject: string; text: string },
@@ -118,10 +133,19 @@ export async function sendWithZoho(
     signal: AbortSignal.timeout(12_000),
   });
   if (response.status === 401 && session.token === token) session.token = undefined;
-  const result = await response.json().catch(() => null);
+  const contentType = response.headers.get('content-type')?.split(';', 1)[0];
+  const rawResponse = await response.text();
+  let result;
+  try {
+    result = JSON.parse(rawResponse);
+  } catch {
+    result = null;
+  }
   const code = Number(result?.status?.code);
   if (!response.ok) {
-    const safeDetail = [result?.status?.description, result?.data?.errorCode, result?.data?.moreInfo, result?.data?.message]
+    const safeDetail = [result?.status?.description, result?.data?.errorCode, result?.data?.moreInfo, result?.data?.message,
+      result?.data?.errorMessage, result?.message, result?.error, result?.description, typeof result?.data === 'string' ? result.data : null,
+      !result && contentType === 'text/plain' ? rawResponse : null]
       .filter((value): value is string => typeof value === 'string')
       .join(' ');
     const knownReasons = [
@@ -137,7 +161,13 @@ export async function sendWithZoho(
       Number.isInteger(code) && code !== response.status ? `STATUS_${code}` : null,
       reason,
     ].filter(Boolean).join('_');
-    console.error('[mail] Zoho send response', response.status, detail || 'NO_CLASSIFIED_DETAIL');
+    const diagnostic = zohoDiagnostic(safeDetail, [
+      config.clientId, config.clientSecret, config.refreshToken, token, config.accountId,
+      config.from, message.to, message.subject, message.text,
+    ]);
+    console.error('[mail] Zoho send response', response.status, detail || 'NO_CLASSIFIED_DETAIL', {
+      contentType, diagnostic, requestId: response.headers.get('x-request-id') || undefined,
+    });
     throw zohoError(`ZOHO_MAIL_HTTP_${response.status}`);
   }
   if (!Number.isInteger(code) || code < 200 || code >= 300) {
