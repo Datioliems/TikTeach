@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {getPaymentMode} from '../server/payments';
+for (const k of Object.keys(process.env)) if (/^(SEPAY_|PAYMENT_)/.test(k)) delete process.env[k];
+Object.assign(process.env,{SEPAY_TEST_CLASS_CODES:'*', SEPAY_LIVE_CLASS_CODE:'LIVE-001',SEPAY_TEST_ACCOUNT_NUMBER:'00000000'});
+assert.equal(getPaymentMode('TT-2026-24'),'unavailable');
+process.env.SEPAY_TEST_WEBHOOK_SECRET='test-only';
+for(const code of ['TT-2026-24','TT-2027-01']) assert.equal(getPaymentMode(code),'sepay-test');
+assert.equal(getPaymentMode('LIVE-001'),'unavailable');
+Object.assign(process.env,{SEPAY_LIVE_BANK_BIN:'000000',SEPAY_LIVE_BANK_NAME:'Test',SEPAY_LIVE_BANK_ACCOUNT_NUMBER:'00000000',SEPAY_LIVE_BANK_ACCOUNT_NAME:'Test',SEPAY_LIVE_WEBHOOK_SECRET:'test-only'});
+assert.equal(getPaymentMode('LIVE-001'),'vietqr');
+process.env.SEPAY_TEST_CLASS_CODES='TT-2026-24';
+assert.equal(getPaymentMode('TT-2027-01'),'unavailable');
+console.log('PASS: demo wildcard, missing credentials, pilot isolation, allowlist');
+process.env.SEPAY_TEST_CLASS_CODES='*, LIVE-001'; assert.equal(getPaymentMode('LIVE-001'),'vietqr'); assert.equal(getPaymentMode(''),'unavailable');

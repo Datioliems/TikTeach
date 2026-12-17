@@ -34,8 +34,12 @@ function getPaymentBank(prefix = 'PAYMENT') {
 
 export function getPaymentMode(classCode: string): PaymentMode {
   const sepayTestClasses = (process.env.SEPAY_TEST_CLASS_CODES || '').split(',').map((code) => code.trim());
-  if (sepayTestClasses.includes(classCode)) return getSepayTestConfig() ? 'sepay-test' : 'unavailable';
+  if (!classCode?.trim()) return 'unavailable';
+  // Never downgrade the live pilot to a test payment, even if its configuration is incomplete.
   if (getSepayLiveClassCode() === classCode) return getSepayLiveConfig() ? 'vietqr' : 'unavailable';
+  if (sepayTestClasses.includes('*') || sepayTestClasses.includes(classCode)) {
+    return getSepayTestConfig() ? 'sepay-test' : 'unavailable';
+  }
   const sandboxClasses = (process.env.PAYMENT_SANDBOX_CLASS_CODES || '').split(',').map((code) => code.trim());
   if (process.env.PAYMENT_SANDBOX_ENABLED === 'true' &&
       (sandboxClasses.includes(classCode) || (!process.env.DATABASE_URL && process.env.RENDER !== 'true'))) {
