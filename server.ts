@@ -2108,6 +2108,7 @@ async function startServer() {
     tutor.ocrExtractedAt = undefined;
     tutor.ocrConfidenceNote = undefined;
     tutor.ocrFields = [];
+    tutor.maskedCccd = 'Chưa cập nhật';
     tutor.submissionNo = (tutor.submissionNo || 0) + 1;
     pushTutorHistory(tutor, 'Nộp hồ sơ', tutor.fullName, 'Đã nộp hồ sơ và ảnh CCCD');
 
@@ -2242,7 +2243,6 @@ async function startServer() {
     tutor.ocrStatus = 'Chuyển kiểm duyệt thủ công';
     tutor.ocrExtractedAt = undefined;
     tutor.ocrConfidenceNote = undefined;
-    tutor.ocrFields = [];
     tutor.ocrNote = 'Gia sư đã gửi ảnh căn cước để kiểm duyệt thủ công.';
     tutor.submissionNo = (tutor.submissionNo || 0) + 1;
     pushTutorHistory(tutor, 'Nộp hồ sơ', tutor.fullName, 'Gửi kiểm duyệt thủ công');
@@ -3784,6 +3784,7 @@ async function startServer() {
         {field:'Ngày sinh', declared:dob, extracted:result.dateOfBirth || NOT_READ, matched:!!result.dateOfBirth && normalizeOcrDate(dob)===result.dateOfBirth},
         {field:'Số định danh', declared:declared('Số định danh'), extracted:num, matched:false},
       ];
+      if (result.idNumber) tutor.maskedCccd = num;
       tutor.ocrExtractedAt = new Date().toISOString();
       tutor.ocrConfidenceNote = 'OCR cục bộ • Kiểm tra dấu tiếng Việt và đối chiếu số định danh trên ảnh trước khi duyệt.';
       pushTutorHistory(tutor, 'OCR', actor.name, tutor.ocrStatus, 'Đọc ảnh cục bộ, chờ đối chiếu');

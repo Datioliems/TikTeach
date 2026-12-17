@@ -271,6 +271,7 @@ try {
     const scanned = response.state.tutors.find((t:any)=>t.id===ocrTutor.id);
     assert(scanned.ocrExtractedAt);
     assert.equal(scanned.ocrStatus,'Chuyển kiểm duyệt thủ công');
+    assert.equal(scanned.ocrFields[0].matched, false);
     assert(scanned.ocrFields[0].extracted.includes('VĂN MẪU'));
     assert.equal(scanned.ocrFields[1].extracted,'12/05/2001');
     assert.equal(scanned.ocrFields[2].extracted,'000•••••0000');
