@@ -16,7 +16,9 @@ import { ClassPosting } from '../types/tikteach';
 import { formatVnd } from '../utils/format';
 import {
   HANOI_GEO_POINTS,
-  calculateCoordsCommute,
+  estimateClassCommute,
+  haversineKm,
+  isClassOpenForApplications,
   findHanoiPoint,
   findNearestHanoiDistrict,
   getClassGeoLocation,
@@ -29,18 +31,16 @@ export interface OsmClassMapProps {
   onOriginChange: (district: string) => void;
   maxDistanceKm: number | null;
   onMaxDistanceChange: (km: number | null) => void;
-  classes?: ClassPosting[];
+  classes: ClassPosting[];
   activeSubject?: string;
   onSubjectChange?: (subject: string) => void;
-  modeFilter?: string;
 }
 
 interface PlottedClassItem {
   cls: ClassPosting;
-  geo: { lat: number; lng: number; streetHint: string };
+  geo: { lat: number; lng: number };
   commute: { km: number; minutes: number; band: 'Rất gần' | 'Thuận tiện' | 'Xa hơn' };
   appCount: number;
-  withinRadius: boolean;
 }
 
 const RADIUS_OPTIONS: { label: string; value: number | null }[] = [
@@ -59,7 +59,6 @@ function createClassPinElement(
   wrapper.className = [
     'tt-osm-class-pin',
     isSelected ? 'is-selected' : '',
-    item.cls.mode === 'Trực tuyến' ? 'is-online' : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -106,62 +105,27 @@ export const OsmClassMap: React.FC<OsmClassMapProps> = ({
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
-  const radiusLayerRef = useRef<L.Circle | null>(null);
   const originMarkerRef = useRef<L.Marker | null>(null);
 
-  const [gpsOrigin, setGpsOrigin] = useState<{ lat: number; lng: number } | null>(null);
   const [locating, setLocating] = useState(false);
   const [geoStatus, setGeoStatus] = useState('');
   const [tileNotice, setTileNotice] = useState(false);
-  const [localSubject, setLocalSubject] = useState<string>(activeSubject);
-  const [includeOnline, setIncludeOnline] = useState(true);
   const [selectedClassId, setSelectedClassId] = useState<string>('');
 
-  useEffect(() => {
-    setLocalSubject(activeSubject);
-  }, [activeSubject]);
-
   const originDistrictGeo = useMemo(() => findHanoiPoint(originDistrict), [originDistrict]);
-  const originPoint = useMemo(
-    () =>
-      gpsOrigin
-        ? { lat: gpsOrigin.lat, lng: gpsOrigin.lng, label: `Vị trí GPS gần ${originDistrictGeo.id}` }
-        : { lat: originDistrictGeo.lat, lng: originDistrictGeo.lng, label: originDistrictGeo.name },
-    [gpsOrigin, originDistrictGeo]
-  );
-
-  const sourceClasses = useMemo(() => {
-    if (classes) return classes;
-    return state.classes.filter((c) => c.moderationStatus === 'Đã duyệt' && c.status !== 'Đã hủy');
-  }, [classes, state.classes]);
+  const originPoint = originDistrictGeo;
 
   const plottedClasses = useMemo<PlottedClassItem[]>(() => {
-    return sourceClasses
-      .filter((c) => {
-        if (!includeOnline && c.mode === 'Trực tuyến') return false;
-        if (localSubject !== 'Tất cả' && localSubject !== 'Trực tuyến' && c.subject !== localSubject) {
-          return false;
-        }
-        if (localSubject === 'Trực tuyến' && c.mode !== 'Trực tuyến') return false;
-        return true;
-      })
-      .map((cls) => {
-        const geo = getClassGeoLocation(cls);
-        const commute = calculateCoordsCommute(originPoint, geo);
-        const withinRadius =
-          maxDistanceKm === null || cls.mode === 'Trực tuyến' || commute.km <= maxDistanceKm;
-        const appCount = state.applications.filter((a) => a.classId === cls.id).length;
-        return {
-          cls,
-          geo,
-          commute,
-          appCount,
-          withinRadius,
-        };
-      })
-      .filter((item) => item.withinRadius)
-      .sort((a, b) => a.commute.km - b.commute.km);
-  }, [sourceClasses, includeOnline, localSubject, originPoint, maxDistanceKm, state.applications]);
+    return classes.flatMap((cls) => {
+      if (!isClassOpenForApplications(cls)) return [];
+      const commute = estimateClassCommute(originDistrict, cls);
+      if (!commute || (maxDistanceKm !== null && commute.km > maxDistanceKm)) return [];
+      const geo = getClassGeoLocation(cls);
+      if (!geo) return [];
+      const appCount = state.applications.filter((application) => application.classId === cls.id).length;
+      return [{ cls, geo, commute, appCount }];
+    }).sort((a, b) => a.commute.km - b.commute.km);
+  }, [classes, originDistrict, maxDistanceKm, state.applications]);
 
   const selectedItem = useMemo(() => {
     return (
@@ -225,7 +189,6 @@ export const OsmClassMap: React.FC<OsmClassMapProps> = ({
       map.remove();
       mapInstanceRef.current = null;
       markersLayerRef.current = null;
-      radiusLayerRef.current = null;
       originMarkerRef.current = null;
     };
   }, []);
@@ -238,7 +201,7 @@ export const OsmClassMap: React.FC<OsmClassMapProps> = ({
     map.setView([originPoint.lat, originPoint.lng], zoom, { animate: true });
   }, [originPoint.lat, originPoint.lng, maxDistanceKm]);
 
-  // Sync origin marker, radius circle, and surrounding class pins
+  // Sync the origin and class pins
   useEffect(() => {
     const map = mapInstanceRef.current;
     const markersLayer = markersLayerRef.current;
@@ -246,24 +209,9 @@ export const OsmClassMap: React.FC<OsmClassMapProps> = ({
 
     markersLayer.clearLayers();
 
-    if (radiusLayerRef.current) {
-      radiusLayerRef.current.remove();
-      radiusLayerRef.current = null;
-    }
     if (originMarkerRef.current) {
       originMarkerRef.current.remove();
       originMarkerRef.current = null;
-    }
-
-    if (maxDistanceKm !== null) {
-      radiusLayerRef.current = L.circle([originPoint.lat, originPoint.lng], {
-        radius: maxDistanceKm * 1000,
-        color: '#1B5E4A',
-        weight: 1.5,
-        dashArray: '6 5',
-        fillColor: '#1B5E4A',
-        fillOpacity: 0.08,
-      }).addTo(map);
     }
 
     const originIcon = L.divIcon({
@@ -277,7 +225,7 @@ export const OsmClassMap: React.FC<OsmClassMapProps> = ({
       icon: originIcon,
       zIndexOffset: 900,
     })
-      .bindTooltip(originPoint.label, { direction: 'top', offset: [0, -12] })
+      .bindTooltip(originPoint.name, { direction: 'top', offset: [0, -12] })
       .addTo(map);
 
     plottedClasses.forEach((item) => {
@@ -314,10 +262,13 @@ export const OsmClassMap: React.FC<OsmClassMapProps> = ({
       (pos) => {
         const { latitude, longitude } = pos.coords;
         const nearest = findNearestHanoiDistrict(latitude, longitude);
-        setGpsOrigin({ lat: latitude, lng: longitude });
-        onOriginChange(nearest.id);
         setLocating(false);
-        setGeoStatus(`Đã định vị vị trí thực tế (gần ${nearest.name}).`);
+        if (haversineKm(latitude, longitude, nearest.lat, nearest.lng) > 8) {
+          setGeoStatus('Vị trí của bạn nằm ngoài khu vực Hà Nội có dữ liệu bản đồ. Có thể chọn điểm xuất phát thủ công.');
+          return;
+        }
+        onOriginChange(nearest.id);
+        setGeoStatus('Đã chọn mốc khu vực ' + nearest.id + ' để bản đồ và danh sách cùng ước tính khoảng cách.');
       },
       () => {
         setLocating(false);
@@ -362,10 +313,10 @@ export const OsmClassMap: React.FC<OsmClassMapProps> = ({
           <MapPin className="mt-0.5 h-5 w-5 shrink-0 text-[#C84B28]" aria-hidden="true" />
           <div>
             <h2 className="font-display text-[20px] font-bold leading-snug text-[#0F241D]">
-              Bản đồ lớp học xung quanh bạn
+              Bản đồ lớp học trực tiếp ở Hà Nội
             </h2>
             <p className="mt-0.5 text-[14px] text-[#51605A]">
-              Chạm vào từng điểm lớp trên bản đồ đường phố để xem khoảng cách, học phí và nhận lớp
+              Chỉ hiện lớp trực tiếp còn tuyển trong khu vực có dữ liệu. Ghim là vị trí ước tính theo khu vực, địa chỉ học cụ thể do hai bên trao đổi.
             </p>
           </div>
         </div>
@@ -373,13 +324,12 @@ export const OsmClassMap: React.FC<OsmClassMapProps> = ({
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
           <div className="flex items-center gap-2">
             <label htmlFor="osm-origin-district" className="shrink-0 text-[14px] font-semibold text-[#51605A]">
-              Vị trí của bạn:
+              Điểm xuất phát:
             </label>
             <select
               id="osm-origin-district"
               value={originDistrictGeo.id}
               onChange={(e) => {
-                setGpsOrigin(null);
                 setGeoStatus('');
                 onOriginChange(e.target.value);
               }}
@@ -408,8 +358,8 @@ export const OsmClassMap: React.FC<OsmClassMapProps> = ({
       {/* Radius + Subject Strip */}
       <div className="flex flex-col gap-3 border-b border-[#D8DFDC] bg-white px-4 py-3 sm:px-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Bán kính tìm lớp quanh bạn">
-            <span className="text-[13px] font-semibold text-[#51605A]">Bán kính:</span>
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Giới hạn khoảng cách ước tính">
+            <span className="text-[13px] font-semibold text-[#51605A]">Khoảng cách ước tính:</span>
             {RADIUS_OPTIONS.map((opt) => {
               const active = maxDistanceKm === opt.value;
               return (
@@ -429,15 +379,6 @@ export const OsmClassMap: React.FC<OsmClassMapProps> = ({
             })}
           </div>
 
-          <label className="inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-lg border border-[#D8DFDC] bg-[#F6F8F7] px-3 text-[13px] font-semibold text-[#0F241D]">
-            <input
-              type="checkbox"
-              checked={includeOnline}
-              onChange={(e) => setIncludeOnline(e.target.checked)}
-              className="h-4 w-4 accent-[#235699]"
-            />
-            <span>Hiện cả lớp trực tuyến</span>
-          </label>
         </div>
 
         {onSubjectChange && (
@@ -447,12 +388,9 @@ export const OsmClassMap: React.FC<OsmClassMapProps> = ({
               <button
                 key={sub}
                 type="button"
-                onClick={() => {
-                  setLocalSubject(sub);
-                  onSubjectChange(sub);
-                }}
+                onClick={() => onSubjectChange(sub)}
                 className={`tt-press shrink-0 min-h-[34px] rounded-lg px-3 text-[13px] font-semibold ${
-                  localSubject === sub
+                  activeSubject === sub
                     ? 'bg-[#1B5E4A] text-white'
                     : 'border border-[#D8DFDC] bg-white text-[#0F241D] hover:bg-[#ECEFED]'
                 }`}
@@ -513,15 +451,11 @@ export const OsmClassMap: React.FC<OsmClassMapProps> = ({
             <div className="flex flex-wrap items-center gap-3.5">
               <span className="inline-flex items-center gap-1.5 font-semibold text-[#0F241D]">
                 <span className="h-3 w-3 rounded-full border-2 border-white bg-[#1B5E4A] ring-1 ring-[#1B5E4A]" />
-                Vị trí của bạn
+                Điểm xuất phát theo khu vực
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-3 w-4 rounded border border-[#0F241D] bg-white" />
                 Lớp trực tiếp
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-3 w-4 rounded border border-[#235699] bg-white" />
-                Trực tuyến
               </span>
               <span className="inline-flex items-center gap-1.5 font-semibold text-[#C84B28]">
                 <span className="h-3 w-4 rounded bg-[#C84B28]" />
@@ -535,7 +469,7 @@ export const OsmClassMap: React.FC<OsmClassMapProps> = ({
 
           {tileNotice && (
             <div className="border-t border-[#F0C4B4] bg-[#FDF0EA] px-4 py-2 text-[12px] text-[#9A3412]">
-              Nền bản đồ OpenStreetMap đang tải chậm, vị trí lớp và khoảng cách vẫn hiển thị chính xác.
+              Nền bản đồ đang tải chậm. Vị trí ghim và khoảng cách chỉ là ước tính theo khu vực.
             </div>
           )}
         </div>
@@ -581,12 +515,10 @@ export const OsmClassMap: React.FC<OsmClassMapProps> = ({
                   </p>
                 </div>
                 <div>
-                  <span className="text-[#51605A]">Khoảng cách đi xe</span>
+                  <span className="text-[#51605A]">Khoảng cách ước tính</span>
                   <p className="font-mono-tabular mt-0.5 flex items-center gap-1 text-[15px] font-bold text-[#1B5E4A]">
                     <Navigation className="h-3.5 w-3.5 text-[#C84B28]" aria-hidden="true" />
-                    {selectedItem.cls.mode === 'Trực tuyến'
-                      ? 'Dạy trực tuyến'
-                      : `${selectedItem.commute.km} km · ~${selectedItem.commute.minutes} phút`}
+                    {selectedItem.commute.km} km · khoảng {selectedItem.commute.minutes} phút
                   </p>
                 </div>
               </div>
@@ -595,7 +527,7 @@ export const OsmClassMap: React.FC<OsmClassMapProps> = ({
                 <div className="flex items-start gap-2 text-[#0F241D]">
                   <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#1B5E4A]" aria-hidden="true" />
                   <span>
-                    <strong>{selectedItem.cls.district}</strong> · Khu {selectedItem.geo.streetHint}
+                    <strong>{selectedItem.cls.district}</strong> · Vị trí ước tính
                   </span>
                 </div>
                 <div className="flex items-start gap-2 text-[#51605A]">
@@ -628,7 +560,7 @@ export const OsmClassMap: React.FC<OsmClassMapProps> = ({
             </div>
           ) : (
             <div className="border-b border-[#D8DFDC] bg-white p-5 text-[14px] text-[#51605A]">
-              Chưa có lớp nào nằm trong bán kính đang chọn. Thử tăng bán kính hoặc chọn môn khác.
+              Không có lớp trực tiếp còn tuyển trên bản đồ với bộ lọc hiện tại.
             </div>
           )}
 
@@ -656,7 +588,7 @@ export const OsmClassMap: React.FC<OsmClassMapProps> = ({
                         {item.cls.subject} {item.cls.grade} · {item.cls.district}
                       </p>
                       <p className="truncate text-[12px] text-[#51605A]">
-                        {item.geo.streetHint} · {item.cls.mode}
+                        Vị trí ước tính · {item.cls.mode}
                       </p>
                     </div>
                     <div className="shrink-0 text-right">
@@ -664,9 +596,7 @@ export const OsmClassMap: React.FC<OsmClassMapProps> = ({
                         {formatVnd(item.cls.feePerSession)}
                       </p>
                       <p className="font-mono-tabular text-[12px] font-semibold text-[#1B5E4A]">
-                        {item.cls.mode === 'Trực tuyến'
-                          ? 'Online'
-                          : `${item.commute.km} km · ~${item.commute.minutes}p`}
+                        Khoảng {item.commute.km} km · {item.commute.minutes} phút
                       </p>
                     </div>
                   </button>

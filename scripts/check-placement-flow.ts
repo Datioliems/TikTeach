@@ -1,3 +1,4 @@
+import { estimateClassCommute, getClassGeoLocation, isClassOpenForApplications } from '../src/utils/hanoiMap';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -46,6 +47,19 @@ const expired = {
   selectedTutorIds: tutors.map(({ tutor }) => tutor.id), assignedTutorId: tutors[0].tutor.id,
   activeOfferId: 'expired-offer', paymentDeadline: '2000-01-01T00:00:00Z',
 };
+const mapTime = Date.parse('2026-12-17T12:00:00Z');
+const openClass = { ...cls, district: 'Cầu Giấy', mode: 'Trực tiếp' as const,
+  applicationOpenAt: '2026-12-17T00:00:00Z', applicationDeadline: '2026-12-18T00:00:00Z' };
+assert.equal(isClassOpenForApplications(openClass, mapTime), true);
+assert.equal(isClassOpenForApplications(expired, mapTime), false);
+assert.equal(isClassOpenForApplications({ ...openClass, applicationDeadline: '2026-12-17T01:00:00Z' }, mapTime), false);
+assert.equal(isClassOpenForApplications({ ...openClass, applicationOpenAt: '2026-12-17T13:00:00Z' }, mapTime), false);
+assert.equal(estimateClassCommute('Cầu Giấy', { ...openClass, mode: 'Trực tuyến' }), null);
+assert.equal(estimateClassCommute('Cầu Giấy', { ...openClass, district: 'Hải Châu, Đà Nẵng' }), null);
+assert.equal(getClassGeoLocation({ ...openClass, district: 'Hải Châu, Đà Nẵng' }), null);
+assert.equal(estimateClassCommute('Cầu Giấy', openClass)?.km, 1.4);
+assert(getClassGeoLocation(openClass));
+
 const sepayClass = { ...cls, id: 'test-sepay', code: 'TEST-SEPAY' };
 const agedStart = new Date(Date.now() - 21 * DAY_MS).toISOString();
 const agedClass = {

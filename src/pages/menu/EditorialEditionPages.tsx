@@ -68,7 +68,7 @@ import {
 import { OsmClassMap } from '../../components/OsmClassMap';
 import { TuitionAnalyticsCharts } from '../../components/TuitionAnalyticsCharts';
 import { Breadcrumbs, DeadlineText, ResilientImage, StateGuard, StatusBadge } from '../../components/ui/SharedUI';
-import { HANOI_GEO_POINTS, calculateHanoiCommute, findHanoiPoint, isMappedHanoiDistrict } from '../../utils/hanoiMap';
+import { HANOI_GEO_POINTS, estimateClassCommute, isClassOpenForApplications } from '../../utils/hanoiMap';
 import { getClassCoverImage } from '../../utils/textbookCovers';
 
 export type ShellVariant = 'public' | 'parent' | 'tutor' | 'admin';
@@ -1599,7 +1599,6 @@ export const EditorialClassCatalogPage: React.FC = () => {
     ...HANOI_GEO_POINTS.map((point) => point.id),
     ...state.classes.filter((item) => item.moderationStatus === 'Đã duyệt' && item.district).map((item) => item.district),
   ])];
-  const originGeo = useMemo(() => findHanoiPoint(originDistrict), [originDistrict]);
 
   const matchesClassGrade = (clsGrade: string, filter: string) => {
     if (filter === 'Tất cả') return true;
@@ -1621,14 +1620,8 @@ export const EditorialClassCatalogPage: React.FC = () => {
 
   const filteredClasses = useMemo(() => {
     const enriched = state.classes
-      .filter((c) => c.moderationStatus === 'Đã duyệt' && c.status !== 'Đã hủy')
-      .map((c) => ({
-        cls: c,
-        commute:
-          c.mode === 'Trực tuyến'
-            ? { km: 0, minutes: 0, band: 'Rất gần' as const }
-            : isMappedHanoiDistrict(c.district) ? calculateHanoiCommute(originGeo, c.district) : null,
-      }))
+      .filter((cls) => isClassOpenForApplications(cls))
+      .map((cls) => ({ cls, commute: estimateClassCommute(originDistrict, cls) }))
       .filter(({ cls: c, commute }) => {
         if (activeCategory === 'Trực tuyến' && c.mode !== 'Trực tuyến') return false;
         if (
@@ -1679,7 +1672,7 @@ export const EditorialClassCatalogPage: React.FC = () => {
     feeRangeFilter,
     keyword,
     sortBy,
-    originGeo,
+    originDistrict,
     maxDistanceKm,
   ]);
 
@@ -1706,7 +1699,7 @@ export const EditorialClassCatalogPage: React.FC = () => {
       ? [{ key: 'mode', label: modeFilter, onRemove: () => { captureFlip(); setModeFilter('Tất cả'); } }]
       : []),
     ...(maxDistanceKm !== null
-      ? [{ key: 'radius', label: `Bán kính ≤ ${maxDistanceKm} km từ ${originDistrict}`, onRemove: () => { captureFlip(); setMaxDistanceKm(null); } }]
+      ? [{ key: 'radius', label: `Khoảng cách ước tính ≤ ${maxDistanceKm} km từ ${originDistrict}`, onRemove: () => { captureFlip(); setMaxDistanceKm(null); } }]
       : []),
     ...(feeRangeFilter !== 'Tất cả'
       ? [
@@ -1941,7 +1934,7 @@ export const EditorialClassCatalogPage: React.FC = () => {
         </div>
 
         {/* Mobile-First Quick Distance Radius Bar */}
-        <div className="flex flex-wrap items-center gap-2 border-t border-[#D8DFDC] pt-3" role="group" aria-label="Bán kính di chuyển">
+        <div className="flex flex-wrap items-center gap-2 border-t border-[#D8DFDC] pt-3" role="group" aria-label="Khoảng cách di chuyển ước tính">
           <span className="text-[14px] font-semibold text-[#51605A]">Khoảng cách từ {originDistrict}:</span>
           {[
             { label: 'Mọi khoảng cách', value: null },
@@ -2011,14 +2004,7 @@ export const EditorialClassCatalogPage: React.FC = () => {
               captureFlip();
               setActiveCategory(sub);
             }}
-            classes={state.classes.filter((c) => {
-              if (!isMappedHanoiDistrict(c.district) || c.moderationStatus !== 'Đã duyệt' || c.status === 'Đã hủy') return false;
-              if (!matchesClassGrade(c.grade, gradeFilter)) return false;
-              if (districtFilter !== 'Tất cả' && c.district !== districtFilter) return false;
-              if (modeFilter !== 'Tất cả' && c.mode !== modeFilter) return false;
-              if (!matchesClassFee(c.feePerSession, feeRangeFilter)) return false;
-              return true;
-            })}
+            classes={filteredClasses.map(({ cls }) => cls)}
           />
         </div>
       )}
@@ -2064,7 +2050,7 @@ export const EditorialClassCatalogPage: React.FC = () => {
           onEmptyAction={resetAllFilters}
         >
           <p className="mb-4 font-mono-tabular text-[14px] font-medium text-[#51605A]">
-            Hiển thị {displayedClasses.length} / {filteredClasses.length} lớp (khoảng cách tính từ {originDistrict})
+            Hiển thị {displayedClasses.length} / {filteredClasses.length} lớp còn tuyển. Khoảng cách ước tính từ {originDistrict}.
           </p>
 
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
@@ -2138,7 +2124,7 @@ export const EditorialClassCatalogPage: React.FC = () => {
                           <span className="inline-flex items-center gap-1 font-mono-tabular text-[13px] font-semibold text-[#1B5E4A]">
                             <MapPin className="h-4 w-4 text-[#C84B28]" aria-hidden="true" />
                             <span>
-                              {commute.km} km · ~{commute.minutes} phút
+                              Khoảng {commute.km} km · {commute.minutes} phút
                             </span>
                           </span>
                         )}

@@ -25,7 +25,7 @@ import { OsmClassMap } from '../../components/OsmClassMap';
 import { usePerceivedLoading } from '../../components/ui/EditorialSkeletons';
 import { ResilientImage, StateGuard, StatusBadge } from '../../components/ui/SharedUI';
 import { formatDateVi, formatVnd } from '../../utils/format';
-import { HANOI_GEO_POINTS, calculateHanoiCommute, findHanoiPoint } from '../../utils/hanoiMap';
+import { HANOI_GEO_POINTS, estimateClassCommute, isClassOpenForApplications } from '../../utils/hanoiMap';
 import { getClassCoverImage } from '../../utils/textbookCovers';
 
 /* ============================================================================
@@ -351,18 +351,11 @@ export const ClassSearchPage: React.FC = () => {
   };
 
   const clearAllFilters = () => navigate('/lop-hoc');
-  const originGeo = useMemo(() => findHanoiPoint(originDistrict), [originDistrict]);
 
   const publicClasses = useMemo(() => {
     const filtered = state.classes
-      .filter((c) => c.moderationStatus === 'Đã duyệt' && c.status !== 'Đã hủy')
-      .map((c) => ({
-        cls: c,
-        commute:
-          c.mode === 'Trực tuyến'
-            ? { km: 0, minutes: 0, band: 'Rất gần' as const }
-            : calculateHanoiCommute(originGeo, c.district),
-      }))
+      .filter((cls) => isClassOpenForApplications(cls))
+      .map((cls) => ({ cls, commute: estimateClassCommute(originDistrict, cls) }))
       .filter(({ cls: c, commute }) => {
         if (keyword) {
           const q = keyword.toLowerCase();
@@ -378,7 +371,7 @@ export const ClassSearchPage: React.FC = () => {
         if (grade && c.grade !== grade) return false;
         if (district && c.district !== district) return false;
         if (mode && c.mode !== mode) return false;
-        if (maxDistanceKm !== null && c.mode !== 'Trực tuyến' && commute.km > maxDistanceKm) {
+        if (maxDistanceKm !== null && c.mode !== 'Trực tuyến' && (!commute || commute.km > maxDistanceKm)) {
           return false;
         }
         if (feeTier === 'duoi200' && c.feePerSession >= 200000) return false;
@@ -388,10 +381,10 @@ export const ClassSearchPage: React.FC = () => {
       });
 
     if (sortBy === 'distance') {
-      return [...filtered].sort((a, b) => a.commute.km - b.commute.km);
+      return [...filtered].sort((a, b) => (a.commute?.km ?? Number.MAX_VALUE) - (b.commute?.km ?? Number.MAX_VALUE));
     }
     return filtered;
-  }, [state.classes, keyword, subject, grade, district, mode, feeTier, originGeo, maxDistanceKm, sortBy]);
+  }, [state.classes, keyword, subject, grade, district, mode, feeTier, originDistrict, maxDistanceKm, sortBy]);
 
   const activeChips: { key: string; label: string }[] = [
     ...(keyword ? [{ key: 'tuKhoa', label: `Từ khóa: ${keyword}` }] : []),
@@ -400,7 +393,7 @@ export const ClassSearchPage: React.FC = () => {
     ...(district ? [{ key: 'khuvuc', label: `Khu vực: ${district}` }] : []),
     ...(mode ? [{ key: 'hinhthuc', label: `Hình thức: ${mode}` }] : []),
     ...(maxDistanceKm !== null
-      ? [{ key: 'banKinh', label: `Bán kính ≤ ${maxDistanceKm} km từ ${originDistrict}` }]
+      ? [{ key: 'banKinh', label: `Khoảng cách ước tính ≤ ${maxDistanceKm} km từ ${originDistrict}` }]
       : []),
     ...(feeTier
       ? [
@@ -448,13 +441,7 @@ export const ClassSearchPage: React.FC = () => {
             onMaxDistanceChange={(km) => updateFilter('banKinh', km ? String(km) : '')}
             activeSubject={subject || 'Tất cả'}
             onSubjectChange={(sub) => updateFilter('mon', sub === 'Tất cả' ? '' : sub)}
-            classes={state.classes.filter((c) => {
-              if (c.moderationStatus !== 'Đã duyệt' || c.status === 'Đã hủy') return false;
-              if (grade && c.grade !== grade) return false;
-              if (district && c.district !== district) return false;
-              if (mode && c.mode !== mode) return false;
-              return true;
-            })}
+            classes={publicClasses.map(({ cls }) => cls)}
           />
         </div>
       )}
@@ -597,10 +584,10 @@ export const ClassSearchPage: React.FC = () => {
         <div
           className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#D8DFDC] pt-4"
           role="group"
-          aria-label="Lọc nhanh theo bán kính"
+          aria-label="Lọc theo khoảng cách ước tính"
         >
           <span className="text-[14px] font-semibold text-[#51605A]">
-            Bán kính từ {originDistrict}:
+            Khoảng cách ước tính từ {originDistrict}:
           </span>
           {[
             { label: 'Mọi khoảng cách', value: '' },
@@ -666,7 +653,7 @@ export const ClassSearchPage: React.FC = () => {
           onEmptyAction={clearAllFilters}
         >
           <p className="mb-4 text-[15px] font-medium text-[#51605A] tabular-nums">
-            Hiển thị {Math.min(visibleCount, publicClasses.length)} / {publicClasses.length} bài đăng đã duyệt (tính từ {originDistrict})
+            Hiển thị {Math.min(visibleCount, publicClasses.length)} / {publicClasses.length} lớp còn tuyển. Khoảng cách ước tính từ {originDistrict}.
           </p>
           <div className="grid gap-4 md:grid-cols-2">
             {publicClasses.slice(0, visibleCount).map(({ cls, commute }) => {
@@ -714,11 +701,11 @@ export const ClassSearchPage: React.FC = () => {
                         {formatVnd(cls.feePerSession)}/buổi
                       </span>
                       <span className="text-[#51605A]">{cls.scheduleText}</span>
-                      {cls.mode !== 'Trực tuyến' && (
+                      {commute && (
                         <span className="inline-flex flex-wrap items-center gap-1.5 font-mono-tabular font-semibold text-[#1B5E4A]">
                           <MapPin className="h-4 w-4 text-[#C84B28]" aria-hidden="true" />
                           <span>
-                            {commute.km} km · ~{commute.minutes} phút
+                            Khoảng {commute.km} km · {commute.minutes} phút
                           </span>
                           <span
                             className={`rounded px-2 py-0.5 text-[12px] font-bold ${
