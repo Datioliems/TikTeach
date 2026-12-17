@@ -10,11 +10,24 @@ export function getSepayTestConfig() {
   return secret && accountNumber ? { secret, accountNumber } : undefined;
 }
 
-export function getPaymentBank() {
-  const bin = process.env.PAYMENT_BANK_BIN?.trim() || '';
-  const number = process.env.PAYMENT_BANK_ACCOUNT_NUMBER?.trim() || '';
-  const name = process.env.PAYMENT_BANK_ACCOUNT_NAME?.trim() || '';
-  const bank = process.env.PAYMENT_BANK_NAME?.trim() || '';
+export const SEPAY_LIVE_PILOT_AMOUNT = 10_000;
+
+export function getSepayLiveClassCode() {
+  return process.env.SEPAY_LIVE_CLASS_CODE?.trim();
+}
+
+export function getSepayLiveConfig() {
+  const classCode = getSepayLiveClassCode();
+  const secret = process.env.SEPAY_LIVE_WEBHOOK_SECRET?.trim();
+  const bank = getPaymentBank('SEPAY_LIVE');
+  return classCode && secret && bank ? { classCode, secret, bank, accountNumber: bank.number } : undefined;
+}
+
+function getPaymentBank(prefix = 'PAYMENT') {
+  const bin = process.env[prefix + '_BANK_BIN']?.trim() || '';
+  const number = process.env[prefix + '_BANK_ACCOUNT_NUMBER']?.trim() || '';
+  const name = process.env[prefix + '_BANK_ACCOUNT_NAME']?.trim() || '';
+  const bank = process.env[prefix + '_BANK_NAME']?.trim() || '';
   if (!/^\d{6}$/.test(bin) || !/^\d{4,30}$/.test(number) || !name || !bank) return undefined;
   return { bin, number, name, bank };
 }
@@ -22,6 +35,7 @@ export function getPaymentBank() {
 export function getPaymentMode(classCode: string): PaymentMode {
   const sepayTestClasses = (process.env.SEPAY_TEST_CLASS_CODES || '').split(',').map((code) => code.trim());
   if (sepayTestClasses.includes(classCode)) return getSepayTestConfig() ? 'sepay-test' : 'unavailable';
+  if (getSepayLiveClassCode() === classCode) return getSepayLiveConfig() ? 'vietqr' : 'unavailable';
   const sandboxClasses = (process.env.PAYMENT_SANDBOX_CLASS_CODES || '').split(',').map((code) => code.trim());
   if (process.env.PAYMENT_SANDBOX_ENABLED === 'true' &&
       (sandboxClasses.includes(classCode) || (!process.env.DATABASE_URL && process.env.RENDER !== 'true'))) {
@@ -51,6 +65,7 @@ export interface PaymentIntent {
   offerId?: string;
   sandbox?: boolean;
   sepayTest?: boolean;
+  sepayLive?: boolean;
   failureReason?: string;
   gatewayTxnId?: string;
 }
@@ -79,7 +94,7 @@ export function verifyWebhookSignature(rawBody: string, signature: string | unde
   return expected.length === given.length && crypto.timingSafeEqual(expected, given);
 }
 
-export function verifySepayTestSignature(rawBody: Buffer | undefined, signature: string | undefined, timestamp: string | undefined, secret: string): boolean {
+export function verifySepaySignature(rawBody: Buffer | undefined, signature: string | undefined, timestamp: string | undefined, secret: string): boolean {
   if (!rawBody?.length || !signature || !timestamp || !/^\d{10}$/.test(timestamp) ||
       !/^sha256=[a-f0-9]{64}$/i.test(signature) || Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) return false;
   const expected = crypto.createHmac('sha256', secret).update(`${timestamp}.`).update(rawBody).digest();
@@ -147,11 +162,13 @@ export async function createPaymentIntentRecord(params: {
   offerId?: string;
   sandbox: boolean;
   sepayTest?: boolean;
+  sepayLive?: boolean;
 }): Promise<PaymentIntent> {
   const shortHex = crypto.randomBytes(2).toString('hex').toUpperCase();
   const cleanCode = params.classCode.replace(/[^A-Z0-9]/gi, '').slice(-6);
   const transferCode = `TT${cleanCode}${shortHex}`;
-  const bank = params.sandbox || params.sepayTest ? undefined : getPaymentBank();
+  const bank = params.sandbox || params.sepayTest ? undefined :
+    params.sepayLive ? getSepayLiveConfig()?.bank : getPaymentBank();
   if (!params.sandbox && !params.sepayTest && !bank) throw new Error('Thiếu cấu hình ngân hàng thụ hưởng.');
 
   const qrPayload = bank ? buildVietQrPayload({
@@ -195,5 +212,6 @@ export async function createPaymentIntentRecord(params: {
     offerId: params.offerId,
     sandbox: params.sandbox,
     sepayTest: params.sepayTest || false,
+    sepayLive: params.sepayLive || false,
   };
 }

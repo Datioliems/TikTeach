@@ -38,7 +38,10 @@ import {
   createPaymentIntentRecord,
   getPaymentMode,
   getSepayTestConfig,
-  verifySepayTestSignature,
+  getSepayLiveConfig,
+  getSepayLiveClassCode,
+  SEPAY_LIVE_PILOT_AMOUNT,
+  verifySepaySignature,
   PaymentIntent,
   PaymentMethod,
   verifyWebhookSignature,
@@ -336,6 +339,7 @@ function inviteNextTutor(cls: ClassPosting): boolean {
     if (!candidate) continue;
     const { application, tutor } = candidate;
     const fee = computePlacementFee(cls, application, db.state.config);
+    if (getSepayLiveClassCode() === cls.code) fee.feeAmount = SEPAY_LIVE_PILOT_AMOUNT;
     const hours = cfg(db.state.config, 'offerResponseHours');
     const offer: ClassOffer = {
       id: newId('offer'),
@@ -665,7 +669,7 @@ async function startServer() {
         if ((req as Request).url?.startsWith('/api/payments/webhook')) {
           (req as Request & { rawBody?: string }).rawBody = buf.toString('utf8');
         }
-        if ((req as Request).url?.split('?')[0] === '/api/payments/sepay-test/webhook') {
+        if (/^\/api\/payments\/sepay-(test|live)\/webhook$/.test((req as Request).url?.split('?')[0] || '')) {
           (req as Request & { sepayRawBody?: Buffer }).sepayRawBody = buf;
         }
       },
@@ -2429,6 +2433,10 @@ async function startServer() {
     }
     const sandboxPayments = mode === 'sandbox';
     const sepayTest = mode === 'sepay-test';
+    const sepayLive = mode === 'vietqr' && getSepayLiveClassCode() === cls.code;
+    if (sepayLive && offer.feeAmount !== SEPAY_LIVE_PILOT_AMOUNT) {
+      return res.status(409).json({ ok: false, error: 'Lời mời chưa được tạo với mức phí thử VietQR 10.000 đ.' });
+    }
     const validMethods: PaymentMethod[] = ['Chuyển khoản VietQR', 'Ví điện tử', 'Thẻ nội địa'];
     const chosenMethod: PaymentMethod = validMethods.includes(method) ? method : 'Chuyển khoản VietQR';
     if (!sandboxPayments && chosenMethod !== 'Chuyển khoản VietQR') {
@@ -2437,7 +2445,7 @@ async function startServer() {
 
     // Idempotency: tái sử dụng phiên còn hạn của cùng lời mời + phương thức, tránh sinh nhiều mã chuyển khoản
     let intent = [...db.paymentIntents.values()].find(
-      (i) => i.offerId === offer.id && i.method === chosenMethod && i.sandbox === sandboxPayments && Boolean(i.sepayTest) === sepayTest &&
+      (i) => i.offerId === offer.id && i.method === chosenMethod && i.sandbox === sandboxPayments && Boolean(i.sepayTest) === sepayTest && Boolean(i.sepayLive) === sepayLive &&
         i.status === 'pending' && Date.parse(i.expiresAt) > Date.now()
     );
     if (!intent) {
@@ -2451,13 +2459,14 @@ async function startServer() {
         offerId: offer.id,
         sandbox: sandboxPayments,
         sepayTest,
+        sepayLive,
       });
       if (cls.activeOfferId !== offer.id || offer.status !== 'Chờ thanh toán' ||
           Date.parse(created.expiresAt) <= Date.now()) {
         return res.status(409).json({ ok: false, error: 'Lời mời không còn hiệu lực.' });
       }
       intent = [...db.paymentIntents.values()].find(
-        (item) => item.offerId === offer.id && item.method === chosenMethod && item.sandbox === sandboxPayments && Boolean(item.sepayTest) === sepayTest &&
+        (item) => item.offerId === offer.id && item.method === chosenMethod && item.sandbox === sandboxPayments && Boolean(item.sepayTest) === sepayTest && Boolean(item.sepayLive) === sepayLive &&
           item.status === 'pending' && Date.parse(item.expiresAt) > Date.now()
       );
       if (!intent) {
@@ -2510,7 +2519,7 @@ async function startServer() {
     if (cls.activeOfferId !== offer.id || offer.tutorId !== intent.tutorId ||
         offer.status !== 'Chờ thanh toán' || cls.unlockedAt ||
         intent.status !== 'pending' || Date.parse(intent.expiresAt) <= Date.now()) {
-      if (result.status === 'PAID' && result.source === 'webhook') {
+      if (result.status === 'PAID' && ['webhook', 'sepay-live'].includes(result.source)) {
         audit('Cổng thanh toán', 'Hệ thống', 'Cần đối soát thanh toán', cls.code, intent.transferCode);
         notifyAdmins({
           title: `Cần đối soát giao dịch ${intent.transferCode}`,
@@ -2681,7 +2690,7 @@ async function startServer() {
       [...db.paymentIntents.values()].find((i) => i.transferCode === transferCode);
     let resultLabel: 'applied' | 'duplicate' | 'rejected' = 'rejected';
     let note: string | undefined;
-    if (!intent || intent.sandbox || intent.sepayTest) {
+    if (!intent || intent.sandbox || intent.sepayTest || intent.sepayLive) {
       note = 'Không tìm thấy phiên thanh toán';
     } else {
       const outcome = applyPaymentResult(intent, {
@@ -2715,34 +2724,51 @@ async function startServer() {
     return res.json({ ok: true, result: resultLabel, note });
   });
 
-  app.post('/api/payments/sepay-test/webhook', async (req: Request & { sepayRawBody?: Buffer }, res) => {
-    const config = getSepayTestConfig();
-    if (!config) return res.status(503).json({ success: false, message: 'Chưa cấu hình SePay Test mode.' });
-    if (!verifySepayTestSignature(req.sepayRawBody, req.get('x-sepay-signature'), req.get('x-sepay-timestamp'), config.secret)) {
+  app.post(['/api/payments/sepay-test/webhook', '/api/payments/sepay-live/webhook'], async (req: Request & { sepayRawBody?: Buffer }, res) => {
+    const isTest = req.path === '/api/payments/sepay-test/webhook';
+    const live = isTest ? undefined : getSepayLiveConfig();
+    const config = isTest ? getSepayTestConfig() : live;
+    if (!config) return res.status(503).json({ success: false, message: 'Chưa cấu hình kênh SePay này.' });
+    if (!verifySepaySignature(req.sepayRawBody, req.get('x-sepay-signature'), req.get('x-sepay-timestamp'), config.secret)) {
       return res.status(401).json({ success: false, message: 'Chữ ký SePay không hợp lệ hoặc đã hết hạn.' });
     }
     const { id, accountNumber, transferType, transferAmount, code, content } = req.body || {};
     if (!Number.isSafeInteger(id) || id <= 0 || !Number.isSafeInteger(transferAmount) || transferAmount <= 0) {
-      return res.status(400).json({ success: false, message: 'Dữ liệu giao dịch thử không hợp lệ.' });
+      return res.status(400).json({ success: false, message: 'Dữ liệu giao dịch SePay không hợp lệ.' });
     }
     if (accountNumber !== config.accountNumber || transferType !== 'in') {
       return res.status(201).json({ success: true, result: 'ignored' });
     }
 
-    const eventId = `sepay-test-${id}`;
-    const gatewayTxnId = `SBX-SEPAY-${id}`;
+    const source = isTest ? 'sepay-test' : 'sepay-live';
+    const eventId = source + '-' + id;
+    const gatewayTxnId = (isTest ? 'SBX-SEPAY-' : 'SEPAY-LIVE-') + id;
     const events = db.secrets.webhookEvents || [];
     const existing = events.find((event) => event.eventId === eventId);
     if (!existing) {
-      const memoCodes = typeof code === 'string' && code.trim()
-        ? [code.trim().toUpperCase()]
-        : typeof content === 'string' ? content.toUpperCase().match(/\bTT[A-Z0-9]{5,10}\b/g) || [] : [];
+      const memoCodes = new Set(typeof content === 'string' ? content.toUpperCase().match(/\bTT[A-Z0-9]{5,10}\b/g) || [] : []);
+      if (typeof code === 'string' && code.trim()) memoCodes.add(code.trim().toUpperCase());
       const matches = [...db.paymentIntents.values()].filter((intent) =>
-        intent.sepayTest && getPaymentMode(intent.classCode) === 'sepay-test' && memoCodes.includes(intent.transferCode)
+        memoCodes.has(intent.transferCode) && (isTest
+          ? intent.sepayTest && getPaymentMode(intent.classCode) === 'sepay-test'
+          : intent.sepayLive && !intent.sandbox && !intent.sepayTest && intent.classCode === live?.classCode &&
+            intent.bankAccountNumber === live.accountNumber && getPaymentMode(intent.classCode) === 'vietqr')
       );
       if (matches.length !== 1) return res.status(201).json({ success: true, result: 'ignored' });
       const [intent] = matches;
-      const outcome = applyPaymentResult(intent, { status: 'PAID', amount: transferAmount, gatewayTxnId, source: 'sepay-test' });
+      const extraTransfer = !isTest && intent.status === 'paid' && intent.gatewayTxnId !== gatewayTxnId;
+      if (extraTransfer) {
+        audit('SePay', 'Hệ thống', 'Cần đối soát khoản chuyển thêm', intent.classCode, intent.transferCode + ' · ' + gatewayTxnId);
+        notifyAdmins({
+          title: 'Cần đối soát khoản chuyển thêm ' + intent.transferCode,
+          actor: 'SePay',
+          actionRequired: 'Phiên đã thanh toán. Kiểm tra khoản chuyển thêm trong SePay.',
+          linkTo: '/quan-tri/giao-dich',
+        });
+      }
+      const outcome = extraTransfer
+        ? { ok: false as const, error: 'Phiên đã thanh toán bằng giao dịch khác.' }
+        : applyPaymentResult(intent, { status: 'PAID', amount: transferAmount, gatewayTxnId, source });
       db.secrets.webhookEvents = [...events, {
         eventId, intentId: intent.id, transferCode: intent.transferCode, status: 'PAID', amount: transferAmount, gatewayTxnId,
         receivedAt: new Date().toISOString(), result: outcome.ok ? (outcome.duplicate ? 'duplicate' : 'applied') : 'rejected',
@@ -2754,7 +2780,7 @@ async function startServer() {
     try {
       await db.flush();
     } catch {
-      return res.status(503).json({ success: false, message: 'Chưa lưu được kết quả đối soát thử.' });
+      return res.status(503).json({ success: false, message: 'Chưa lưu được kết quả đối soát SePay.' });
     }
     if (!existing) broadcastWs({ type: 'state:updated' });
     return res.status(201).json({ success: true, result: existing ? 'duplicate' : db.secrets.webhookEvents?.find((event) => event.eventId === eventId)?.result });

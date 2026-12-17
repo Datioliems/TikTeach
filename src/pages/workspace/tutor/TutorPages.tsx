@@ -1551,7 +1551,7 @@ export const TutorPaymentPage: React.FC<{ classId: string }> = ({ classId }) => 
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#D8DFDC] pb-4">
                 <div>
                   <span className="text-[13px] font-semibold uppercase tracking-wide text-[#1B5E4A]">
-                    {activeIntent.method}
+                    {activeIntent.sepayTest ? 'SePay Test mode' : activeIntent.method}
                   </span>
                   <h2 className="mt-0.5 text-[20px] font-bold text-[#0F241D]">
                     Hoàn tất giao dịch trong phiên

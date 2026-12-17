@@ -52,7 +52,8 @@ const agedClass = {
   ...cls, id: 'test-aged-refund', code: 'TEST-AGED', status: 'Chờ xử lý' as const,
   assignedTutorId: tutors[0].tutor.id, unlockedAt: agedStart,
 };
-state.classes.push(cls, expired, sepayClass, agedClass);
+const sepayLiveClass = { ...cls, id: 'test-sepay-live', code: 'LIVE-001' };
+state.classes.push(cls, expired, sepayClass, agedClass, sepayLiveClass);
 const firstAgedSchedule = {
   ...state.trialSchedules[0], id: 'aged-schedule', classId: agedClass.id,
   date: new Date(Date.now() - 15 * DAY_MS).toISOString().slice(0, 10), time: '19:00',
@@ -73,7 +74,7 @@ const cutoff = Date.parse(firstAgedSchedule.proposedAt) + 14 * DAY_MS;
 assert.equal(refundBlockReason(agedClass, state.trialSchedules, agedPayment, cutoff), undefined);
 assert.match(refundBlockReason(agedClass, state.trialSchedules, agedPayment, cutoff + 1) || '', /14 ngày/);
 const appTemplate = state.applications[0];
-for (const item of [cls, expired, sepayClass]) {
+for (const item of [cls, expired, sepayClass, sepayLiveClass]) {
   for (const { tutor } of tutors) {
     state.applications.push({
       ...appTemplate, id: `${item.id}-${tutor.id}`, classId: item.id, tutorId: tutor.id,
@@ -93,6 +94,8 @@ await writeFile(join(scratch, '.data', 'tikteach-db.json'), JSON.stringify(state
 const password = 'Test-only-placement-password';
 const sepaySecret = 'Fixture-only-sepay-signing-secret';
 const sepayAccount = '9000001234';
+const sepayLiveSecret = 'Fixture-only-live-signing-secret';
+const sepayLiveBank = '9000005678';
 const loader = pathToFileURL(join(root, 'node_modules', 'tsx', 'dist', 'loader.mjs')).href;
 const child = spawn(process.execPath, ['--import', loader, join(root, 'server.ts')], {
   cwd: scratch,
@@ -101,6 +104,9 @@ const child = spawn(process.execPath, ['--import', loader, join(root, 'server.ts
     NODE_ENV: 'production', PORT: String(port), ENABLE_DEMO_TOOLS: 'false', PAYMENT_SANDBOX_ENABLED: 'true',
     DEMO_PASSWORD: password, ADMIN_PASSCODE: password, ALLOW_LOCAL_TEST_ACCOUNTS: 'true',
     SEPAY_TEST_CLASS_CODES: sepayClass.code, SEPAY_TEST_WEBHOOK_SECRET: sepaySecret, SEPAY_TEST_ACCOUNT_NUMBER: sepayAccount,
+    SEPAY_LIVE_CLASS_CODE: sepayLiveClass.code, SEPAY_LIVE_WEBHOOK_SECRET: sepayLiveSecret,
+    SEPAY_LIVE_BANK_BIN: '970422', SEPAY_LIVE_BANK_NAME: 'MB Test',
+    SEPAY_LIVE_BANK_ACCOUNT_NUMBER: sepayLiveBank, SEPAY_LIVE_BANK_ACCOUNT_NAME: 'PILOT FIXTURE',
   },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
@@ -247,6 +253,42 @@ try {
   assert.equal(sepayIntent.qrDataUrl, '');
   assert.equal(sepayIntent.bankAccountNumber, '');
   await api('/api/payments/confirm', { intentId: sepayIntent.id }, first, 403);
+
+  const pilotSelection = await api('/api/classes/' + sepayLiveClass.id + '/select-tutors', { orderedTutorIds: [ids[2]] }, parentToken);
+  const pilotOffer = active(pilotSelection.state, sepayLiveClass.id);
+  assert.equal(pilotOffer.feeAmount, 10_000);
+  await api('/api/offers/' + pilotOffer.id + '/respond', { decision: 'accept' }, third);
+  const { intent: pilotIntent } = await api('/api/payments/create-intent', { classId: sepayLiveClass.id }, third);
+  assert.equal(pilotIntent.amount, 10_000);
+  assert.equal(pilotIntent.bankAccountNumber, sepayLiveBank);
+  assert(pilotIntent.qrDataUrl.startsWith('data:image/png'));
+  await api('/api/payments/confirm', { intentId: pilotIntent.id }, third, 403);
+
+  async function sendLiveEvent(id: number, overrides: { amount?: number; account?: string; code?: string; secret?: string } = {}) {
+    const rawBody = JSON.stringify({ id, accountNumber: overrides.account || sepayLiveBank, transferType: 'in',
+      transferAmount: overrides.amount ?? pilotIntent.amount, code: null, content: 'VietQR ' + (overrides.code || pilotIntent.transferCode) });
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const signature = createHmac('sha256', overrides.secret || sepayLiveSecret).update(timestamp + '.' + rawBody).digest('hex');
+    const response = await fetch(base + '/api/payments/sepay-live/webhook', { method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-SePay-Timestamp': timestamp, 'X-SePay-Signature': 'sha256=' + signature },
+      body: rawBody });
+    return { status: response.status, result: (await response.json()).result };
+  }
+  assert.equal((await sendLiveEvent(91, { secret: sepaySecret })).status, 401);
+  assert.deepEqual(await sendLiveEvent(92, { account: sepayAccount }), { status: 201, result: 'ignored' });
+  assert.deepEqual(await sendLiveEvent(93, { code: sepayIntent.transferCode }), { status: 201, result: 'ignored' });
+  assert.deepEqual(await sendLiveEvent(94, { amount: 9_999 }), { status: 201, result: 'rejected' });
+  const beforePilot = (await api('/api/bootstrap', undefined, third)).state as TikTeachState;
+  assert.equal(placement(beforePilot, sepayLiveClass.id).protectedParentPhoneRef, undefined);
+  assert.deepEqual(await sendLiveEvent(95), { status: 201, result: 'applied' });
+  assert.deepEqual(await sendLiveEvent(95), { status: 201, result: 'duplicate' });
+  assert.deepEqual(await sendLiveEvent(96), { status: 201, result: 'rejected' });
+  const afterPilot = (await api('/api/bootstrap', undefined, third)).state as TikTeachState;
+  assert(placement(afterPilot, sepayLiveClass.id).protectedParentPhoneRef);
+  assert.equal(afterPilot.transactions.filter((item) => item.classId === sepayLiveClass.id).length, 1);
+  const outsider = (await api('/api/bootstrap', undefined, first)).state as TikTeachState;
+  assert.equal(placement(outsider, sepayLiveClass.id).protectedParentPhoneRef, undefined);
+  console.log('PASS: SePay Live pilot QR, exact amount, channel isolation, duplicate and phone unlock.');
 
   async function sendTestEvent(id: number, amount: number, options: { account?: string; validSignature?: boolean; stale?: boolean } = {}) {
     const rawBody = JSON.stringify({ id, accountNumber: options.account || sepayAccount, transferType: 'in',
