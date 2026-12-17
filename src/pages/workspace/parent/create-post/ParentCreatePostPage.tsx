@@ -3,9 +3,9 @@ import { AlertTriangle, CheckCircle2, MapPin, ShieldCheck, Smartphone } from 'lu
 import { useTikTeach } from '../../../../store/TikTeachContext';
 import { ClassPosting, TikTeachState } from '../../../../types/tikteach';
 import { StatusBadge } from '../../../../components/ui/SharedUI';
-import { CLASS_TUTOR_PREFERENCES, CLASS_WEEKDAYS, formatClassSchedule, MIN_CLASS_FEE, validClassSchedule } from '../../../../utils/classSchedule';
+import { CLASS_TUTOR_PREFERENCES, CLASS_WEEKDAYS, formatClassSchedule, MIN_CLASS_FEE, SCHOOL_GRADES, validClassSchedule } from '../../../../utils/classSchedule';
 import { detectContactViolation, formatVnd } from '../../../../utils/format';
-import { HANOI_GEO_POINTS, calculateHanoiCommute, findHanoiPoint } from '../../../../utils/hanoiMap';
+import { HANOI_GEO_POINTS, calculateHanoiCommute, findHanoiPoint, isMappedHanoiDistrict } from '../../../../utils/hanoiMap';
 
 type PostDraft = Omit<TikTeachState['draftPost'], 'step'>;
 
@@ -28,6 +28,7 @@ export const ParentCreatePostPage: React.FC = () => {
   const [draft, setDraft] = useState(emptyDraft);
   const [startTime, setStartTime] = useState('19:00');
   const [endTime, setEndTime] = useState('20:30');
+  const [otherArea, setOtherArea] = useState(false);
   const [step, setStep] = useState(1);
   const [submitting, setSubmitting] = useState(false);
   const submitLock = useRef(false);
@@ -69,8 +70,8 @@ export const ParentCreatePostPage: React.FC = () => {
     const missing: string[] = [];
     if (targetStep === 1) {
       if (!draft.subject) missing.push('Môn học');
-      if (!draft.grade) missing.push('Cấp lớp');
-      if (!draft.district) missing.push('Khu vực');
+      if (!draft.grade) missing.push('Lớp mấy');
+      if (!draft.district.trim()) missing.push('Khu vực');
     }
     if (targetStep === 2) {
       if (!validClassSchedule(draft.scheduleSlots)) missing.push('Lịch học dự kiến (chọn ngày và giờ kết thúc sau giờ bắt đầu)');
@@ -117,6 +118,7 @@ export const ParentCreatePostPage: React.FC = () => {
               type="button"
               onClick={() => {
                 setDraft(emptyDraft);
+                setOtherArea(false);
                 setStartTime('19:00');
                 setEndTime('20:30');
                 setErrors([]);
@@ -220,7 +222,7 @@ export const ParentCreatePostPage: React.FC = () => {
                   </div>
                   <div>
                     <label htmlFor="p-grade" className="block text-[14px] font-semibold text-[#0F241D]">
-                      Cấp lớp
+                      Lớp mấy
                     </label>
                     <select
                       id="p-grade"
@@ -228,8 +230,8 @@ export const ParentCreatePostPage: React.FC = () => {
                       onChange={(e) => handleFieldChange({ grade: e.target.value })}
                       className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#D8DFDC] bg-white px-3 text-[16px]"
                     >
-                      <option value="">Chọn cấp lớp</option>
-                      {['Lớp 6', 'Lớp 7', 'Lớp 8', 'Lớp 9', 'Lớp 10', 'Lớp 11', 'Lớp 12'].map((g) => (
+                      <option value="">Chọn lớp</option>
+                      {SCHOOL_GRADES.map((g) => (
                         <option key={g} value={g}>
                           {g}
                         </option>
@@ -241,21 +243,37 @@ export const ParentCreatePostPage: React.FC = () => {
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
                     <label htmlFor="p-district" className="block text-[15px] font-semibold text-[#0F241D]">
-                      Khu vực (Hà Nội)
+                      Khu vực
                     </label>
                     <select
                       id="p-district"
-                      value={draft.district}
-                      onChange={(e) => handleFieldChange({ district: e.target.value })}
+                      value={otherArea ? 'other' : draft.district}
+                      onChange={(e) => {
+                        const isOther = e.target.value === 'other';
+                        setOtherArea(isOther);
+                        handleFieldChange({ district: isOther ? '' : e.target.value });
+                      }}
                       className="mt-1.5 min-h-[48px] w-full rounded-lg border border-[#D8DFDC] bg-white px-3 text-[16px]"
                     >
                       <option value="">Chọn khu vực</option>
-                      {HANOI_GEO_POINTS.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.id}
-                        </option>
-                      ))}
+                      <optgroup label="Hà Nội">
+                        {HANOI_GEO_POINTS.map((point) => <option key={point.id}>{point.id}</option>)}
+                      </optgroup>
+                      <option value="other">Khu vực khác</option>
                     </select>
+                    {otherArea && (
+                      <label className="mt-3 grid gap-1 text-sm font-semibold">
+                        Tỉnh/thành phố và khu vực
+                        <input
+                          type="text"
+                          value={draft.district}
+                          maxLength={100}
+                          onChange={(e) => handleFieldChange({ district: e.target.value })}
+                          placeholder="Ví dụ: Hải Châu, Đà Nẵng"
+                          className="min-h-[44px] rounded-lg border border-[#D8DFDC] px-3 text-[16px]"
+                        />
+                      </label>
+                    )}
                   </div>
                   <div>
                     <label htmlFor="p-mode" className="block text-[15px] font-semibold text-[#0F241D]">
@@ -508,10 +526,12 @@ export const ParentCreatePostPage: React.FC = () => {
 
         {/* Right Preview & Guidelines Column */}
         <aside className="space-y-4 lg:col-span-5">
-          {(() => {
+          {draft.mode === 'Trực tiếp' && !otherArea && isMappedHanoiDistrict(draft.district) && (() => {
             const originGeo = findHanoiPoint(draft.district);
             const nearbyTutors = state.tutors.filter((t) => {
-              const dist = calculateHanoiCommute(originGeo, t.homeDistrict || t.districts[0] || 'Cầu Giấy');
+              const tutorArea = t.homeDistrict || t.districts[0];
+              if (t.ocrStatus !== 'Đã xác minh' || !tutorArea || !isMappedHanoiDistrict(tutorArea)) return false;
+              const dist = calculateHanoiCommute(originGeo, tutorArea);
               return dist.km <= 5;
             });
             return (
@@ -521,7 +541,7 @@ export const ParentCreatePostPage: React.FC = () => {
                   <span>Phạm vi gia sư quanh {draft.district}</span>
                 </div>
                 <p className="mt-1.5 text-[15px] text-[#0F241D]">
-                  Hiện có <strong className="font-mono-tabular">{nearbyTutors.length} gia sư</strong> di chuyển thuận tiện trong bán kính <strong>≤ 5 km</strong> (khoảng 6–13 phút đi xe).
+                  Có <strong className="font-mono-tabular">{nearbyTutors.length} gia sư đã xác minh</strong> cách khu vực này khoảng 5 km trở xuống.
                 </p>
               </div>
             );
@@ -532,16 +552,20 @@ export const ParentCreatePostPage: React.FC = () => {
               <p className="text-[14px] font-bold text-[#1B5E4A]">Xem trước bài đăng công khai</p>
               <span className="rounded-full bg-[#F6F8F7] px-3 py-1 text-sm text-[#51605A]">Bản nháp</span>
             </div>
-            <h3 className="mt-3 text-[20px] font-bold text-[#0F241D]">
-              {draft.subject} — {draft.grade} ({draft.district})
-            </h3>
-            <p className="mt-1 text-[15px] text-[#51605A]">
-              {draft.mode} · {draft.scheduleText}
-            </p>
-            <p className="mt-3 text-[15px] leading-relaxed text-[#0F241D]">{draft.requirements}</p>
-            <p className="font-mono-tabular mt-4 text-[18px] font-bold text-[#0F241D]">
-              {formatVnd(draft.feePerSession || 0)}/buổi
-            </p>
+            {draft.subject && draft.grade ? (
+              <>
+                <h3 className="mt-3 text-[20px] font-bold text-[#0F241D]">{draft.subject} — {draft.grade}</h3>
+                <p className="mt-1 text-[15px] text-[#51605A]">
+                  {[draft.district.trim(), draft.mode, draft.scheduleText].filter(Boolean).join(' · ')}
+                </p>
+                {draft.requirements && <p className="mt-3 text-[15px] leading-relaxed text-[#0F241D]">{draft.requirements}</p>}
+                {draft.feePerSession >= MIN_CLASS_FEE && (
+                  <p className="font-mono-tabular mt-4 text-[18px] font-bold text-[#0F241D]">{formatVnd(draft.feePerSession)}/buổi</p>
+                )}
+              </>
+            ) : (
+              <p className="mt-3 text-sm text-[#51605A]">Chọn môn học và lớp để xem trước bài đăng.</p>
+            )}
           </div>
 
           <div className="space-y-3 rounded-xl border border-[#D8DFDC] bg-[#E8F2EE]/45 p-5">

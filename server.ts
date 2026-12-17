@@ -1649,7 +1649,7 @@ async function startServer() {
       : undefined;
     const scheduleText = scheduleSlots ? formatClassSchedule(scheduleSlots) : body.scheduleText;
     const leakMsg =
-      detectContactViolation(String(requirements)) ||
+      detectContactViolation(String(district)) || detectContactViolation(String(requirements)) ||
       detectContactViolation(String(studentNote || '')) ||
       detectContactViolation(String(scheduleText));
     if (leakMsg) {
@@ -1676,7 +1676,7 @@ async function startServer() {
       parentName: parentAcc.fullName,
       subject: String(subject),
       grade: String(grade),
-      district: String(district),
+      district: String(district).trim(),
       mode: mode === 'Trực tuyến' ? 'Trực tuyến' : 'Trực tiếp',
       scheduleText: snapshot.scheduleText,
       scheduleSlots,
@@ -1757,12 +1757,12 @@ async function startServer() {
       return res.status(400).json({ ok: false, error: `Thiếu hoặc sai thông tin: ${missing.join(', ')}.` });
     }
     const leakMsg =
-      detectContactViolation(String(merged.requirements)) ||
+      detectContactViolation(String(merged.district)) || detectContactViolation(String(merged.requirements)) ||
       detectContactViolation(String(merged.studentNote || '')) ||
       detectContactViolation(String(merged.scheduleText));
     if (leakMsg) return res.status(400).json({ ok: false, error: leakMsg });
 
-    cls.district = String(merged.district);
+    cls.district = String(merged.district).trim();
     if (cls.scheduleText !== String(merged.scheduleText) || cls.sessionsPerWeek !== Number(merged.sessionsPerWeek)) {
       cls.scheduleSlots = undefined;
     }

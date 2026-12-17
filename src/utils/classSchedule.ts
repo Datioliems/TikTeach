@@ -1,6 +1,7 @@
 import type { ClassScheduleSlot, TutorPreference } from '../types/tikteach';
 
 export const CLASS_TUTOR_PREFERENCES = ['Không giới hạn', 'Học sinh', 'Sinh viên', 'Giáo viên'] as const satisfies readonly TutorPreference[];
+export const SCHOOL_GRADES = Array.from({ length: 12 }, (_, i) => "Lớp " + (i + 1));
 export const CLASS_WEEKDAYS = ['Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ nhật'];
 export const MIN_CLASS_FEE = 100_000;
 

@@ -94,6 +94,10 @@ export const HANOI_GEO_POINTS: HanoiGeoPoint[] = [
 
 export const HANOI_DEFAULT_ORIGIN = HANOI_GEO_POINTS[0];
 
+export function isMappedHanoiDistrict(district?: string): boolean {
+  return HANOI_GEO_POINTS.some((point) => point.id === district);
+}
+
 export function findHanoiPoint(districtName?: string): HanoiGeoPoint {
   if (!districtName) return HANOI_DEFAULT_ORIGIN;
   const clean = districtName.trim().toLowerCase();

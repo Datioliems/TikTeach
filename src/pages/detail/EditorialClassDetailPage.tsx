@@ -66,7 +66,7 @@ import {
 import { OsmClassMap } from '../../components/OsmClassMap';
 import { TuitionAnalyticsCharts } from '../../components/TuitionAnalyticsCharts';
 import { Breadcrumbs, DeadlineText, ResilientImage, StateGuard, StatusBadge } from '../../components/ui/SharedUI';
-import { HANOI_GEO_POINTS, calculateHanoiCommute, findHanoiPoint } from '../../utils/hanoiMap';
+import { HANOI_GEO_POINTS, calculateHanoiCommute, findHanoiPoint, isMappedHanoiDistrict } from '../../utils/hanoiMap';
 import { getClassCoverImage } from '../../utils/textbookCovers';
 
 export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classId }) => {
@@ -353,7 +353,8 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
               const commute =
                 cls.mode === 'Trực tuyến'
                   ? null
-                  : calculateHanoiCommute(findHanoiPoint(tutorOrigin), cls.district);
+                  : isMappedHanoiDistrict(cls.district) && isMappedHanoiDistrict(tutorOrigin)
+                    ? calculateHanoiCommute(findHanoiPoint(tutorOrigin), cls.district) : null;
               return (
                 <div
                   ref={candidateCardRef}

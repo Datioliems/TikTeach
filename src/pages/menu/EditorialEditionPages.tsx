@@ -1,3 +1,4 @@
+import { SCHOOL_GRADES } from '../../utils/classSchedule';
 import { isOpenForApplications } from './home/isOpenForApplications';
 import { NewClassCarousel } from './home/NewClassCarousel';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -67,7 +68,7 @@ import {
 import { OsmClassMap } from '../../components/OsmClassMap';
 import { TuitionAnalyticsCharts } from '../../components/TuitionAnalyticsCharts';
 import { Breadcrumbs, DeadlineText, ResilientImage, StateGuard, StatusBadge } from '../../components/ui/SharedUI';
-import { HANOI_GEO_POINTS, calculateHanoiCommute, findHanoiPoint } from '../../utils/hanoiMap';
+import { HANOI_GEO_POINTS, calculateHanoiCommute, findHanoiPoint, isMappedHanoiDistrict } from '../../utils/hanoiMap';
 import { getClassCoverImage } from '../../utils/textbookCovers';
 
 export type ShellVariant = 'public' | 'parent' | 'tutor' | 'admin';
@@ -1593,8 +1594,11 @@ export const EditorialClassCatalogPage: React.FC = () => {
   ]);
 
   const categories = ['Tất cả', 'Toán', 'Tiếng Anh', 'Vật lý', 'Hóa học', 'Ngữ văn', 'Tin học', 'Trực tuyến'];
-  const grades = ['Tất cả', 'Tiểu học', 'THCS', 'THPT', 'Lớp 6', 'Lớp 7', 'Lớp 8', 'Lớp 9', 'Lớp 10', 'Lớp 11', 'Lớp 12'];
-  const districts = ['Tất cả', ...HANOI_GEO_POINTS.map((p) => p.id)];
+  const grades = ['Tất cả', 'Tiểu học', 'THCS', 'THPT', ...SCHOOL_GRADES];
+  const districts = ['Tất cả', ...new Set([
+    ...HANOI_GEO_POINTS.map((point) => point.id),
+    ...state.classes.filter((item) => item.moderationStatus === 'Đã duyệt' && item.district).map((item) => item.district),
+  ])];
   const originGeo = useMemo(() => findHanoiPoint(originDistrict), [originDistrict]);
 
   const matchesClassGrade = (clsGrade: string, filter: string) => {
@@ -1623,7 +1627,7 @@ export const EditorialClassCatalogPage: React.FC = () => {
         commute:
           c.mode === 'Trực tuyến'
             ? { km: 0, minutes: 0, band: 'Rất gần' as const }
-            : calculateHanoiCommute(originGeo, c.district),
+            : isMappedHanoiDistrict(c.district) ? calculateHanoiCommute(originGeo, c.district) : null,
       }))
       .filter(({ cls: c, commute }) => {
         if (activeCategory === 'Trực tuyến' && c.mode !== 'Trực tuyến') return false;
@@ -1638,7 +1642,7 @@ export const EditorialClassCatalogPage: React.FC = () => {
         if (districtFilter !== 'Tất cả' && c.district !== districtFilter) return false;
         if (modeFilter !== 'Tất cả' && c.mode !== modeFilter) return false;
         if (!matchesClassFee(c.feePerSession, feeRangeFilter)) return false;
-        if (maxDistanceKm !== null && c.mode !== 'Trực tuyến' && commute.km > maxDistanceKm) {
+        if (maxDistanceKm !== null && c.mode !== 'Trực tuyến' && (!commute || commute.km > maxDistanceKm)) {
           return false;
         }
         if (keyword.trim()) {
@@ -1655,7 +1659,7 @@ export const EditorialClassCatalogPage: React.FC = () => {
       });
 
     return [...enriched].sort((a, b) => {
-      if (sortBy === 'distance') return a.commute.km - b.commute.km;
+      if (sortBy === 'distance') return (a.commute?.km ?? Number.MAX_VALUE) - (b.commute?.km ?? Number.MAX_VALUE);
       if (sortBy === 'fee-desc') return b.cls.feePerSession - a.cls.feePerSession;
       if (sortBy === 'fee-asc') return a.cls.feePerSession - b.cls.feePerSession;
       if (sortBy === 'apps') {
@@ -1879,12 +1883,12 @@ export const EditorialClassCatalogPage: React.FC = () => {
               captureFlip();
               setDistrictFilter(e.target.value);
             }}
-            aria-label="Lọc theo quận Hà Nội"
+            aria-label="Lọc theo khu vực"
             className="min-h-[44px] rounded-lg border border-[#D8DFDC] bg-white px-3 text-[14px] font-semibold text-[#0F241D]"
           >
             {districts.map((d) => (
               <option key={d} value={d}>
-                {d === 'Tất cả' ? 'Mọi quận tại Hà Nội' : `Quận ${d}`}
+                {d === 'Tất cả' ? 'Mọi khu vực' : d}
               </option>
             ))}
           </select>
@@ -2008,7 +2012,7 @@ export const EditorialClassCatalogPage: React.FC = () => {
               setActiveCategory(sub);
             }}
             classes={state.classes.filter((c) => {
-              if (c.moderationStatus !== 'Đã duyệt' || c.status === 'Đã hủy') return false;
+              if (!isMappedHanoiDistrict(c.district) || c.moderationStatus !== 'Đã duyệt' || c.status === 'Đã hủy') return false;
               if (!matchesClassGrade(c.grade, gradeFilter)) return false;
               if (districtFilter !== 'Tất cả' && c.district !== districtFilter) return false;
               if (modeFilter !== 'Tất cả' && c.mode !== modeFilter) return false;
@@ -2130,7 +2134,7 @@ export const EditorialClassCatalogPage: React.FC = () => {
                           <span className="font-mono-tabular text-[13px] font-semibold text-[#235699]">
                             Học trực tuyến
                           </span>
-                        ) : (
+                        ) : commute && (
                           <span className="inline-flex items-center gap-1 font-mono-tabular text-[13px] font-semibold text-[#1B5E4A]">
                             <MapPin className="h-4 w-4 text-[#C84B28]" aria-hidden="true" />
                             <span>

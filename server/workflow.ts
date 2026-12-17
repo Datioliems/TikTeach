@@ -115,7 +115,9 @@ export function validatePostFields(body: Record<string, unknown>): string[] {
   };
   need('subject', 'Môn học');
   need('grade', 'Lớp');
-  need('district', 'Khu vực');
+  if (typeof body.district !== 'string' || !body.district.trim() || body.district.trim().length > 100) {
+    missing.push('Khu vực (từ 1 đến 100 ký tự)');
+  }
   if (body.scheduleSlots === undefined) {
     need('scheduleText', 'Lịch học mong muốn');
   } else if (!validClassSchedule(body.scheduleSlots) || body.scheduleSlots.length !== Number(body.sessionsPerWeek)) {

@@ -5,7 +5,7 @@ import { useTikTeach } from '../../../../store/TikTeachContext';
 import { usePerceivedLoading } from '../../../../components/ui/EditorialSkeletons';
 import { DeadlineText, ResilientImage, StateGuard, StatusBadge } from '../../../../components/ui/SharedUI';
 import { formatVnd } from '../../../../utils/format';
-import { calculateHanoiCommute, findHanoiPoint } from '../../../../utils/hanoiMap';
+import { calculateHanoiCommute, findHanoiPoint, isMappedHanoiDistrict } from '../../../../utils/hanoiMap';
 import type { ClassPosting } from '../../../../types/tikteach';
 
 export const ParentPostDetailPage: React.FC<{ classId: string }> = ({ classId }) => {
@@ -41,13 +41,13 @@ function ParentPostDetail({ cls }: { cls: ClassPosting }) {
       const commute =
         cls.mode === 'Trực tuyến'
           ? { km: 0, minutes: 0, band: 'Rất gần' as const }
-          : calculateHanoiCommute(classGeo, homeDist);
+          : isMappedHanoiDistrict(cls.district) && isMappedHanoiDistrict(homeDist) ? calculateHanoiCommute(classGeo, homeDist) : null;
       return { app, tutor, homeDist, commute };
     })
     .filter((x): x is NonNullable<typeof x> => Boolean(x))
-    .filter(({ commute }) => (maxDistanceKm === null || cls.mode === 'Trực tuyến' ? true : commute.km <= maxDistanceKm))
+    .filter(({ commute }) => (maxDistanceKm === null || cls.mode === 'Trực tuyến' ? true : commute !== null && commute.km <= maxDistanceKm))
     .sort((a, b) =>
-      sortBy === 'distance' ? a.commute.km - b.commute.km : b.app.matchScore - a.app.matchScore
+      sortBy === 'distance' ? (a.commute?.km ?? Number.MAX_VALUE) - (b.commute?.km ?? Number.MAX_VALUE) : b.app.matchScore - a.app.matchScore
     );
 
   const toggleSelect = (tutorId: string) => {
@@ -237,7 +237,7 @@ function ParentPostDetail({ cls }: { cls: ClassPosting }) {
                         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#D8DFDC] bg-[#F6F8F7] px-3.5 py-2.5 text-[14px]">
                           {cls.mode === 'Trực tuyến' ? (
                             <span className="font-semibold text-[#235699]">Dạy trực tuyến · Không cần di chuyển</span>
-                          ) : (
+                          ) : commute ? (
                             <>
                               <span className="inline-flex items-center gap-1.5 text-[#0F241D]">
                                 <MapPin className="h-4 w-4 shrink-0 text-[#C84B28]" aria-hidden="true" />
@@ -260,7 +260,7 @@ function ParentPostDetail({ cls }: { cls: ClassPosting }) {
                                 {commute.band}
                               </span>
                             </>
-                          )}
+                          ) : <span>Chưa có ước tính di chuyển cho khu vực này.</span>}
                         </div>
 
                         {unavailable && (

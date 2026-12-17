@@ -4,14 +4,15 @@ import { useTikTeach } from '../../../../store/TikTeachContext';
 import { usePerceivedLoading } from '../../../../components/ui/EditorialSkeletons';
 import { ConfirmModal, StateGuard, StatusBadge } from '../../../../components/ui/SharedUI';
 import { formatDateTimeVi, formatDateVi } from '../../../../utils/format';
-import { calculateHanoiCommute, findHanoiPoint } from '../../../../utils/hanoiMap';
+import { calculateHanoiCommute, findHanoiPoint, isMappedHanoiDistrict } from '../../../../utils/hanoiMap';
 
 export const ParentTrialSchedulePage: React.FC<{ classId: string }> = ({ classId }) => {
   const { state, respondTrialSchedule, navigate } = useTikTeach();
   const cls = state.classes.find((c) => c.id === classId) || state.classes.find((c) => c.status === 'Chờ dạy thử') || state.classes[0];
   const assignedTutor = state.tutors.find((t) => t.id === cls.assignedTutorId);
   const tutorCommute =
-    assignedTutor && cls.mode !== 'Trực tuyến'
+    assignedTutor && cls.mode !== 'Trực tuyến' && isMappedHanoiDistrict(cls.district) &&
+      isMappedHanoiDistrict(assignedTutor.homeDistrict || assignedTutor.districts[0])
       ? {
           origin: assignedTutor.homeDistrict || assignedTutor.districts[0] || 'Cầu Giấy',
           ...calculateHanoiCommute(

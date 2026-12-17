@@ -165,6 +165,11 @@ try {
   assert.equal(structured.scheduleText, 'Thứ Hai 19:00–20:00, Thứ Tư 19:00–20:00');
   assert.deepEqual(structured.scheduleSlots, draft.scheduleSlots);
   assert.equal(structured.tutorPreference, 'Sinh viên');
+  const primaryOutside = (await api('/api/classes', { ...draft, grade: 'Lớp 1', district: ' Hải Châu, Đà Nẵng ' }, parentToken, 201)).createdClass;
+  assert.equal(primaryOutside.grade, 'Lớp 1');
+  assert.equal(primaryOutside.district, 'Hải Châu, Đà Nẵng');
+  await api('/api/classes', { ...draft, district: 'Đà Nẵng 0391234567' }, parentToken, 400);
+
   await api('/api/classes', { ...draft, scheduleSlots: undefined, tutorPreference: undefined, scheduleText: 'Thứ Sáu 19:00' }, parentToken, 201);
   console.log('PASS: fee validation, structured schedule and tutor preference, legacy draft compatibility.');
 

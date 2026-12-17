@@ -1745,7 +1745,7 @@ export const TutorTrialAndLogPage: React.FC<{ classId: string }> = ({ classId })
   const [date, setDate] = useState(schedule?.date || defaultNextDate);
   const [time, setTime] = useState(schedule?.time || '19:00');
   const [mode, setMode] = useState<'Trực tiếp' | 'Trực tuyến'>(schedule?.mode || cls.mode);
-  const [location, setLocation] = useState(schedule?.location || `${cls.district}, Hà Nội`);
+  const [location, setLocation] = useState(schedule?.location || cls.district);
   const [riskAck, setRiskAck] = useState(false);
   const [formError, setFormError] = useState('');
 
