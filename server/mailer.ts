@@ -1,14 +1,25 @@
+import { createHmac, randomUUID } from 'node:crypto';
 import nodemailer, { type Transporter } from 'nodemailer';
 
 const pass = () => (process.env.SMTP_PASS || process.env.TikTeach_Gmail || '').replace(/\s+/g, '');
 const user = () => (process.env.SMTP_USER || '').trim();
 
 type MailProvider =
+  | { kind: 'apps-script'; url: string; secret: string }
   | { kind: 'brevo'; key: string; from: string }
   | { kind: 'resend'; key: string; from: string }
   | { kind: 'smtp'; from: string };
 
 function getMailProvider(): MailProvider | null {
+  const scriptUrl = process.env.APPS_SCRIPT_MAIL_URL?.trim();
+  const scriptSecret = process.env.APPS_SCRIPT_MAIL_SECRET?.trim();
+  if (scriptUrl || scriptSecret) {
+    return scriptUrl && scriptSecret && scriptSecret.length >= 32 &&
+      /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(scriptUrl)
+      ? { kind: 'apps-script', url: scriptUrl, secret: scriptSecret }
+      : null;
+  }
+
   const brevoKey = process.env.BREVO_API_KEY?.trim();
   const brevoFrom = process.env.BREVO_SENDER_EMAIL?.trim();
   if (brevoKey || brevoFrom) {
@@ -58,6 +69,32 @@ const PURPOSE_TEXT = {
   },
 } as const;
 
+async function sendWithAppsScript(
+  provider: Extract<MailProvider, { kind: 'apps-script' }>,
+  request: { to: string; code: string; purpose: keyof typeof PURPOSE_TEXT; ttlMinutes: number },
+): Promise<void> {
+  const payload = JSON.stringify({ ...request, sentAt: Date.now(), requestId: randomUUID() });
+  const signature = createHmac('sha256', provider.secret).update(payload).digest('hex');
+  const response = await fetch(provider.url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ payload, signature }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!response.ok) {
+    const code = `APPS_SCRIPT_HTTP_${response.status}`;
+    throw Object.assign(new Error(code), { code });
+  }
+
+  // Apps Script ContentService returns HTTP 200 even for a rejected request.
+  const result = await response.json().catch(() => null);
+  if (result?.ok === true) return;
+  const codes = ['UNAUTHORIZED', 'EXPIRED', 'DUPLICATE', 'INVALID_PAYLOAD', 'NOT_CONFIGURED', 'BUSY', 'QUOTA', 'SEND_FAILED'];
+  const reason = codes.includes(result?.code) ? result.code : 'INVALID_RESPONSE';
+  const code = `APPS_SCRIPT_${reason}`;
+  throw Object.assign(new Error(code), { code });
+}
+
 export async function sendOtpMail(
   to: string,
   code: string,
@@ -66,6 +103,10 @@ export async function sendOtpMail(
 ): Promise<void> {
   const provider = getMailProvider();
   if (!provider) throw new Error('OTP email is not configured');
+  if (provider.kind === 'apps-script') {
+    await sendWithAppsScript(provider, { to, code, purpose, ttlMinutes });
+    return;
+  }
 
   const t = PURPOSE_TEXT[purpose];
   const note = `Mã có hiệu lực ${ttlMinutes} phút. Nếu không phải bạn yêu cầu, hãy bỏ qua email này.`;

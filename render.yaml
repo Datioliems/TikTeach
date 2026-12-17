@@ -25,6 +25,10 @@ services:
       - key: GEMINI_API_KEY
         sync: false
       # Gửi OTP qua HTTPS trên Render Free
+      - key: APPS_SCRIPT_MAIL_URL
+        sync: false
+      - key: APPS_SCRIPT_MAIL_SECRET
+        sync: false
       - key: BREVO_API_KEY
         sync: false
       - key: BREVO_SENDER_EMAIL
