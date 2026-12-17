@@ -1,6 +1,7 @@
 import type { TutorProfile } from '../types/tikteach';
 
 export const MIN_TUTOR_FEE = 50_000;
+export const PROPOSED_TUTOR_FEE_ERROR = 'Học phí đề xuất phải là số nguyên từ 50.000 đ/buổi.';
 export const TUTOR_FEE_ERROR = 'Học phí mong muốn phải là số nguyên từ 50.000 đ/buổi.';
 
 export function isValidTutorFee(value: number): boolean {

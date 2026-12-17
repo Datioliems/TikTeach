@@ -217,6 +217,17 @@ try {
   await api('/api/tutors/profile', { expectedFee: 50_000 }, first, 200, 'PATCH');
   const savedTutor = ((await api('/api/bootstrap', undefined, first)).state as TikTeachState).tutors.find((item) => item.id === ids[0])!;
   assert.equal(savedTutor.expectedFee, 50_000);
+  const feePost = (await api('/api/classes', pendingDraft, parentToken, 201)).createdClass;
+  await api('/api/admin/classes/' + feePost.id + '/moderate', { action: 'Đã duyệt' }, adminToken);
+  const proposal = { classId: feePost.id, intro: 'Có kinh nghiệm hướng dẫn học sinh ôn tập.' };
+  for (const proposedFee of [40_000, 49_999, 50_000.5]) {
+    await api('/api/tutors/apply', { ...proposal, proposedFee }, first, 400);
+  }
+  const submitted = (await api('/api/tutors/apply', { ...proposal, proposedFee: 50_000 }, first)).state as TikTeachState;
+  assert.equal(submitted.applications.find((item) => item.classId === feePost.id)?.proposedFee, 50_000);
+  assert.equal(submitted.tutors.find((item) => item.id === ids[0])?.expectedFee, 50_000);
+  console.log('PASS: tutor application fee validates minimum and persists in the application.');
+
   console.log('PASS: tutor fee at minimum, rejected values and atomic profile update.');
 
   const snapshot = (await api('/api/bootstrap', undefined, parentToken)).state as TikTeachState;

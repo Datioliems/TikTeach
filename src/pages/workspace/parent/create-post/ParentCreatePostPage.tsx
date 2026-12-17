@@ -66,6 +66,8 @@ export const ParentCreatePostPage: React.FC = () => {
   };
   const days = (draft.scheduleSlots || []).map((slot) => slot.weekday);
 
+  const validFee = Number.isSafeInteger(draft.feePerSession) && draft.feePerSession >= MIN_CLASS_FEE;
+
   const validateStep = (targetStep: number): string[] => {
     const missing: string[] = [];
     if (targetStep === 1) {
@@ -75,7 +77,7 @@ export const ParentCreatePostPage: React.FC = () => {
     }
     if (targetStep === 2) {
       if (!validClassSchedule(draft.scheduleSlots)) missing.push('Lịch học dự kiến (chọn ngày và giờ kết thúc sau giờ bắt đầu)');
-      if (!Number.isSafeInteger(draft.feePerSession) || draft.feePerSession < MIN_CLASS_FEE) {
+      if (!validFee) {
         missing.push('Học phí dự kiến (tối thiểu 100.000 đ/buổi)');
       }
       if (!draft.requirements.trim()) missing.push('Yêu cầu với gia sư');
@@ -355,6 +357,8 @@ export const ParentCreatePostPage: React.FC = () => {
                     </label>
                     <input
                       id="p-fee"
+                      aria-invalid={Boolean(draft.feePerSession) && !validFee}
+                      aria-describedby="p-fee-help"
                       type="text"
                       inputMode="numeric"
                       autoComplete="off"
@@ -366,8 +370,8 @@ export const ParentCreatePostPage: React.FC = () => {
                       }}
                       className="font-mono-tabular mt-1.5 min-h-[44px] w-full rounded-lg border border-[#D8DFDC] px-3 text-[16px]"
                     />
-                    <p className="mt-1 text-[14px] text-[#51605A] tabular-nums">
-                      {draft.feePerSession ? formatVnd(draft.feePerSession) + '/buổi' : 'Tối thiểu 100.000 đ/buổi'}
+                    <p id="p-fee-help" aria-live="polite" className={draft.feePerSession && !validFee ? 'mt-1 text-sm font-semibold text-[#C22E2E]' : 'mt-1 text-sm text-[#51605A]'}>
+                      {validFee ? formatVnd(draft.feePerSession) + '/buổi' : 'Học phí dự kiến tối thiểu 100.000 đ/buổi.'}
                     </p>
                   </div>
                   <div>
@@ -436,7 +440,8 @@ export const ParentCreatePostPage: React.FC = () => {
                       setStep(3);
 
                     }}
-                    className="tt-press min-h-[44px] rounded-lg bg-[#0F241D] px-6 text-[15px] font-semibold text-white hover:bg-[#1B5E4A]"
+                    disabled={!validFee}
+                    className="tt-press disabled:opacity-50 min-h-[44px] rounded-lg bg-[#0F241D] px-6 text-[15px] font-semibold text-white hover:bg-[#1B5E4A]"
                   >
                     Xem lại và xác nhận
                   </button>

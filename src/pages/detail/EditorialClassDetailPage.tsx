@@ -1,3 +1,5 @@
+import { TutorProposedFeeField } from '../../components/ui/TutorProposedFeeField';
+import { isValidTutorFee } from '../../utils/tutorProfile';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -123,10 +125,16 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
   );
   const [slots, setSlots] = useState<string[]>(['Tối T2', 'Tối T5']);
   const [applyNotice, setApplyNotice] = useState('');
+  const [feeInput, setFeeInput] = useState<string | null>(null);
+  const [applying, setApplying] = useState(false);
+  const proposedFeeInput = feeInput ?? String(currentTutor?.expectedFee ?? '');
+  const proposedFee = Number(proposedFeeInput);
+  const validProposedFee = isValidTutorFee(proposedFee);
 
   useEffect(() => {
     setSelectedTutorId(candidateTutors[0]?.tutor.id || '');
     setApplyOpen(false);
+    setFeeInput(null);
     setApplyNotice('');
   }, [classId]);
 
@@ -150,21 +158,25 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
       navigate(`/dang-nhap?tiepTuc=${encodeURIComponent(`/lop-hoc/${cls.id}`)}`);
       return;
     }
+    if (state.currentRole !== 'tutor' || !eligible || !validProposedFee || applying || isClosed || alreadyApplied) return;
     if (!introText.trim()) {
       setApplyNotice('Vui lòng viết lời giới thiệu ngắn gửi phụ huynh.');
       return;
     }
-    if (state.currentRole !== 'tutor') {
-      switchRole('tutor');
-    }
     const chosenSlots = slots.length > 0 ? slots : [cls.scheduleText];
-    const res = await applyToClass(cls.id, introText.trim(), chosenSlots);
-    if (!res.ok) {
-      setApplyNotice(res.error || 'Vui lòng hoàn thiện hồ sơ gia sư trước khi ứng tuyển.');
-      return;
+    setApplying(true);
+    setApplyNotice('');
+    try {
+      const res = await applyToClass(cls.id, introText.trim(), chosenSlots, proposedFee);
+      if (!res.ok) {
+        setApplyNotice(res.error || 'Vui lòng hoàn thiện hồ sơ gia sư trước khi ứng tuyển.');
+        return;
+      }
+      setApplyNotice('Đã gửi hồ sơ ứng tuyển thành công!');
+      setApplyOpen(false);
+    } finally {
+      setApplying(false);
     }
-    setApplyNotice('Đã gửi hồ sơ ứng tuyển thành công!');
-    setApplyOpen(false);
   };
 
   return (
@@ -527,6 +539,9 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
                 onChange={(e) => setIntroText(e.target.value)}
                 className="w-full rounded-lg border border-[#D8DFDC] bg-white px-3 py-2 text-[14px]"
               />
+              {state.currentRole === 'tutor' && (
+                <TutorProposedFeeField id="ed-apply-fee" value={proposedFeeInput} onChange={setFeeInput} />
+              )}
               <fieldset>
                 <legend className="text-[13px] font-semibold text-[#0F241D]">Khung giờ có thể dạy</legend>
                 <div className="mt-2 flex flex-wrap gap-1.5">
@@ -557,10 +572,10 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
               <div className="flex flex-wrap gap-2">
                 <button
                   type="submit"
-                  disabled={state.currentRole === 'tutor' && !eligible}
+                  disabled={applying || (state.currentRole === 'tutor' && (!eligible || !validProposedFee))}
                   className="tt-press min-h-[42px] flex-1 rounded-lg bg-[#C84B28] px-4 text-[14px] font-semibold text-white hover:bg-[#A33A1C] disabled:opacity-50"
                 >
-                  {state.currentRole === 'guest' ? 'Đăng nhập để ứng tuyển' : 'Gửi hồ sơ ứng tuyển'}
+                  {state.currentRole === 'guest' ? 'Đăng nhập để ứng tuyển' : applying ? 'Đang gửi…' : 'Gửi hồ sơ ứng tuyển'}
                 </button>
                 <a
                   href="/gia-su/ho-so"

@@ -84,7 +84,7 @@ import {
   TutorProfile,
   UserRole,
 } from './src/types/tikteach';
-import { isValidTutorFee, TUTOR_FEE_ERROR } from './src/utils/tutorProfile';
+import { isValidTutorFee, PROPOSED_TUTOR_FEE_ERROR, TUTOR_FEE_ERROR } from './src/utils/tutorProfile';
 import { reviewStages } from './src/utils/classAccess';
 import { formatClassSchedule, validClassSchedule } from './src/utils/classSchedule';
 import { detectContactViolation } from './src/utils/format';
@@ -2341,8 +2341,8 @@ async function startServer() {
       return res.status(400).json({ ok: false, error: 'Thư giới thiệu cần tối thiểu 20 ký tự.' });
     }
     const fee = Number(proposedFee ?? tutor.expectedFee);
-    if (!Number.isFinite(fee) || fee < 50000) {
-      return res.status(400).json({ ok: false, error: 'Học phí đề xuất không hợp lệ (tối thiểu 50.000 đ/buổi).' });
+    if (!isValidTutorFee(fee)) {
+      return res.status(400).json({ ok: false, error: PROPOSED_TUTOR_FEE_ERROR });
     }
     const slots = Array.isArray(availableSlots) ? availableSlots.map(String).slice(0, 14) : [];
     const match = computeMatch(tutor, cls, fee, slots);

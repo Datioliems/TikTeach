@@ -230,7 +230,7 @@ function ParentPostDetail({ cls }: { cls: ClassPosting }) {
                               {app.matchScore}/100 điểm phù hợp
                             </p>
                             <p className="font-mono-tabular text-[14px] font-medium text-[#0F241D]">
-                              Uy tín: {tutor.reputationScore} · {formatVnd(tutor.expectedFee)}/buổi
+                              Uy tín: {tutor.reputationScore} · Đề xuất {formatVnd(app.proposedFee ?? tutor.expectedFee)}/buổi
                             </p>
                           </div>
                         </div>

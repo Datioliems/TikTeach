@@ -1,3 +1,4 @@
+import { TutorProposedFeeField } from '../../../components/ui/TutorProposedFeeField';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -873,6 +874,10 @@ function TutorClassApplication({ cls, tutor }: { cls: ClassPosting; tutor: Tutor
   );
   const [slots, setSlots] = useState<string[]>(['Tối T2', 'Tối T5']);
   const [error, setError] = useState('');
+  const [feeInput, setFeeInput] = useState(String(tutor.expectedFee ?? ''));
+  const [applying, setApplying] = useState(false);
+  const proposedFee = Number(feeInput);
+  const validProposedFee = isValidTutorFee(proposedFee);
 
   const alreadyApplied = state.applications.some(
     (a) => a.classId === cls.id && a.tutorId === tutor.id
@@ -885,16 +890,23 @@ function TutorClassApplication({ cls, tutor }: { cls: ClassPosting; tutor: Tutor
 
   const handleApply = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!eligible || !validProposedFee || applying || isClosed || alreadyApplied) return;
     if (!intro.trim()) {
       setError('Vui lòng viết lời giới thiệu ngắn gửi phụ huynh.');
       return;
     }
-    const res = await applyToClass(cls.id, intro.trim(), slots);
-    if (!res.ok) {
-      setError(res.error || 'Không thể gửi ứng tuyển.');
-      return;
+    setApplying(true);
+    setError('');
+    try {
+      const res = await applyToClass(cls.id, intro.trim(), slots, proposedFee);
+      if (!res.ok) {
+        setError(res.error || 'Không thể gửi ứng tuyển.');
+        return;
+      }
+      navigate('/gia-su/lop-cua-toi');
+    } finally {
+      setApplying(false);
     }
-    navigate('/gia-su/lop-cua-toi');
   };
 
   return (
@@ -1047,6 +1059,7 @@ function TutorClassApplication({ cls, tutor }: { cls: ClassPosting; tutor: Tutor
               />
             </div>
 
+            <TutorProposedFeeField id="app-fee" value={feeInput} onChange={setFeeInput} />
             <fieldset>
               <legend className="text-[14px] font-semibold text-[#0F241D]">Khung giờ có thể dạy</legend>
               <div className="mt-2 flex flex-wrap gap-2">
@@ -1077,7 +1090,7 @@ function TutorClassApplication({ cls, tutor }: { cls: ClassPosting; tutor: Tutor
 
             <button
               type="submit"
-              disabled={!eligible}
+              disabled={!eligible || !validProposedFee || applying}
               className="tt-press min-h-[44px] rounded-lg bg-[#0F241D] px-7 text-[15px] font-semibold text-white hover:bg-[#1B5E4A] disabled:opacity-50"
             >
               Gửi ứng tuyển
