@@ -94,35 +94,6 @@ import { DAY_MS, refundBlockReason, trialExceedsProtection, trialStart } from '.
 
 const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
-const otpMailConfigured = () => mailEnabled();
-
-async function sendAccountOtp(email: string, code: string, subject: string) {
-  const response = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY?.trim()}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      from: process.env.MAIL_FROM?.trim(),
-      to: [email],
-      subject,
-      text: `Mã TikTeach của bạn là ${code}. Mã có hiệu lực trong 15 phút. Nếu bạn không yêu cầu mã, hãy bỏ qua email này.`,
-    }),
-    signal: AbortSignal.timeout(10000),
-  });
-  if (!response.ok) throw new Error(`Email API HTTP ${response.status}`);
-}
-
-function queueAccountOtp(email: string, code: string, subject: string) {
-  if (!otpMailConfigured()) return;
-  if (!process.env.RESEND_API_KEY?.trim() || !process.env.MAIL_FROM?.trim()) {
-    sendOtpMailInBackground(email, code, subject.toLowerCase().includes('xác thực') ? 'verify-email' : 'reset-password');
-    return;
-  }
-  void sendAccountOtp(email, code, subject).catch(error => {
-    console.error('[OTP email]', error instanceof Error ? error.name : 'MailError');
-  });
-}
-
-
 const db = new TikTeachServerDb();
 
 /**
@@ -842,7 +813,7 @@ async function startServer() {
     );
 
     const nowIso = new Date().toISOString();
-    if (!otpMailConfigured()) return res.status(503).json({ ok: false, error: otpUnavailableMessage });
+    if (!mailEnabled()) return res.status(503).json({ ok: false, error: otpUnavailableMessage });
     const newAccId = `acc-${Date.now()}-${crypto.randomInt(10, 99)}`;
     db.state.accounts.push({
       id: newAccId,
@@ -899,7 +870,7 @@ async function startServer() {
 
     const verifyOtp = createOtpCode(cleanEmail, 'verify-email');
     db.secrets.otps[`verify:${role}:${cleanEmail}`] = verifyOtp;
-    queueAccountOtp(cleanEmail, verifyOtp.code, 'Xác thực email TikTeach');
+    sendOtpMailInBackground(cleanEmail, verifyOtp.code, 'verify-email');
 
     db.state.auditLogs = [
       {
@@ -972,10 +943,10 @@ async function startServer() {
   app.post('/api/auth/resend-email-otp', requireAuth(), (req: AuthedRequest, res) => {
     const acc = db.state.accounts.find((a) => a.id === req.sessionClaims?.sub);
     if (!acc) return res.status(404).json({ ok: false, error: 'Không tìm thấy tài khoản.' });
-    if (!otpMailConfigured()) return res.status(503).json({ ok: false, error: otpUnavailableMessage });
+    if (!mailEnabled()) return res.status(503).json({ ok: false, error: otpUnavailableMessage });
     const verifyOtp = createOtpCode(acc.email, 'verify-email');
     db.secrets.otps[`verify:${acc.role}:${acc.email.toLowerCase()}`] = verifyOtp;
-    queueAccountOtp(acc.email, verifyOtp.code, 'Xác thực email TikTeach');
+    sendOtpMailInBackground(acc.email, verifyOtp.code, 'verify-email');
     db.persistSecrets();
     return res.json({
       ok: true,
@@ -1391,7 +1362,7 @@ async function startServer() {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       return res.status(400).json({ ok: false, error: 'Vui lòng nhập email hợp lệ.' });
     }
-    if (!otpMailConfigured()) return res.status(503).json({ ok: false, error: otpUnavailableMessage });
+    if (!mailEnabled()) return res.status(503).json({ ok: false, error: otpUnavailableMessage });
     const message = 'Nếu email thuộc một tài khoản TikTeach, hệ thống sẽ gửi mã có hiệu lực trong 15 phút. Hãy kiểm tra cả thư rác.';
     const matched = db.state.accounts.find(
       (a) =>
@@ -1412,7 +1383,7 @@ async function startServer() {
     const roleScope = ['parent', 'tutor', 'admin'].includes(requestedRole) ? requestedRole : 'any';
     db.secrets.otps[`reset:${roleScope}:${cleanEmail}`] = otp;
     db.persistSecrets();
-    queueAccountOtp(cleanEmail, otp.code, 'Đặt lại mật khẩu TikTeach');
+    sendOtpMailInBackground(cleanEmail, otp.code, 'reset-password');
 
     return res.json({
       ok: true,

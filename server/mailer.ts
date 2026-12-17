@@ -1,26 +1,33 @@
-/**
- * Gửi mã OTP qua email (SMTP). Mặc định dùng Gmail + "mật khẩu ứng dụng" của Google.
- *
- * Biến môi trường:
- *   SMTP_USER   địa chỉ Gmail gửi đi (bắt buộc để bật gửi mail)
- *   SMTP_PASS   mật khẩu ứng dụng 16 ký tự; nếu trống thì đọc biến TikTeach_Gmail của máy
- *   SMTP_HOST   mặc định smtp.gmail.com
- *   SMTP_PORT   mặc định 465 (SSL)
- *   RESEND_API_KEY   khóa gửi email qua HTTPS, dùng trên Render
- *   MAIL_FROM   địa chỉ gửi thuộc miền đã xác minh khi dùng Resend
- *
- * Khi chưa cấu hình: không gửi gì, server trả mã OTP về giao diện (hộp thư giả lập) như trước.
- */
 import nodemailer, { type Transporter } from 'nodemailer';
 
 const pass = () => (process.env.SMTP_PASS || process.env.TikTeach_Gmail || '').replace(/\s+/g, '');
 const user = () => (process.env.SMTP_USER || '').trim();
 
-const resendKey = () => (process.env.RESEND_API_KEY || '').trim();
-const mailFrom = () => (process.env.MAIL_FROM || '').trim();
+type MailProvider =
+  | { kind: 'brevo'; key: string; from: string }
+  | { kind: 'resend'; key: string; from: string }
+  | { kind: 'smtp'; from: string };
+
+function getMailProvider(): MailProvider | null {
+  const brevoKey = process.env.BREVO_API_KEY?.trim();
+  const brevoFrom = process.env.BREVO_SENDER_EMAIL?.trim();
+  if (brevoKey || brevoFrom) {
+    return brevoKey && brevoFrom && /^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(brevoFrom)
+      ? { kind: 'brevo', key: brevoKey, from: brevoFrom }
+      : null;
+  }
+
+  const resendKey = process.env.RESEND_API_KEY?.trim();
+  const from = process.env.MAIL_FROM?.trim();
+  if (resendKey) return from ? { kind: 'resend', key: resendKey, from } : null;
+  if (process.env.RENDER !== 'true' && user() && pass()) {
+    return { kind: 'smtp', from: from || `TikTeach <${user()}>` };
+  }
+  return null;
+}
 
 export function mailEnabled(): boolean {
-  return Boolean(resendKey() && mailFrom()) || (process.env.RENDER !== 'true' && !resendKey() && Boolean(user() && pass()));
+  return getMailProvider() !== null;
 }
 
 let transporter: Transporter | null = null;
@@ -57,10 +64,13 @@ export async function sendOtpMail(
   purpose: keyof typeof PURPOSE_TEXT,
   ttlMinutes = 15
 ): Promise<void> {
+  const provider = getMailProvider();
+  if (!provider) throw new Error('OTP email is not configured');
+
   const t = PURPOSE_TEXT[purpose];
   const note = `Mã có hiệu lực ${ttlMinutes} phút. Nếu không phải bạn yêu cầu, hãy bỏ qua email này.`;
   const message = {
-    from: process.env.MAIL_FROM || `TikTeach <${user()}>`,
+    from: provider.from,
     to,
     subject: t.subject,
     text: `${t.lead}\n\n${code}\n\n${note}\n\n— TikTeach`,
@@ -70,17 +80,31 @@ export async function sendOtpMail(
 <p style="color:#6b7280">${note}</p>
 <p>— TikTeach</p></div>`,
   };
-  if (resendKey() && mailFrom()) {
-    const response = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${resendKey()}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(message),
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!response.ok) throw Object.assign(new Error('Resend rejected email'), { code: `RESEND_HTTP_${response.status}` });
+  if (provider.kind === 'smtp') {
+    await getTransporter().sendMail(message);
     return;
   }
-  await getTransporter().sendMail(message);
+
+  const isBrevo = provider.kind === 'brevo';
+  const response = await fetch(isBrevo ? 'https://api.brevo.com/v3/smtp/email' : 'https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(isBrevo ? { 'api-key': provider.key } : { Authorization: `Bearer ${provider.key}` }),
+    },
+    body: JSON.stringify(isBrevo ? {
+      sender: { name: 'TikTeach', email: provider.from },
+      to: [{ email: to }],
+      subject: message.subject,
+      textContent: message.text,
+      htmlContent: message.html,
+    } : message),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) {
+    const code = `${provider.kind.toUpperCase()}_HTTP_${response.status}`;
+    throw Object.assign(new Error(code), { code });
+  }
 }
 
 /** Gửi nền, không chặn response; lỗi chỉ ghi log (không lộ mã ra log). */
@@ -89,9 +113,10 @@ export function sendOtpMailInBackground(
   code: string,
   purpose: keyof typeof PURPOSE_TEXT
 ): void {
-  if (!mailEnabled()) return;
+  const provider = getMailProvider();
+  if (!provider) return;
   sendOtpMail(to, code, purpose).then(
-    () => console.log(`[mail] Đã gửi OTP ${purpose} tới ${to.replace(/^(.).*@/, '$1***@')}`),
-    (err) => console.error(`[mail] Gửi OTP ${purpose} thất bại:`, err?.code || err?.name || "UnknownError")
+    () => console.log(`[mail] ${provider.kind} đã tiếp nhận OTP ${purpose}`),
+    (err) => console.error(`[mail] ${provider.kind} gửi OTP ${purpose} thất bại:`, err?.code || err?.name || "UnknownError")
   );
 }

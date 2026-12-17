@@ -24,7 +24,11 @@ services:
         sync: false
       - key: GEMINI_API_KEY
         sync: false
-      # Gửi OTP qua Gmail: địa chỉ Gmail + mật khẩu ứng dụng (biến TikTeach_Gmail trên máy)
+      # Gửi OTP qua HTTPS trên Render Free
+      - key: BREVO_API_KEY
+        sync: false
+      - key: BREVO_SENDER_EMAIL
+        sync: false
       - key: RESEND_API_KEY
         sync: false
       - key: MAIL_FROM
