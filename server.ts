@@ -36,6 +36,7 @@ import {
 } from './server/ocr';
 import {
   createPaymentIntentRecord,
+  getPaymentMode,
   PaymentIntent,
   PaymentMethod,
   verifyWebhookSignature,
@@ -525,11 +526,15 @@ function pushTutorHistory(
 function buildViewerState(claims?: SessionClaims | null) {
   const role: UserRole = claims?.role || 'guest';
   const tutor = claims?.sub ? getTutorForAccount(claims.sub) : undefined;
-  return db.sanitizeStateForViewer({
+  const viewer = db.sanitizeStateForViewer({
     role,
     accountId: claims?.sub,
     tutorId: tutor?.id,
   });
+  return role === 'tutor' ? {
+    ...viewer,
+    paymentModes: Object.fromEntries(viewer.classes.map((cls) => [cls.id, getPaymentMode(cls.code)])),
+  } : viewer;
 }
 
 function pushNotification(
@@ -2355,11 +2360,7 @@ async function startServer() {
   /* --------------------------------------------------------------------------
    * 2.2.3 HĐ9–HĐ11: thanh toán phí nhận lớp
    * ------------------------------------------------------------------------ */
-  const sandboxPayments = process.env.PAYMENT_SANDBOX_ENABLED === 'true';
   app.post('/api/payments/create-intent', requireAuth(['tutor']), async (req: AuthedRequest, res) => {
-    if (!sandboxPayments && !process.env.PAYMENT_WEBHOOK_SECRET) {
-      return res.status(503).json({ ok: false, error: 'Kênh đối soát thanh toán chưa được cấu hình.' });
-    }
     const tutor = getTutorForAccount(req.sessionClaims!.sub);
     if (!tutor) return res.status(404).json({ ok: false, error: 'Không tìm thấy hồ sơ gia sư.' });
     const { classId, method } = req.body || {};
@@ -2375,6 +2376,11 @@ async function startServer() {
     if (offer.paymentDeadline && Date.parse(offer.paymentDeadline) <= Date.now()) {
       return res.status(410).json({ ok: false, error: 'Thời hạn thanh toán lớp này đã kết thúc.' });
     }
+    const mode = getPaymentMode(cls.code);
+    if (mode === 'unavailable') {
+      return res.status(503).json({ ok: false, error: 'Thanh toán chưa khả dụng. Vui lòng liên hệ hỗ trợ TikTeach.' });
+    }
+    const sandboxPayments = mode === 'sandbox';
     const validMethods: PaymentMethod[] = ['Chuyển khoản VietQR', 'Ví điện tử', 'Thẻ nội địa'];
     const chosenMethod: PaymentMethod = validMethods.includes(method) ? method : 'Chuyển khoản VietQR';
     if (!sandboxPayments && chosenMethod !== 'Chuyển khoản VietQR') {
@@ -2383,7 +2389,8 @@ async function startServer() {
 
     // Idempotency: tái sử dụng phiên còn hạn của cùng lời mời + phương thức, tránh sinh nhiều mã chuyển khoản
     let intent = [...db.paymentIntents.values()].find(
-      (i) => i.offerId === offer.id && i.method === chosenMethod && i.status === 'pending' && Date.parse(i.expiresAt) > Date.now()
+      (i) => i.offerId === offer.id && i.method === chosenMethod && i.sandbox === sandboxPayments &&
+        i.status === 'pending' && Date.parse(i.expiresAt) > Date.now()
     );
     if (!intent) {
       const created = await createPaymentIntentRecord({
@@ -2394,13 +2401,14 @@ async function startServer() {
         method: chosenMethod,
         deadlineIso: offer.paymentDeadline,
         offerId: offer.id,
+        sandbox: sandboxPayments,
       });
       if (cls.activeOfferId !== offer.id || offer.status !== 'Chờ thanh toán' ||
           Date.parse(created.expiresAt) <= Date.now()) {
         return res.status(409).json({ ok: false, error: 'Lời mời không còn hiệu lực.' });
       }
       intent = [...db.paymentIntents.values()].find(
-        (item) => item.offerId === offer.id && item.method === chosenMethod &&
+        (item) => item.offerId === offer.id && item.method === chosenMethod && item.sandbox === sandboxPayments &&
           item.status === 'pending' && Date.parse(item.expiresAt) > Date.now()
       );
       if (!intent) {
@@ -2548,15 +2556,15 @@ async function startServer() {
 
   /* Sandbox: mô phỏng cổng gọi lại sau khi gia sư bấm "Đã thanh toán" */
   app.post('/api/payments/confirm', requireAuth(['tutor']), (req: AuthedRequest, res) => {
-    if (!sandboxPayments) {
-      return res.status(403).json({ ok: false, error: 'Giao dịch đang chờ đối soát từ cổng thanh toán.' });
-    }
     const tutor = getTutorForAccount(req.sessionClaims!.sub);
     if (!tutor) return res.status(404).json({ ok: false, error: 'Không tìm thấy hồ sơ gia sư.' });
     const { intentId, otpCode, cardLast4 } = req.body || {};
     const intent = typeof intentId === 'string' ? db.paymentIntents.get(intentId) : undefined;
     if (!intent || intent.tutorId !== tutor.id) {
       return res.status(404).json({ ok: false, error: 'Phiên thanh toán không tồn tại hoặc đã hết hạn. Vui lòng tạo mã thanh toán mới.' });
+    }
+    if (!intent.sandbox || getPaymentMode(intent.classCode) !== 'sandbox') {
+      return res.status(403).json({ ok: false, error: 'Giao dịch đang chờ đối soát từ cổng thanh toán.' });
     }
     if (intent.status !== 'paid' && Date.parse(intent.expiresAt) <= Date.now()) {
       intent.status = 'expired';
@@ -2605,7 +2613,7 @@ async function startServer() {
 
   /* HĐ10: webhook từ cổng thanh toán — kiểm chữ ký HMAC, chống trùng theo eventId, đối soát số tiền */
   app.post('/api/payments/webhook', (req: AuthedRequest & { rawBody?: string }, res) => {
-    const secret = process.env.PAYMENT_WEBHOOK_SECRET;
+    const secret = process.env.PAYMENT_WEBHOOK_SECRET?.trim();
     if (!secret) return res.status(503).json({ ok: false, error: 'Kênh webhook chưa được cấu hình.' });
     const signature = req.headers['x-tikteach-signature'];
     if (!verifyWebhookSignature(req.rawBody || '', typeof signature === 'string' ? signature : undefined, secret)) {
@@ -2623,7 +2631,7 @@ async function startServer() {
       [...db.paymentIntents.values()].find((i) => i.transferCode === transferCode);
     let resultLabel: 'applied' | 'duplicate' | 'rejected' = 'rejected';
     let note: string | undefined;
-    if (!intent) {
+    if (!intent || intent.sandbox) {
       note = 'Không tìm thấy phiên thanh toán';
     } else {
       const outcome = applyPaymentResult(intent, {
@@ -3708,7 +3716,7 @@ async function startServer() {
     const nowIso = new Date().toISOString();
     const tutorAcc = tutorAccountId(cls.assignedTutorId);
 
-    if (refundAmount > 0 && !sandboxPayments) {
+    if (refundAmount > 0 && !tx?.gatewayTxnId?.startsWith('SBX-')) {
       return res.status(409).json({ ok: false, error: 'Chưa có kết quả hoàn tiền từ cổng thanh toán để ghi nhận.' });
     }
 

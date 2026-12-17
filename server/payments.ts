@@ -2,6 +2,25 @@ import crypto from 'node:crypto';
 import QRCode from 'qrcode';
 
 export type PaymentMethod = 'Chuyển khoản VietQR' | 'Ví điện tử' | 'Thẻ nội địa';
+export type PaymentMode = 'sandbox' | 'vietqr' | 'unavailable';
+
+export function getPaymentBank() {
+  const bin = process.env.PAYMENT_BANK_BIN?.trim() || '';
+  const number = process.env.PAYMENT_BANK_ACCOUNT_NUMBER?.trim() || '';
+  const name = process.env.PAYMENT_BANK_ACCOUNT_NAME?.trim() || '';
+  const bank = process.env.PAYMENT_BANK_NAME?.trim() || '';
+  if (!/^\d{6}$/.test(bin) || !/^\d{4,30}$/.test(number) || !name || !bank) return undefined;
+  return { bin, number, name, bank };
+}
+
+export function getPaymentMode(classCode: string): PaymentMode {
+  const sandboxClasses = (process.env.PAYMENT_SANDBOX_CLASS_CODES || '').split(',').map((code) => code.trim());
+  if (process.env.PAYMENT_SANDBOX_ENABLED === 'true' &&
+      (sandboxClasses.includes(classCode) || (!process.env.DATABASE_URL && process.env.RENDER !== 'true'))) {
+    return 'sandbox';
+  }
+  return process.env.PAYMENT_WEBHOOK_SECRET?.trim() && getPaymentBank() ? 'vietqr' : 'unavailable';
+}
 
 export interface PaymentIntent {
   id: string;
@@ -22,6 +41,7 @@ export interface PaymentIntent {
   expiresAt: string;
   /** HĐ10 (2.2.3): gắn với lời mời nhận lớp; khóa idempotency = id phiên */
   offerId?: string;
+  sandbox?: boolean;
   failureReason?: string;
   gatewayTxnId?: string;
 }
@@ -109,30 +129,29 @@ export async function createPaymentIntentRecord(params: {
   method: PaymentMethod;
   deadlineIso?: string;
   offerId?: string;
+  sandbox: boolean;
 }): Promise<PaymentIntent> {
   const shortHex = crypto.randomBytes(2).toString('hex').toUpperCase();
   const cleanCode = params.classCode.replace(/[^A-Z0-9]/gi, '').slice(-6);
   const transferCode = `TT${cleanCode}${shortHex}`;
-  const bankBin = '970436'; // Vietcombank NAPAS BIN
-  const bankAccountNumber = '102899004568';
-  const bankName = 'Ngân hàng TMCP Ngoại thương Việt Nam (Vietcombank)';
-  const bankAccountName = 'CONG TY CO PHAN GIAO DUC TIKTEACH';
+  const bank = params.sandbox ? undefined : getPaymentBank();
+  if (!params.sandbox && !bank) throw new Error('Thiếu cấu hình ngân hàng thụ hưởng.');
 
-  const qrPayload = buildVietQrPayload({
-    bankBin,
-    accountNumber: bankAccountNumber,
+  const qrPayload = bank ? buildVietQrPayload({
+    bankBin: bank.bin,
+    accountNumber: bank.number,
     amount: params.amount,
     transferMemo: transferCode,
-  });
+  }) : '';
 
-  const qrDataUrl = await QRCode.toDataURL(qrPayload, {
+  const qrDataUrl = qrPayload ? await QRCode.toDataURL(qrPayload, {
     width: 260,
     margin: 2,
     color: {
       dark: '#0F241D',
       light: '#FFFFFF',
     },
-  });
+  }) : '';
 
   const expiresAt =
     params.deadlineIso && new Date(params.deadlineIso).getTime() > Date.now()
@@ -147,9 +166,9 @@ export async function createPaymentIntentRecord(params: {
     amount: params.amount,
     method: params.method,
     transferCode,
-    bankName,
-    bankAccountNumber,
-    bankAccountName,
+    bankName: bank?.bank || '',
+    bankAccountNumber: bank?.number || '',
+    bankAccountName: bank?.name || '',
     qrPayload,
     qrDataUrl,
     confirmationOtp: String(crypto.randomInt(100000, 999999)),
@@ -157,5 +176,6 @@ export async function createPaymentIntentRecord(params: {
     createdAt: new Date().toISOString(),
     expiresAt,
     offerId: params.offerId,
+    sandbox: params.sandbox,
   };
 }

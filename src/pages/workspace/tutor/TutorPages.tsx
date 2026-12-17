@@ -1257,6 +1257,7 @@ export const TutorPaymentPage: React.FC<{ classId: string }> = ({ classId }) => 
   const { state, respondClassOffer, createPaymentIntent, confirmPaymentIntent, navigate } = useTikTeach();
   const cls = state.classes.find((c) => c.id === classId);
   const tutorId = state.currentTutorId;
+  const paymentMode = state.paymentModes?.[classId];
   const offer = state.offers?.find(item => item.id === cls?.activeOfferId && item.tutorId === tutorId);
   const [responding, setResponding] = useState(false);
   const [declineOpen, setDeclineOpen] = useState(false);
@@ -1362,7 +1363,7 @@ export const TutorPaymentPage: React.FC<{ classId: string }> = ({ classId }) => 
   };
 
   return (
-    <div className="mx-auto max-w-[820px] px-4 py-8 sm:px-6">
+    <div className="tt-payment mx-auto max-w-[820px] px-4 py-8 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#D8DFDC] pb-5">
         <div>
           <span className="font-mono-tabular text-[14px] font-bold text-[#1B5E4A]">{cls.code}</span>
@@ -1371,14 +1372,14 @@ export const TutorPaymentPage: React.FC<{ classId: string }> = ({ classId }) => 
         <StatusBadge status={cls.status} />
       </div>
 
-      {payError && <p role="alert" className="mt-4 text-[#C22E2E]">{payError}</p>}
+      {payError && awaitingReply && <p role="alert" className="tt-payment-message mt-4">{payError}</p>}
       {awaitingReply && !countdown.isExpired ? (
         <section className="mt-6 rounded-xl border border-[#D8DFDC] bg-white p-6">
           <h2 className="text-xl font-bold">Phản hồi lời mời nhận lớp</h2>
           <p className="mt-2">Phí nhận lớp dự kiến {formatVnd(fee)}. Hạn phản hồi {formatDateTimeVi(offer.respondDeadline)}.</p>
-          <div className="mt-4 flex gap-3">
-            <button type="button" disabled={responding} onClick={() => void respond('accept')} className="rounded-lg bg-[#0F241D] px-5 py-3 font-semibold text-white">Đồng ý nhận lớp</button>
-            <button type="button" disabled={responding} onClick={() => setDeclineOpen(true)} className="rounded-lg border px-5 py-3 font-semibold">Từ chối nhận lớp</button>
+            <div className="mt-4 flex flex-wrap gap-3">
+            <button type="button" disabled={responding} onClick={() => void respond('accept')} className="tt-paper-button tt-paper-button--primary">Đồng ý nhận lớp</button>
+            <button type="button" disabled={responding} onClick={() => setDeclineOpen(true)} className="tt-paper-button">Từ chối nhận lớp</button>
           </div>
           <ConfirmModal open={declineOpen} title="Từ chối lời mời nhận lớp" consequence="Hệ thống sẽ xét ứng viên tiếp theo." confirmLabel="Gửi lý do từ chối" requireReason
             onCancel={() => setDeclineOpen(false)} onConfirm={(reason) => { setDeclineOpen(false); void respond('decline', reason); }} />
@@ -1395,7 +1396,7 @@ export const TutorPaymentPage: React.FC<{ classId: string }> = ({ classId }) => 
               e.preventDefault();
               navigate('/lop-hoc');
             }}
-            className="tt-press mt-4 inline-flex min-h-[44px] items-center rounded-lg bg-[#0F241D] px-6 text-[15px] font-semibold text-white hover:bg-[#1B5E4A]"
+            className="tt-paper-button tt-paper-button--primary mt-4"
           >
             Tìm lớp khác phù hợp
           </a>
@@ -1407,7 +1408,9 @@ export const TutorPaymentPage: React.FC<{ classId: string }> = ({ classId }) => 
               <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0" aria-hidden="true" />
               <div>
                 <h2 className="text-[22px] font-bold text-[#0F241D]">
-                  Thanh toán thành công — Đã mở thông tin phụ huynh
+                  {tx?.gatewayTxnId?.startsWith('SBX-')
+                    ? 'Thanh toán mô phỏng thành công — Đã mở thông tin phụ huynh'
+                    : 'Thanh toán thành công — Đã mở thông tin phụ huynh'}
                 </h2>
                 <p className="mt-1 text-[15px] text-[#0F241D]">
                   Thời điểm mở thông tin:{' '}
@@ -1430,7 +1433,7 @@ export const TutorPaymentPage: React.FC<{ classId: string }> = ({ classId }) => 
               <div className="flex flex-wrap gap-2">
                 <a
                   href={`tel:${unlockedPhone}`}
-                  className="tt-press inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#0F241D] px-5 text-[14px] font-semibold text-white hover:bg-[#1B5E4A]"
+                  className="tt-paper-button tt-paper-button--primary"
                 >
                   <Phone className="h-4 w-4" aria-hidden="true" />
                   <span>Gọi ngay</span>
@@ -1441,7 +1444,7 @@ export const TutorPaymentPage: React.FC<{ classId: string }> = ({ classId }) => 
                     if (unlockedPhone) navigator.clipboard?.writeText(unlockedPhone);
                     setCopied(true);
                   }}
-                  className="tt-press inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[#0F241D] px-5 text-[14px] font-semibold text-[#0F241D] hover:bg-[#ECEFED]"
+                  className="tt-paper-button"
                 >
                   <Copy className="h-4 w-4" aria-hidden="true" />
                   <span>{copied ? 'Đã sao chép' : 'Sao chép'}</span>
@@ -1470,7 +1473,7 @@ export const TutorPaymentPage: React.FC<{ classId: string }> = ({ classId }) => 
                   e.preventDefault();
                   navigate(`/gia-su/lop/${cls.id}/day-thu`);
                 }}
-                className="tt-press inline-flex min-h-[44px] items-center rounded-lg bg-[#1B5E4A] px-6 text-[15px] font-semibold text-white hover:bg-[#0F241D]"
+                className="tt-paper-button tt-paper-button--primary"
               >
                 Ghi lịch dạy thử ngay
               </a>
@@ -1492,25 +1495,30 @@ export const TutorPaymentPage: React.FC<{ classId: string }> = ({ classId }) => 
               <DeadlineText deadlineIso={cls.paymentDeadline} prefix="Thời hạn thanh toán" />
             </div>
 
-            <div className="mt-5 flex items-baseline justify-between rounded-lg border border-[#F0C4B4] bg-[#FDF0EA] px-4 py-3">
+            <div className="mt-5 flex flex-wrap items-baseline justify-between gap-2 rounded-lg bg-[#f5f5f4] px-4 py-3">
               <span className="text-[16px] font-semibold text-[#0F241D]">Phí nhận lớp cần thanh toán</span>
-              <span className="font-mono-tabular text-[28px] font-extrabold text-[#C84B28]">
+              <span className="tabular-nums text-[24px] font-semibold">
                 {formatVnd(fee)}
               </span>
             </div>
           </div>
 
-          {!activeIntent ? (
+          {paymentMode === 'unavailable' ? (
+            <section className="rounded-[10px] border border-[#e8e7e5] bg-white p-5">
+              <h2 className="font-semibold">Thanh toán tạm thời chưa khả dụng</h2>
+              <p className="mt-1 text-sm text-[#625c57]">Vui lòng liên hệ TikTeach trước khi chuyển khoản.</p>
+              <a className="tt-paper-button mt-4" href="/van-phong">Liên hệ hỗ trợ</a>
+            </section>
+          ) : !activeIntent ? (
             <div className="rounded-xl border border-[#D8DFDC] bg-white p-6 shadow-[var(--shadow-surface)]">
               <fieldset>
                 <legend className="text-[16px] font-bold text-[#0F241D]">Chọn phương thức thanh toán</legend>
                 <div className="mt-3 space-y-2.5">
-                  {(['Chuyển khoản VietQR', 'Ví điện tử', 'Thẻ nội địa'] as const).map((m) => (
+                  {(['Chuyển khoản VietQR', 'Ví điện tử', 'Thẻ nội địa'] as const)
+                    .filter((m) => m === 'Chuyển khoản VietQR' || paymentMode === 'sandbox').map((m) => (
                     <label
                       key={m}
-                      className={`tt-press flex min-h-[48px] cursor-pointer items-center gap-3 rounded-lg border px-4 ${
-                        method === m ? 'border-[#0F241D] bg-[#E8F2EE]/40' : 'border-[#D8DFDC] hover:bg-[#ECEFED]'
-                      }`}
+                      className="tt-payment-method"
                     >
                       <input
                         type="radio"
@@ -1519,27 +1527,22 @@ export const TutorPaymentPage: React.FC<{ classId: string }> = ({ classId }) => 
                         onChange={() => setMethod(m)}
                         className="h-4 w-4 accent-[#0F241D]"
                       />
-                      <span className="text-[15px] font-semibold text-[#0F241D]">{m}</span>
+                      <span>{m === 'Chuyển khoản VietQR' && paymentMode === 'sandbox' ? 'VietQR mô phỏng' : m}</span>
                     </label>
                   ))}
                 </div>
               </fieldset>
 
-              {payError && (
-                <div role="alert" className="mt-4 rounded-lg border border-[#C22E2E] bg-[#FDECEC] p-4 text-[14px] text-[#C22E2E]">
-                  {payError}
-                </div>
-              )}
-
+              {payError && <p role="alert" className="tt-payment-message mt-4">{payError}</p>}
               <div className="mt-6 flex flex-wrap gap-3">
                 <button
                   type="button"
                   disabled={creatingIntent}
                   onClick={handleCreateIntent}
-                  className="tt-press inline-flex min-h-[48px] items-center gap-2 rounded-lg bg-[#0F241D] px-7 text-[16px] font-semibold text-white hover:bg-[#1B5E4A] disabled:opacity-60"
+                  className="tt-paper-button tt-paper-button--primary"
                 >
                   <QrCode className="h-4 w-4" aria-hidden="true" />
-                  <span>{creatingIntent ? 'Đang tạo mã thanh toán…' : `Tạo mã thanh toán ${formatVnd(fee)}`}</span>
+                  <span>{creatingIntent ? 'Đang tạo phiên…' : paymentMode === 'sandbox' ? 'Tạo phiên mô phỏng' : `Tạo mã thanh toán ${formatVnd(fee)}`}</span>
                 </button>
               </div>
             </div>
@@ -1560,7 +1563,8 @@ export const TutorPaymentPage: React.FC<{ classId: string }> = ({ classId }) => 
                 </span>
               </div>
 
-              {activeIntent.method === 'Chuyển khoản VietQR' && (
+              {activeIntent.sandboxAllowed && <p className="mt-4 text-sm text-[#625c57]">Phiên mô phỏng. Không chuyển tiền thật.</p>}
+              {activeIntent.method === 'Chuyển khoản VietQR' && !activeIntent.sandboxAllowed && (
                 <div className="mt-5 grid items-center gap-6 sm:grid-cols-[220px_1fr]">
                   <div className="flex flex-col items-center rounded-xl border border-[#D8DFDC] bg-[#F6F8F7] p-3">
                     <img
@@ -1619,11 +1623,6 @@ export const TutorPaymentPage: React.FC<{ classId: string }> = ({ classId }) => 
               {activeIntent.method === 'Ví điện tử' && (
                 <div className="mt-5 rounded-xl border border-[#D8DFDC] bg-[#F6F8F7] p-5">
                   <div className="flex items-center gap-4">
-                    <img
-                      src={activeIntent.qrDataUrl}
-                      alt={`QR ví điện tử ${activeIntent.transferCode}`}
-                      className="h-28 w-28 rounded border border-[#D8DFDC] bg-white p-1"
-                    />
                     <div>
                       <p className="text-[14px] text-[#51605A]">Mã tham chiếu ví điện tử</p>
                       <p className="font-mono-tabular text-[18px] font-bold text-[#0F241D]">
@@ -1683,19 +1682,15 @@ export const TutorPaymentPage: React.FC<{ classId: string }> = ({ classId }) => 
                 </div>
               )}
 
-              {payError && (
-                <div role="alert" className="mt-4 rounded-lg border border-[#C22E2E] bg-[#FDECEC] p-4 text-[14px] text-[#C22E2E]">
-                  {payError}
-                </div>
-              )}
 
+              {payError && <p role="alert" className="tt-payment-message mt-4">{payError}</p>}
               <div className="mt-6 flex flex-wrap gap-3">
                 {activeIntent.sandboxAllowed ? (
                 <button
                   type="button"
                   disabled={confirming || intentRemainingSec === 0}
                   onClick={handleConfirmPayment}
-                  className="tt-press inline-flex min-h-[48px] items-center gap-2 rounded-lg bg-[#0F241D] px-7 text-[15px] font-semibold text-white hover:bg-[#1B5E4A] disabled:opacity-60"
+                  className="tt-paper-button tt-paper-button--primary"
                 >
                   <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                   <span>
@@ -1710,10 +1705,10 @@ export const TutorPaymentPage: React.FC<{ classId: string }> = ({ classId }) => 
                     setActiveIntent(null);
                     setPayError('');
                   }}
-                  className="tt-press inline-flex min-h-[48px] items-center gap-2 rounded-lg border border-[#D8DFDC] px-5 text-[14px] font-semibold text-[#51605A] hover:bg-[#ECEFED]"
+                  className="tt-paper-button"
                 >
                   <RefreshCw className="h-4 w-4" aria-hidden="true" />
-                  <span>Đổi phương thức</span>
+                  <span>{paymentMode === 'sandbox' ? 'Đổi phương thức' : 'Quay lại'}</span>
                 </button>
               </div>
             </div>

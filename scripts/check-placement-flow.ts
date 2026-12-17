@@ -140,6 +140,9 @@ try {
     api('/api/payments/create-intent', { classId: cls.id }, second),
   ]);
   assert.equal(intents[0].intent.id, intents[1].intent.id);
+  assert.equal(intents[0].intent.sandboxAllowed, true);
+  assert.equal(intents[0].intent.qrDataUrl, '');
+  assert.equal(intents[0].intent.bankAccountNumber, '');
   const intentId = intents[0].intent.id;
   const paid = (await api('/api/payments/confirm', { intentId }, second)).state as TikTeachState;
   const tx = paid.transactions.find((transaction) => transaction.classId === cls.id)!;

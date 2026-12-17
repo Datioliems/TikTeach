@@ -1,6 +1,72 @@
 @import "tailwindcss";
 @import "leaflet/dist/leaflet.css";
 
+.tt-state-label, .tt-deadline-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #57534e;
+  font: 500 13px/1.45 var(--font-sans);
+}
+.tt-state-label { --state-mark: #a8a29e; }
+.tt-state-label::before {
+  content: '';
+  flex: 0 0 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--state-mark);
+}
+.tt-state-label[data-tone='info'] { --state-mark: #3b82ba; color: #245a7f; }
+.tt-state-label[data-tone='success'] { --state-mark: #258246; color: #25633c; }
+:is(.tt-state-label, .tt-deadline-label)[data-tone='warning'] { --state-mark: #b7792c; color: #92400e; }
+:is(.tt-state-label, .tt-deadline-label)[data-tone='danger'] { --state-mark: #c44747; color: #b91c1c; }
+.tt-deadline-label { font-variant-numeric: tabular-nums; }
+.tt-deadline-label svg { flex-shrink: 0; width: 14px; height: 14px; }
+.tt-payment {
+  color: #1c1917;
+  font-family: var(--font-sans);
+}
+.tt-payment h1 { font-weight: 500; color: #1c1917; letter-spacing: -.025em; }
+.tt-payment-message { border-left: 2px solid #d97777; padding: 8px 12px; color: #991b1b; font-size: 14px; }
+.tt-paper-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  border: 1px solid #dedbd8;
+  border-radius: 8px;
+  padding: 8px 14px;
+  background: #f5f5f4;
+  color: #292524;
+  font: 600 14px/1.4 var(--font-sans);
+}
+.tt-paper-button:hover:not(:disabled) { background: #edeceb; }
+.tt-paper-button--primary {
+  border-color: #3398e1;
+  background: #3ba6f1;
+  color: #0c2839;
+  box-shadow: inset 0 1px rgb(255 255 255 / 50%), inset 0 -2px rgb(12 74 110 / 20%);
+}
+.tt-paper-button--primary:hover:not(:disabled) { background: #63b9f4; }
+.tt-paper-button:focus-visible { outline: 2px solid #236796; outline-offset: 2px; }
+.tt-paper-button:disabled { opacity: .55; cursor: not-allowed; }
+.tt-payment-method {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 10px;
+  padding: 6px 12px;
+  border: 1px solid #e8e7e5;
+  border-radius: 8px;
+  color: #292524;
+  font-size: 14px;
+  cursor: pointer;
+}
+.tt-payment-method:has(:checked) { background: #e7f2f8; border-color: #b9d7ea; }
+.tt-payment-method input { accent-color: #236796; }
+
 :root {
   /* Primary Brand & Ink (Botanical Pine Ink) */
   --bg-primary: #FFFFFF;

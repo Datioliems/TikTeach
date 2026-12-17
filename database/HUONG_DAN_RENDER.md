@@ -38,12 +38,18 @@ Server trên Render không lưu gì trên ổ đĩa của nó, nên ngủ, khở
 1. Vào <https://render.com> → **Sign in with GitHub**.
 2. **New → Blueprint** → chọn repo `TikTeach` → Render đọc `render.yaml` ở thư mục gốc.
 3. Render hỏi giá trị cho các biến đánh dấu `sync: false`: dán các giá trị ở mục 1.2 và 1.3.
-   Các biến còn lại được điền sẵn; `SESSION_SECRET`, `PAYMENT_WEBHOOK_SECRET` do Render tự sinh.
+   Nếu service được tạo bằng Blueprint, Render sinh `SESSION_SECRET` và `PAYMENT_WEBHOOK_SECRET`. Với service tạo thủ công, kiểm tra chúng trong mục Environment.
+
 4. **Apply**. Lần build đầu mất khoảng 3–5 phút. Khi log hiện
    `[db] Dữ liệu: postgres · Tệp: supabase` và `TikTeach đang chạy` là xong.
 5. Link web có dạng `https://tikteach.onrender.com` (hoặc `tikteach-xxxx.onrender.com` nếu tên đã có người dùng).
 
 Mỗi lần `git push` lên nhánh đã chọn, Render tự build và triển khai lại.
+
+### Cấu hình thanh toán phí nhận lớp
+
+- **Mô phỏng trên Render:** đặt `PAYMENT_SANDBOX_ENABLED=true` và `PAYMENT_SANDBOX_CLASS_CODES` bằng danh sách mã lớp kiểm thử, phân tách bằng dấu phẩy. Chỉ những lớp trong danh sách mới có nút xác nhận mô phỏng. Phiên mô phỏng không trả QR ngân hàng hoặc số tài khoản nhận tiền.
+- **VietQR:** cấu hình `PAYMENT_BANK_BIN`, `PAYMENT_BANK_NAME`, `PAYMENT_BANK_ACCOUNT_NUMBER`, `PAYMENT_BANK_ACCOUNT_NAME` và `PAYMENT_WEBHOOK_SECRET`. Kênh đối soát phải gọi `POST /api/payments/webhook` với chữ ký HMAC-SHA256 trên nội dung gốc trong header `x-tikteach-signature`, cùng mã giao dịch, mã phiên hoặc nội dung chuyển khoản, trạng thái và số tiền. Xác minh kết quả đối soát trước khi mở kênh cho người dùng.
 
 ## 3. Giữ web và Supabase luôn "thức"
 

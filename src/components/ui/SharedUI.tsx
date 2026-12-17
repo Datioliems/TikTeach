@@ -1,12 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
-  Check,
   ChevronRight,
-  Circle,
   Clock,
-  Diamond,
-  Square,
   X,
 } from 'lucide-react';
 import { IMAGE_ASSETS, LEGACY_IMAGE_MAP } from '../../data/seedData';
@@ -25,29 +21,7 @@ import {
 
 export const StatusBadge: React.FC<{ status: ClassStatus }> = ({ status }) => {
   const meta = getStatusMeta(status);
-  const Icon =
-    meta.shape === 'check'
-      ? Check
-      : meta.shape === 'x'
-      ? X
-      : meta.shape === 'triangle'
-      ? AlertTriangle
-      : meta.shape === 'clock'
-      ? Clock
-      : meta.shape === 'diamond'
-      ? Diamond
-      : meta.shape === 'square'
-      ? Square
-      : Circle;
-
-  return (
-    <span
-      className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[13px] font-semibold leading-none whitespace-nowrap ${meta.containerClass}`}
-    >
-      <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-      <span>{meta.status}</span>
-    </span>
-  );
+  return <span className="tt-state-label" data-tone={meta.group}>{meta.status}</span>;
 };
 
 export const DeadlineText: React.FC<{
@@ -57,11 +31,8 @@ export const DeadlineText: React.FC<{
   const info = getCountdownInfo(deadlineIso);
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[14px] font-medium tabular-nums ${
-        info.isUrgent
-          ? 'bg-[#FDF0EA] text-[#9A3412] border border-[#F0C4B4]'
-          : 'text-[#51605A]'
-      }`}
+      className="tt-deadline-label"
+      data-tone={info.isExpired ? 'danger' : info.isUrgent ? 'warning' : 'neutral'}
     >
       <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
       <span>
