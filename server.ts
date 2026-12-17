@@ -1,3 +1,4 @@
+import { manualCheck, reviewLabels } from './src/utils/manualReview';
 import { formatPlacementRate, MAX_PLACEMENT_FEE_RATE, MIN_PLACEMENT_FEE_RATE } from './src/utils/placementFee';
 import { MANUAL_COMPARISON, NOT_DECLARED, NOT_READ, normalizeOcrDate } from './src/utils/ocrFields';
 import 'dotenv/config';
@@ -3713,7 +3714,16 @@ async function startServer() {
     if (!['Đã xác minh', 'Cần bổ sung', 'Từ chối'].includes(action)) {
       return res.status(400).json({ ok: false, error: 'Quyết định không hợp lệ.' });
     }
-    const why = String(note || '').trim();
+    const review = req.body?.review;
+    const error = manualCheck(tutor, review, action === 'Đã xác minh');
+    if (error) return res.status(400).json({ok:false,error});
+    const why = action === 'Đã xác minh' ? 'Quản trị viên đã kiểm tra ảnh căn cước.' : String(note || '').trim();
+    if (why.length > 500 || /(?:\d[\s.-]*){9}/.test(why)) {
+      return res.status(400).json({ok:false,error:'Lý do tối đa 500 ký tự. Không nhập số định danh.'});
+    }
+    const detail = reviewLabels.map((field,i) =>
+      (i === 2 ? field + ' (chỉ phần hiển thị)' : field) + ' — ' + review.checks[i]).join(' · ');
+    const record = 'Đối chiếu thủ công · ' + detail + ' · ' + why;
     if (action !== 'Đã xác minh' && !why) {
       return res.status(400).json({ ok: false, error: 'Vui lòng nhập lý do để gia sư chỉnh sửa.' });
     }
@@ -3731,14 +3741,15 @@ async function startServer() {
       tutor.verifiedAt = nowIso;
       tutor.verifiedBy = admin.name;
       tutor.rejectionReason = undefined;
-      pushTutorHistory(tutor, 'QTV phê duyệt', admin.name, 'Đã xác minh');
+      pushTutorHistory(tutor, 'QTV phê duyệt', admin.name, 'Đã xác minh', record);
     } else if (action === 'Từ chối') {
       tutor.rejectionReason = why;
-      pushTutorHistory(tutor, 'QTV từ chối', admin.name, 'Từ chối', why);
+      pushTutorHistory(tutor, 'QTV từ chối', admin.name, 'Từ chối', record);
     } else {
-      pushTutorHistory(tutor, 'QTV yêu cầu bổ sung', admin.name, 'Cần bổ sung', why);
+      pushTutorHistory(tutor, 'QTV yêu cầu bổ sung', admin.name, 'Cần bổ sung', record);
     }
-    audit(admin.name, 'Quản trị viên', `Thẩm định hồ sơ gia sư: ${action}`, tutor.id, why);
+    audit(admin.name, 'Quản trị viên', `Thẩm định hồ sơ gia sư: ${action}`, tutor.id,
+      'QTV ' + admin.id + ' · Lần nộp ' + (tutor.submissionNo || 0) + ' · ' + (tutor.ocrExtractedAt || 'Không có mốc OCR') + ' · ' + record);
     notifyAccount(tutor.userId, {
       title: `Kết quả thẩm định hồ sơ: ${tutor.ocrStatus}`,
       actor: admin.name,

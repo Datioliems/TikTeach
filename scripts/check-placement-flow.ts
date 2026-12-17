@@ -1,3 +1,4 @@
+import { reviewVersion } from '../src/utils/manualReview';
 import { getOcrComparisonLabel, normalizeOcrDate, parseIdentityText, parseStudentCardText } from '../src/utils/ocrFields';
 import { estimateClassCommute, getClassGeoLocation, isClassOpenForApplications } from '../src/utils/hanoiMap';
 import assert from 'node:assert/strict';
@@ -254,8 +255,22 @@ try {
   await api('/api/tutors/documents', { docType: 'Thẻ sinh viên', title: 'Thẻ sinh viên mẫu',
     fileName: 'the-sinh-vien-mau.png', dataUrl: samplePng }, ocrToken);
   const testId = 'data:image/png;base64,' + await readFile(join(root,'scripts/ocr-sample.png'),'base64');
+  for (const action of ['Cần bổ sung','Từ chối']) {
+    const upload = await api('/api/ocr/manual-submit',{frontImage:testId},ocrToken);
+    const profile = upload.state.tutors.find((v:any)=>v.id===ocrTutor.id);
+    const review = {version:reviewVersion(profile),checks:['Khớp','Không đọc được','Không đọc được']};
+    const path = '/api/admin/tutors/'+ocrTutor.id+'/ocr-review';
+    await api(path,{action,review},adminToken,400);
+    const decision = await api(path,{action,review,note:'Ảnh chưa rõ'},adminToken);
+    const saved = decision.state.tutors.find((v:any)=>v.id===ocrTutor.id);
+    assert.equal(saved.ocrStatus,action);
+    assert.equal(saved.ocrExtractedAt,undefined);
+    assert(saved.verificationHistory.at(-1).note.includes('Không đọc được'));
+  }
+  console.log('PASS: manual-only corrections, rejection, reason and history');
   const manualState = (await api('/api/ocr/manual-submit', { frontImage: testId }, ocrToken)).state as TikTeachState;
   const submittedTutor = manualState.tutors.find((item) => item.id === ocrTutor.id)!;
+  assert.equal(submittedTutor.verificationHistory?.filter(h=>h.note?.startsWith('Đối chiếu thủ công')).length,2);
   assert.equal(submittedTutor.ocrStatus, 'Chuyển kiểm duyệt thủ công');
   assert.equal(submittedTutor.documents?.[0]?.docType, 'Thẻ sinh viên');
   for (const row of submittedTutor.ocrFields.filter((item) => item.field !== 'Họ và tên')) {
@@ -280,7 +295,22 @@ try {
   console.log('PASS: admin scan and rescan via Vietnamese OCR, masking, permission and pending review');
   const reviewPath = '/api/admin/tutors/' + ocrTutor.id + '/ocr-review';
   await api(reviewPath, { action: 'Đã xác minh' }, ocrToken, 403);
-  const reviewed = (await api(reviewPath, { action: 'Đã xác minh' }, adminToken)).state as TikTeachState;
+  const currentTutor = (await api('/api/bootstrap', undefined, adminToken)).state.tutors.find((t:any)=>t.id===ocrTutor.id);
+  const noDeclaration = 'Đã xem trên ảnh, thiếu khai báo';
+  const review = {version:reviewVersion(currentTutor),name:currentTutor.fullName,dob:'2001-05-12',checks:['Khớp',noDeclaration,noDeclaration]};
+  const approve = {action:'Đã xác minh',review};
+  await api(reviewPath,{action:'Đã xác minh'},adminToken,400);
+  for (const patch of [{version:'old'}, {checks:['Khớp']}, {checks:['Sai lệch',noDeclaration,noDeclaration]}, {dob:'2001-02-31'}, {name:'Khác'}]) {
+    await api(reviewPath,{...approve,review:{...review,...patch}},adminToken,400);
+  }
+  await api(reviewPath,{action:'Từ chối',review,note:'000000000000'},adminToken,400);
+  const reviewed = (await api(reviewPath,approve,adminToken)).state as TikTeachState;
+  const log = reviewed.auditLogs.find(l=>l.target===ocrTutor.id && l.action.includes('Thẩm định'))!;
+  assert(log.detail.includes('Số định danh') && log.detail.includes('Ngày sinh') && log.detail.includes('Họ và tên'));
+  assert(!log.detail.includes(review.dob) && !log.detail.includes('000000000000'));
+  assert.equal(reviewed.tutors.find(t=>t.id===ocrTutor.id)?.ocrFields[0].matched,false);
+  await api(reviewPath,approve,adminToken,409);
+  console.log('PASS: per-field manual review, stale version, audit, masking and OCR separation');
   await api(scanPath, {}, adminToken, 409);
   assert.equal(reviewed.tutors.find((item) => item.id === ocrTutor.id)?.ocrStatus, 'Đã xác minh');
   console.log('PASS: student evidence and ID review stay separate, blank declarations stay blank, and only admin verifies.');

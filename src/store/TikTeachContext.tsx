@@ -284,7 +284,8 @@ interface TikTeachContextValue {
   reviewOcrProfile: (
     tutorId: string,
     action: 'Đã xác minh' | 'Cần bổ sung' | 'Từ chối',
-    note: string
+    note: string,
+    review: {version:string; checks:string[]; name:string; dob:string}
   ) => Promise<ActionResult>;
   recordAdminIdImageView: (tutorId: string) => Promise<boolean>;
   scanTutorId: (id:string) => Promise<{ok:boolean;error?:string}>;
@@ -1261,8 +1262,8 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const reviewOcrProfile: TikTeachContextValue['reviewOcrProfile'] = useCallback(
-    (tutorId, action, note) =>
-      mutate(`/api/admin/tutors/${tutorId}/ocr-review`, 'POST', { action, note }, `Đã thẩm định hồ sơ: ${action}.`),
+    (tutorId, action, note, review) =>
+      mutate(`/api/admin/tutors/${tutorId}/ocr-review`, 'POST', { action, note, review }, `Đã thẩm định hồ sơ: ${action}.`),
     [mutate]
   );
 
