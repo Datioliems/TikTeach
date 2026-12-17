@@ -2105,12 +2105,16 @@ async function startServer() {
     // Ảnh CCCD lưu ra đĩa, hồ sơ chỉ giữ đường dẫn có kiểm tra quyền (POL30)
     tutor.frontImageUrl = front.fileUrl || storeCccdImage(tutor.userId, tutor.id, 'front', front.parsed);
     if (back?.ok) tutor.backImageUrl = back.fileUrl || storeCccdImage(tutor.userId, tutor.id, 'back', back.parsed);
-    tutor.ocrExtractedAt = new Date().toISOString();
+    tutor.ocrExtractedAt = undefined;
+    tutor.ocrConfidenceNote = undefined;
+    tutor.ocrFields = [];
     tutor.submissionNo = (tutor.submissionNo || 0) + 1;
     pushTutorHistory(tutor, 'Nộp hồ sơ', tutor.fullName, 'Đã nộp hồ sơ và ảnh CCCD');
 
+    const submission = tutor.submissionNo;
     const extraction = await extractCccdWithGemini(front.parsed, back?.ok ? back.parsed : undefined);
 
+    if (submission !== tutor.submissionNo) return res.status(409).json({ok:false,error:'Hồ sơ đã thay đổi.'});
     if (!extraction.ok) {
       db.persistState();
       return res.status(extraction.code === 'GEMINI_CONFIG_MISSING' ? 503 : 502).json({
@@ -2123,6 +2127,7 @@ async function startServer() {
     }
 
     const r = extraction.result;
+    if (r.imageQuality === 'ok' && (r.fullName || r.dateOfBirth || r.idNumber)) tutor.ocrExtractedAt = new Date().toISOString();
     const declaredName = tutor.fullName.trim();
     const extractedName = r.fullName.trim();
     const declaredNameNorm = normalizeVietnameseName(declaredName);
@@ -2235,8 +2240,10 @@ async function startServer() {
     const masked = manualCccd ? maskCccdNumber(manualCccd) : 'Chưa cập nhật';
     tutor.maskedCccd = masked;
     tutor.ocrStatus = 'Chuyển kiểm duyệt thủ công';
-    tutor.ocrExtractedAt = new Date().toISOString();
-    tutor.ocrNote = 'Gia sư đã gửi ảnh CCCD hai mặt vào hàng chờ Quản trị viên kiểm duyệt thủ công.';
+    tutor.ocrExtractedAt = undefined;
+    tutor.ocrConfidenceNote = undefined;
+    tutor.ocrFields = [];
+    tutor.ocrNote = 'Gia sư đã gửi ảnh căn cước để kiểm duyệt thủ công.';
     tutor.submissionNo = (tutor.submissionNo || 0) + 1;
     pushTutorHistory(tutor, 'Nộp hồ sơ', tutor.fullName, 'Gửi kiểm duyệt thủ công');
     tutor.ocrFields = [
@@ -3744,6 +3751,48 @@ async function startServer() {
     db.persistState();
     broadcastWs({ type: 'state:updated' });
     return res.json({ ok: true, state: buildViewerState(req.sessionClaims) });
+  });
+
+  let scanning = false;
+  app.post('/api/admin/tutors/:id/scan-id', requireAuth(['admin']), async (req: AuthedRequest, res) => {
+    const tutor = db.state.tutors.find(t => t.id === req.params.id);
+    if (!tutor?.frontImageUrl?.startsWith('/api/files/')) return res.status(422).json({ok:false,error:'Chưa có ảnh mặt trước lưu trong hồ sơ.'});
+    if (!['Chờ thẩm định','Chuyển kiểm duyệt thủ công','Cần bổ sung','Chờ xử lý'].includes(tutor.ocrStatus)) {
+      return res.status(409).json({ok:false,error:'Hồ sơ đã được xử lý.'});
+    }
+    if (scanning) return res.status(429).json({ok:false,error:'Đang quét hồ sơ khác. Vui lòng thử lại sau.'});
+    const {frontImageUrl, submissionNo, ocrStatus, fullName} = tutor;
+    const actor = actorOf(req);
+    scanning = true;
+    try {
+      audit(actor.name, actor.roleLabel, 'Quét OCR căn cước', tutor.id, 'Đọc ảnh mặt trước trên máy chủ TikTeach');
+      db.persistState();
+      const file = await resolveCccdImage(frontImageUrl, tutor.id, 5*1024*1024);
+      if (!file.ok) return res.status(422).json({ok:false,error:file.error});
+      const {readLocalId} = await import('./server/local-id');
+      const result = await readLocalId(file.parsed);
+      if (!result || !(result.fullName || result.idNumber || result.dateOfBirth)) {
+        return res.status(422).json({ok:false,error:'Chưa đọc được dữ liệu. Kiểm tra ảnh hoặc đối chiếu thủ công.'});
+      }
+      if (!db.state.tutors.includes(tutor) || tutor.frontImageUrl !== frontImageUrl || tutor.submissionNo !== submissionNo ||
+          tutor.ocrStatus !== ocrStatus || tutor.fullName !== fullName) return res.status(409).json({ok:false,error:'Hồ sơ đã thay đổi. Hãy tải lại.'});
+      const declared = (key:string) => tutor.ocrFields.find(f=>f.field===key)?.declared || NOT_DECLARED;
+      const dob = declared('Ngày sinh');
+      const num = result.idNumber ? maskCccdNumber(result.idNumber) : NOT_READ;
+      tutor.ocrFields = [
+        {field:'Họ và tên', declared:fullName, extracted:result.fullName || NOT_READ, matched:!!result.fullName && fullName.trim().toUpperCase() === result.fullName.toUpperCase()},
+        {field:'Ngày sinh', declared:dob, extracted:result.dateOfBirth || NOT_READ, matched:!!result.dateOfBirth && normalizeOcrDate(dob)===result.dateOfBirth},
+        {field:'Số định danh', declared:declared('Số định danh'), extracted:num, matched:false},
+      ];
+      tutor.ocrExtractedAt = new Date().toISOString();
+      tutor.ocrConfidenceNote = 'OCR cục bộ • Kiểm tra dấu tiếng Việt và đối chiếu số định danh trên ảnh trước khi duyệt.';
+      pushTutorHistory(tutor, 'OCR', actor.name, tutor.ocrStatus, 'Đọc ảnh cục bộ, chờ đối chiếu');
+      db.persistState();
+      broadcastWs({type:'state:updated'});
+      return res.json({ok:true,state:buildViewerState(req.sessionClaims)});
+    } catch {
+      return res.status(502).json({ok:false,error:'Không đọc được ảnh trên máy chủ. Hãy thử lại hoặc duyệt thủ công.'});
+    } finally { scanning = false; }
   });
 
   app.post('/api/admin/tutors/:id/view-id-image', requireAuth(['admin']), (req: AuthedRequest, res) => {

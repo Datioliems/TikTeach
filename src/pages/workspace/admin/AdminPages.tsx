@@ -534,7 +534,7 @@ export const AdminModeratePostsPage: React.FC = () => {
  * PG-26 · DUYỆT HỒ SƠ GIA SƯ & OCR THỦ CÔNG
  * ========================================================================== */
 export const AdminOcrReviewPage: React.FC = () => {
-  const { state, reviewOcrProfile, recordAdminIdImageView } = useTikTeach();
+  const { state, reviewOcrProfile, recordAdminIdImageView, scanTutorId } = useTikTeach();
   const isOcrLoading = usePerceivedLoading([], 180);
   const [selectedTutorId, setSelectedTutorId] = useState<string>(
     () => state.tutors.find((t) => ['Chờ thẩm định', 'Chuyển kiểm duyệt thủ công'].includes(t.ocrStatus))?.id || state.tutors[0]?.id || ''
@@ -547,10 +547,25 @@ export const AdminOcrReviewPage: React.FC = () => {
   const canReviewActiveTutor = pendingTutors.some((tutor) => tutor.id === activeTutor?.id);
   const isImageRevealed = activeTutor ? Boolean(revealedTutorIds[activeTutor.id]) : false;
 
-  const handleRevealIdImage = () => {
+  const [busy, setBusy] = useState('');
+  const [feedback, setFeedback] = useState({id:'', text:''});
+  const hasScan = activeTutor?.ocrExtractedAt && activeTutor.ocrFields.some(f=>f.extracted && !['Chờ đối chiếu thủ công','Không đọc được'].includes(f.extracted));
+  const stored = activeTutor?.frontImageUrl?.startsWith('/api/files/');
+  const handleRevealIdImage = async () => {
     if (!activeTutor) return;
-    recordAdminIdImageView(activeTutor.id);
-    setRevealedTutorIds((prev) => ({ ...prev, [activeTutor.id]: true }));
+    if (await recordAdminIdImageView(activeTutor.id)) setRevealedTutorIds(prev=>({...prev,[activeTutor.id]:true}));
+    else setFeedback({id:activeTutor.id,text:'Không ghi được nhật ký. Hãy thử lại.'});
+  };
+  const scan = async () => {
+    if (!activeTutor || busy) return;
+    const id=activeTutor.id;
+    setBusy(id);
+    setFeedback({id,text:''});
+    try {
+      const r=await scanTutorId(id);
+      setFeedback({id,text:r.ok?'Đã đọc ảnh. Hãy kiểm tra từng trường bên dưới.':r.error || 'Không thể quét.'});
+    } catch { setFeedback({id,text:'Mất kết nối. Hãy tải lại hồ sơ.'}); }
+    finally { setBusy(''); }
   };
 
   return (
@@ -654,7 +669,8 @@ export const AdminOcrReviewPage: React.FC = () => {
                         Ảnh được bảo vệ mặc định. Nhấn nút để mở và tự động ghi nhật ký kiểm tra.
                       </p>
                     </div>
-                    {!isImageRevealed && (
+                    {!stored && <p>Chưa có ảnh mặt trước. Gia sư cần tải ảnh lên trước khi quét.</p>}
+                    {stored && !isImageRevealed && (
                       <button
                         type="button"
                         onClick={handleRevealIdImage}
@@ -666,12 +682,18 @@ export const AdminOcrReviewPage: React.FC = () => {
                     )}
                   </div>
 
-                  {isImageRevealed ? (
+                  {feedback.id===activeTutor.id && <p role="status">{feedback.text}</p>}
+                  {stored && isImageRevealed && !['Đã xác minh','Từ chối'].includes(activeTutor.ocrStatus) && (
+                    <button type="button" disabled={!!busy} onClick={scan} className="mt-3 rounded-lg bg-[#0F241D] px-5 py-3 text-white disabled:opacity-60">
+                      {busy===activeTutor.id?'Đang đọc ảnh…':hasScan?'Quét lại OCR':'Chạy OCR'}
+                    </button>
+                  )}
+                  {stored && isImageRevealed ? (
                     <div className="mt-4 grid gap-4 sm:grid-cols-2">
                       <div className="rounded-lg border border-[#D8DFDC] bg-white p-3">
                         <p className="mb-2 text-[14px] font-semibold text-[#0F241D]">Mặt trước căn cước (đã ghi nhật ký)</p>
                         <ResilientImage
-                          src={activeTutor.frontImageUrl || IMAGE_ASSETS.ocrGuide}
+                          src={activeTutor.frontImageUrl!}
                           alt={`Ảnh mặt trước căn cước của gia sư ${activeTutor.fullName}`}
                           width={480}
                           height={300}
@@ -692,26 +714,21 @@ export const AdminOcrReviewPage: React.FC = () => {
                       </div>
                       <div className="flex flex-col justify-between rounded-lg border border-[#D8DFDC] bg-white p-4">
                         <div>
-                          <p className="text-[14px] font-semibold text-[#1B5E4A]">Thẻ dữ liệu trích xuất từ ảnh</p>
-                          <p className="mt-2 font-mono-tabular text-[15px] font-bold text-[#0F241D]">
-                            Số định danh: {activeTutor.maskedCccd}
-                          </p>
-                          <p className="mt-1 text-[14px] text-[#0F241D]">
-                            Họ tên khai báo: <strong>{activeTutor.fullName}</strong>
-                          </p>
+                          <p className="text-[14px] font-semibold text-[#1B5E4A]">{hasScan?'Kết quả OCR gần nhất':'Chưa có kết quả OCR'}</p>
+                          {hasScan && activeTutor.ocrFields.map(f=><p key={f.field}>{f.field} · {f.extracted}</p>)}
                           {activeTutor.ocrConfidenceNote && (
                             <p className="mt-2 rounded bg-[#F6F8F7] px-2.5 py-1.5 text-[13px] text-[#51605A]">
                               {activeTutor.ocrConfidenceNote}
                             </p>
                           )}
-                          {activeTutor.ocrExtractedAt && (
+                          {hasScan && activeTutor.ocrExtractedAt && (
                             <p className="mt-1 font-mono-tabular text-[12px] text-[#51605A]">
                               Trích xuất lúc: {formatDateTimeVi(activeTutor.ocrExtractedAt)}
                             </p>
                           )}
                         </div>
                         <p className="mt-4 text-[14px] font-medium text-[#235699]">
-                          Đã ghi nhận lượt xem vào nhật ký hệ thống lúc {formatDateTimeVi(new Date().toISOString())}.
+                          Đã ghi nhật ký xem ảnh.
                         </p>
                       </div>
                     </div>
@@ -741,7 +758,7 @@ export const AdminOcrReviewPage: React.FC = () => {
                           <td className="px-4 py-3 text-[#0F241D]">{f.declared}</td>
                           <td className="px-4 py-3 font-mono-tabular text-[#0F241D]">{f.extracted}</td>
                           <td className="px-4 py-3">
-                            {f.matched ? (
+                            {!hasScan ? 'Chưa đối chiếu' : f.field==='Số định danh' && activeTutor.ocrConfidenceNote?.startsWith('OCR cục bộ') ? 'Đối chiếu thủ công' : f.matched ? (
                               <span className="inline-flex items-center gap-1 font-semibold text-[#235699]">
                                 <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> Khớp
                               </span>

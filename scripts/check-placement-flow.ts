@@ -3,7 +3,7 @@ import { estimateClassCommute, getClassGeoLocation, isClassOpenForApplications }
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { readFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -253,7 +253,8 @@ try {
   const samplePng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jN1sAAAAASUVORK5CYII=';
   await api('/api/tutors/documents', { docType: 'Thẻ sinh viên', title: 'Thẻ sinh viên mẫu',
     fileName: 'the-sinh-vien-mau.png', dataUrl: samplePng }, ocrToken);
-  const manualState = (await api('/api/ocr/manual-submit', { frontImage: samplePng }, ocrToken)).state as TikTeachState;
+  const testId = 'data:image/png;base64,' + await readFile(join(root,'scripts/ocr-sample.png'),'base64');
+  const manualState = (await api('/api/ocr/manual-submit', { frontImage: testId }, ocrToken)).state as TikTeachState;
   const submittedTutor = manualState.tutors.find((item) => item.id === ocrTutor.id)!;
   assert.equal(submittedTutor.ocrStatus, 'Chuyển kiểm duyệt thủ công');
   assert.equal(submittedTutor.documents?.[0]?.docType, 'Thẻ sinh viên');
@@ -262,9 +263,24 @@ try {
     assert.equal(getOcrComparisonLabel(row), 'Chưa khai báo');
     assert.equal(row.matched, false);
   }
+  assert.equal(submittedTutor.ocrExtractedAt, undefined);
+  const scanPath = '/api/admin/tutors/' + ocrTutor.id + '/scan-id';
+  await api(scanPath, {}, ocrToken, 403);
+  for (let attempt=0;attempt<2;attempt++) {
+    const response = await api(scanPath, {}, adminToken);
+    const scanned = response.state.tutors.find((t:any)=>t.id===ocrTutor.id);
+    assert(scanned.ocrExtractedAt);
+    assert.equal(scanned.ocrStatus,'Chuyển kiểm duyệt thủ công');
+    assert(scanned.ocrFields[0].extracted.includes('VĂN MẪU'));
+    assert.equal(scanned.ocrFields[1].extracted,'12/05/2001');
+    assert.equal(scanned.ocrFields[2].extracted,'000•••••0000');
+    assert.equal(scanned.ocrFields[2].matched,false);
+  }
+  console.log('PASS: admin scan and rescan via Vietnamese OCR, masking, permission and pending review');
   const reviewPath = '/api/admin/tutors/' + ocrTutor.id + '/ocr-review';
   await api(reviewPath, { action: 'Đã xác minh' }, ocrToken, 403);
   const reviewed = (await api(reviewPath, { action: 'Đã xác minh' }, adminToken)).state as TikTeachState;
+  await api(scanPath, {}, adminToken, 409);
   assert.equal(reviewed.tutors.find((item) => item.id === ocrTutor.id)?.ocrStatus, 'Đã xác minh');
   console.log('PASS: student evidence and ID review stay separate, blank declarations stay blank, and only admin verifies.');
   await api('/api/transactions/aged-payment/refund-request', { reason: 'Quá hạn' }, first, 409);

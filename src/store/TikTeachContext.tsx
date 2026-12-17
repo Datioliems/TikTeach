@@ -286,7 +286,8 @@ interface TikTeachContextValue {
     action: 'Đã xác minh' | 'Cần bổ sung' | 'Từ chối',
     note: string
   ) => Promise<ActionResult>;
-  recordAdminIdImageView: (tutorId: string) => void;
+  recordAdminIdImageView: (tutorId: string) => Promise<boolean>;
+  scanTutorId: (id:string) => Promise<{ok:boolean;error?:string}>;
   /** 2.2.4 HĐ23–HĐ28 */
   settlePostTrialClass: (
     classId: string,
@@ -1265,11 +1266,11 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [mutate]
   );
 
+  const scanTutorId = useCallback((id:string) =>
+    apiFetch('/api/admin/tutors/'+encodeURIComponent(id)+'/scan-id',{method:'POST'}),[apiFetch]);
   const recordAdminIdImageView = useCallback(
     (tutorId: string) => {
-      void apiFetch(`/api/admin/tutors/${tutorId}/view-id-image`, {
-        method: 'POST',
-      });
+      return apiFetch('/api/admin/tutors/'+encodeURIComponent(tutorId)+'/view-id-image',{method:'POST'}).then(r=>r.ok).catch(()=>false);
     },
     [apiFetch]
   );
@@ -1424,7 +1425,7 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         submitReview,
         moderateClassPost,
         reviewOcrProfile,
-        recordAdminIdImageView,
+        recordAdminIdImageView, scanTutorId,
         settlePostTrialClass,
         resolveDispute,
         updateAccountRestriction,
