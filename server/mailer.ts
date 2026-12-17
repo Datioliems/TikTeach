@@ -1,3 +1,4 @@
+import { getZohoMailConfig, sendWithZoho } from './zoho-mail';
 import { createHmac, randomUUID } from 'node:crypto';
 import nodemailer, { type Transporter } from 'nodemailer';
 
@@ -5,12 +6,25 @@ const pass = () => (process.env.SMTP_PASS || process.env.TikTeach_Gmail || '').r
 const user = () => (process.env.SMTP_USER || '').trim();
 
 type MailProvider =
+  | { kind: 'zoho'; config: NonNullable<ReturnType<typeof getZohoMailConfig>>; from: string }
   | { kind: 'apps-script'; url: string; secret: string }
   | { kind: 'brevo'; key: string; from: string }
   | { kind: 'resend'; key: string; from: string }
   | { kind: 'smtp'; from: string };
 
 function getMailProvider(): MailProvider | null {
+  const selected = process.env.OTP_MAIL_PROVIDER?.trim().toLowerCase();
+  const resendKey = process.env.RESEND_API_KEY?.trim();
+  const from = process.env.MAIL_FROM?.trim();
+  if (selected === 'zoho') {
+    const config = getZohoMailConfig();
+    return config ? { kind: 'zoho', config, from: config.from } : null;
+  }
+  if (selected === 'resend') {
+    return resendKey && from ? { kind: 'resend', key: resendKey, from } : null;
+  }
+  if (selected && selected !== 'auto') return null;
+
   const scriptUrl = process.env.APPS_SCRIPT_MAIL_URL?.trim();
   const scriptSecret = process.env.APPS_SCRIPT_MAIL_SECRET?.trim();
   if (scriptUrl || scriptSecret) {
@@ -28,8 +42,6 @@ function getMailProvider(): MailProvider | null {
       : null;
   }
 
-  const resendKey = process.env.RESEND_API_KEY?.trim();
-  const from = process.env.MAIL_FROM?.trim();
   if (resendKey) return from ? { kind: 'resend', key: resendKey, from } : null;
   if (process.env.RENDER !== 'true' && user() && pass()) {
     return { kind: 'smtp', from: from || `TikTeach <${user()}>` };
@@ -121,6 +133,10 @@ export async function sendOtpMail(
 <p style="color:#6b7280">${note}</p>
 <p>— TikTeach</p></div>`,
   };
+  if (provider.kind === 'zoho') {
+    await sendWithZoho(provider.config, message);
+    return;
+  }
   if (provider.kind === 'smtp') {
     await getTransporter().sendMail(message);
     return;

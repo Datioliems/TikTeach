@@ -25,6 +25,20 @@ services:
       - key: GEMINI_API_KEY
         sync: false
       # Gửi OTP qua HTTPS trên Render Free
+      - key: OTP_MAIL_PROVIDER
+        sync: false
+      - key: ZOHO_MAIL_REGION
+        sync: false
+      - key: ZOHO_MAIL_FROM
+        sync: false
+      - key: ZOHO_MAIL_ACCOUNT_ID
+        sync: false
+      - key: ZOHO_MAIL_CLIENT_ID
+        sync: false
+      - key: ZOHO_MAIL_CLIENT_SECRET
+        sync: false
+      - key: ZOHO_MAIL_REFRESH_TOKEN
+        sync: false
       - key: APPS_SCRIPT_MAIL_URL
         sync: false
       - key: APPS_SCRIPT_MAIL_SECRET
