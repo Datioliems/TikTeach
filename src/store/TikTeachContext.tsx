@@ -260,6 +260,7 @@ interface TikTeachContextValue {
     description: string;
     evidenceFiles: string[];
     evidenceFileIds?: string[];
+    proposedTrial?: string;
     caseType?: DisputeRecord['caseType'];
   }) => Promise<ActionResult>;
   supplementDispute: (
@@ -322,6 +323,8 @@ const TikTeachContext = createContext<TikTeachContextValue | null>(null);
 function normalizeServerState(incoming: TikTeachState): TikTeachState {
   return {
     ...incoming,
+    notifications: incoming.notifications.filter(n => n.targetRole === incoming.currentRole &&
+      (n.targetAccountId ? n.targetAccountId === incoming.currentAccountId : incoming.currentRole === 'admin')),
     tutors: incoming.tutors.map((t) => ({
       ...t,
       avatarUrl: LEGACY_IMAGE_MAP[t.avatarUrl] || t.avatarUrl,
@@ -402,7 +405,7 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         error?: string;
         state?: TikTeachState;
       };
-      if (json.state) {
+      if (json.state && (!headers.has('Authorization') ? !authTokenRef.current : headers.get('Authorization') === 'Bearer ' + authTokenRef.current)) {
         setState(normalizeServerState(json.state));
       }
       return {
@@ -415,10 +418,7 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const refreshState = useCallback(async () => {
     try {
-      const res = await apiFetch<{ state: TikTeachState }>('/api/bootstrap', { method: 'GET' });
-      if (res.ok && res.state) {
-        setState(normalizeServerState(res.state));
-      }
+      await apiFetch<{ state: TikTeachState }>('/api/bootstrap', { method: 'GET' });
     } catch {
       // keep current state on transient network glitch
     }
@@ -490,27 +490,6 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                     }
                   : null,
               }));
-            }
-          } else if (payload.type === 'notification:new' && payload.notification) {
-            const noti = payload.notification as AppNotification;
-            setState((prev) => {
-              if (prev.notifications.some((n) => n.id === noti.id)) return prev;
-              return {
-                ...prev,
-                notifications: [noti, ...prev.notifications],
-              };
-            });
-            if (
-              typeof window !== 'undefined' &&
-              'Notification' in window &&
-              window.Notification.permission === 'granted' &&
-              noti.targetRole === stateRef.current.currentRole
-            ) {
-              try {
-                new window.Notification(noti.title, { body: noti.actionRequired });
-              } catch {
-                // ignore browser notification restrictions
-              }
             }
           } else if (payload.type === 'state:updated') {
             void refreshState();
@@ -625,7 +604,7 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         announce('Vui lòng đăng nhập tại Cổng Nhân viên hệ thống.');
         return;
       }
-      setState((prev) => ({ ...prev, currentRole: role }));
+      setState((prev) => ({ ...prev, notifications: [], currentRole: role }));
       void apiFetch<{ token: string | null }>('/api/auth/switch-role', {
         method: 'POST',
         body: JSON.stringify({ role }),

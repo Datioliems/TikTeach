@@ -1002,17 +1002,33 @@ export const ClassMessagingPage: React.FC<{ cls: ClassPosting }> = ({ cls }) => 
  * PG-22 · KHIẾU NẠI
  * ========================================================================== */
 export const DisputesPage: React.FC = () => {
-  const { state, submitDispute, supplementDispute } = useTikTeach();
+  const { state, submitDispute, supplementDispute, uploadEvidence } = useTikTeach();
   const [selectedClassId, setClassId] = useState('');
   const eligibleClasses = state.classes.filter((item) => isClassParticipant(state, item));
   const classId = eligibleClasses.some((item) => item.id === selectedClassId) ? selectedClassId : '';
   const [sending, setSending] = useState(false);
   const [category, setCategory] = useState('Gia sư vắng mặt hoặc đến trễ buổi dạy thử');
   const [description, setDescription] = useState('');
-  const [files, setFiles] = useState<string[]>([]);
   const [formError, setFormError] = useState('');
-  const [supText, setSupText] = useState('');
-  const [supFile, setSupFile] = useState('');
+  const [supplementError, setSupplementError] = useState({id:'', message:''});
+  const offerTrial = state.currentRole === 'parent' && eligibleClasses.some(c =>
+    c.id === classId && c.assignedTutorId && ['Đã mở thông tin','Chờ dạy thử','Chờ xử lý'].includes(c.status));
+  async function attach(form: HTMLFormElement, id: string) {
+    const input = form.elements.namedItem('evidence') as HTMLInputElement;
+    const ids: string[] = [];
+    for (const file of Array.from(input.files || [])) {
+      const data = await new Promise<string>((resolve,reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error('Không đọc được tệp minh chứng.'));
+        reader.readAsDataURL(file);
+      });
+      const result = await uploadEvidence(id, file.name, data);
+      if (!result.ok || !result.file) throw new Error(result.error || 'Không tải được minh chứng.');
+      ids.push(result.file.id);
+    }
+    return ids;
+  }
   const isDisputesLoading = usePerceivedLoading([], 170);
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -1026,15 +1042,17 @@ export const DisputesPage: React.FC = () => {
     setFormError('');
     setSending(true);
     try {
-      const result = await submitDispute({ classId, category, description: description.trim(), evidenceFiles: files });
+      const proposedTrial = offerTrial ? String(new FormData(form).get('trial') || '') || undefined : undefined;
+      const evidenceFileIds = await attach(form,classId);
+      const result = await submitDispute({ classId, category, description: description.trim(), evidenceFiles: [], evidenceFileIds, proposedTrial });
       if (!result.ok) {
         setFormError(result.error || 'Chưa thể gửi khiếu nại. Vui lòng thử lại.');
         return;
       }
       setDescription('');
-      setFiles([]);
-      const attachmentField = form.querySelector<HTMLInputElement>('#dsp-ev');
-      if (attachmentField) attachmentField.value = '';
+      form.reset();
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Không gửi được khiếu nại.');
     } finally {
       setSending(false);
     }
@@ -1087,44 +1105,34 @@ export const DisputesPage: React.FC = () => {
                 </p>
               )}
 
-              {d.status === 'Cần bổ sung thông tin' && (
-                <div className="mt-4 space-y-3 rounded-lg border border-[#9A3412]/60 bg-[#FDF0EA] p-4">
-                  <p className="font-bold text-[#9A3412]">
-                    Yêu cầu bổ sung từ quản trị viên:
-                  </p>
-                  <p className="text-[15px] text-[#0F241D]">{d.adminRequestNote}</p>
-                  <div>
-                    <label htmlFor={`sup-${d.id}`} className="block text-[14px] font-semibold text-[#0F241D]">
-                      Thông tin bổ sung
-                    </label>
-                    <input
-                      id={`sup-${d.id}`}
-                      type="text"
-                      value={supText}
-                      onChange={(e) => setSupText(e.target.value)}
-                      className="mt-1 min-h-[44px] w-full rounded-lg border border-[#D8DFDC] bg-white px-3 text-[15px]"
-                    />
-                  </div>
-                  <div className="flex flex-wrap items-center gap-3">
-                    <input
-                      type="file"
-                      onChange={(e) => setSupFile(e.target.files?.[0]?.name || '')}
-                      className="text-[14px]"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!supText.trim()) return;
-                        supplementDispute(d.id, supText.trim(), supFile || undefined);
-                        setSupText('');
-                        setSupFile('');
-                      }}
-                      className="tt-press min-h-[40px] rounded-lg bg-[#0F241D] px-5 text-[14px] font-semibold text-white hover:bg-[#1B5E4A]"
-                    >
-                      Gửi bổ sung
-                    </button>
-                  </div>
-                </div>
+              {d.proposedTrial && <p>Phụ huynh đề xuất dạy thử lúc {d.proposedTrial.replace('T',' ')} (giờ Việt Nam). Lịch chưa được xác nhận.</p>}
+              {d.supplementNote && <p className="whitespace-pre-line">Bổ sung · {d.supplementNote}</p>}
+              {d.status !== 'Đã giải quyết' && (
+                <form className="mt-4 space-y-3 border-t pt-4" onSubmit={async e => {
+                  e.preventDefault();
+                  if (sending) return;
+                  const form = e.currentTarget;
+                  const note = String(new FormData(form).get('note') || '').trim();
+                  setSending(true);
+                  setSupplementError({id:'',message:''});
+                  try {
+                    const ids = await attach(form,d.classId);
+                    if (!note && !ids.length) throw new Error('Nhập nội dung hoặc chọn tệp.');
+                    const result = await supplementDispute(d.id,note,undefined,ids);
+                    if (!result.ok) throw new Error(result.error || 'Chưa gửi được minh chứng.');
+                    form.reset();
+                  } catch (err) {
+                    setSupplementError({id:d.id,message:err instanceof Error ? err.message : 'Vui lòng thử lại.'});
+                  } finally { setSending(false); }
+                }}>
+                  {d.adminRequestNote && <p>Yêu cầu của quản trị viên · {d.adminRequestNote}</p>}
+                  <label className="block">Bổ sung minh chứng
+                    <textarea name="note" className="block w-full rounded-lg border p-2" placeholder="Mô tả thêm sự việc" />
+                    <input type="file" multiple name="evidence" accept="image/png,image/jpeg,application/pdf" className="mt-2 block w-full" />
+                  </label>
+                  {supplementError.id === d.id && <p role="alert">{supplementError.message}</p>}
+                  <button disabled={sending} className="rounded-lg bg-[#0F241D] px-5 py-2 text-white">Gửi bổ sung</button>
+                </form>
               )}
 
               {d.resolution && (
@@ -1206,17 +1214,20 @@ export const DisputesPage: React.FC = () => {
           </div>
 
           <div>
-            <label htmlFor="dsp-ev" className="block text-[14px] font-semibold text-[#0F241D]">
+            {offerTrial && <label className="mb-4 block font-semibold">Đề xuất lịch dạy thử (tùy chọn, giờ Việt Nam)
+              <input type="datetime-local" key={classId} name="trial" className="my-2 block rounded-lg border p-2" />
+              <span className="font-normal">Gia sư và quản trị viên sẽ xem đề xuất này. Lịch hiện tại và hạn hoàn phí vẫn giữ nguyên.</span>
+            </label>}
+            <label htmlFor="dsp-ev"  className="block text-[14px] font-semibold text-[#0F241D]">
               Tải bằng chứng (ảnh tin nhắn, lịch sử cuộc gọi, biên lai, ghi chú buổi học)
             </label>
             <input
               id="dsp-ev"
               type="file"
               multiple
-              onChange={(e) => {
-                const names = Array.from(e.target.files || []).map((f) => f.name);
-                setFiles(names);
-              }}
+              name="evidence"
+              accept="image/png,image/jpeg,application/pdf"
+              key={classId}
               className="mt-1.5 block text-[14px]"
             />
           </div>

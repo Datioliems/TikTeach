@@ -550,7 +550,7 @@ function pushNotification(
   };
   db.state.notifications = [noti, ...db.state.notifications];
   // Thông báo riêng: chỉ báo client tải lại state đã lọc (không phát nội dung cho mọi kết nối)
-  broadcastFn(noti.targetAccountId ? { type: 'state:updated' } : { type: 'notification:new', notification: noti });
+  broadcastFn({ type: 'state:updated' });
   return noti;
 }
 
@@ -2019,7 +2019,7 @@ async function startServer() {
     if (!meta) return res.status(404).json({ ok: false, error: 'Không tìm thấy tệp.' });
     const claims = req.sessionClaims!;
     let allowed = claims.role === 'admin' || meta.ownerAccountId === claims.sub;
-    if (!allowed && meta.classId) {
+    if (!allowed && meta.classId && meta.purpose !== 'evidence') {
       const cls = db.state.classes.find((c) => c.id === meta.classId);
       allowed = Boolean(cls && partyOf(req, cls));
     }
@@ -3338,7 +3338,7 @@ async function startServer() {
   });
 
   const canReadNotification = (notice: (typeof db.state.notifications)[number], claims: SessionClaims) =>
-    notice.targetRole === claims.role && (!notice.targetAccountId || notice.targetAccountId === claims.sub);
+    notice.targetRole === claims.role && (notice.targetAccountId === claims.sub || (claims.role === 'admin' && !notice.targetAccountId));
 
   app.post('/api/notifications/read', requireAuth(), (req: AuthedRequest, res) => {
     const { notiId } = req.body || {};
@@ -3420,15 +3420,13 @@ async function startServer() {
       ...db.state.auditLogs,
     ];
 
-    pushNotification(
-      senderRole === 'tutor' ? 'parent' : 'tutor',
+    notifyAccount(otherPartyAccountId(cls, senderRole),
       {
         title: `Tin nhắn mới trong lớp ${cls.code} từ ${senderName}`,
         actor: senderName,
         actionRequired: 'Xem và phản hồi trong khung tin nhắn lớp',
         linkTo: `/lop/${cls.id}/tin-nhan`,
-      },
-      broadcastWs
+      }
     );
 
     db.persistState();
@@ -3459,6 +3457,15 @@ async function startServer() {
     return res.json({ ok: true });
   });
 
+  function checkedEvidence(input: unknown, classId: string, owner: string): string[] | null {
+    if (input === undefined) return [];
+    if (!Array.isArray(input) || !input.every(id => {
+      const meta = typeof id === 'string' ? db.getFile(id)?.meta : undefined;
+      return meta?.purpose === 'evidence' && meta.classId === classId && meta.ownerAccountId === owner;
+    })) return null;
+    return [...new Set<string>(input)];
+  }
+
   app.post('/api/disputes', requireAuth(['parent', 'tutor']), (req: AuthedRequest, res) => {
     const { classId, category, description, evidenceFiles, evidenceFileIds, caseType } = req.body || {};
     const cls = db.state.classes.find((c) => c.id === classId);
@@ -3468,9 +3475,17 @@ async function startServer() {
     if (!String(description || '').trim()) return res.status(400).json({ ok: false, error: 'Vui lòng mô tả sự việc.' });
     const actor = actorOf(req);
     const nowIso = new Date().toISOString();
-    const ids: string[] = Array.isArray(evidenceFileIds)
-      ? evidenceFileIds.filter((id: unknown) => typeof id === 'string' && db.getFile(id)?.meta.classId === cls.id)
-      : [];
+    const ids = checkedEvidence(evidenceFileIds, cls.id, req.sessionClaims!.sub);
+    if (!ids) return res.status(400).json({ok:false,error:'Minh chứng không thuộc tài khoản hoặc lớp này.'});
+    const proposedTrial = req.body.proposedTrial;
+    if (proposedTrial !== undefined) {
+      if (side !== 'parent') return res.status(403).json({ok:false,error:'Chỉ phụ huynh được đề xuất lịch.'});
+      const stamp = typeof proposedTrial === 'string' && /^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/.test(proposedTrial)
+        ? Date.parse(proposedTrial + ':00+07:00') : NaN;
+      if (!Number.isFinite(stamp) || stamp <= Date.now() || new Date(stamp+7*3600000).toISOString().slice(0,16)!==proposedTrial ||
+          !cls.assignedTutorId || !['Đã mở thông tin','Chờ dạy thử','Chờ xử lý'].includes(cls.status))
+        return res.status(400).json({ok:false,error:'Chọn lịch tương lai cho lớp đang chờ dạy thử hoặc bỏ trống lịch.'});
+    }
     const types = ['Sau dạy thử', 'Trong quá trình học', 'Thanh toán', 'Khác'];
     db.state.disputes = [
       {
@@ -3479,18 +3494,19 @@ async function startServer() {
         classCode: cls.code,
         reporterRole: side,
         reporterName: actor.name,
+        proposedTrial,
+        placementTutorId: cls.assignedTutorId ?? null,
         reporterAccountId: actor.id,
         category: String(category || 'Khác'),
         caseType: types.includes(caseType) ? caseType : cls.status === 'Dạy chính thức' ? 'Trong quá trình học' : 'Khác',
         description: String(description).slice(0, 4000),
         evidenceFiles: [
-          ...(Array.isArray(evidenceFiles) ? evidenceFiles.map(String) : []),
           ...ids.map((id) => db.getFile(id)!.meta.fileName),
         ],
         evidenceFileIds: ids,
         status: 'Đang mở',
         createdAt: nowIso,
-        timeline: [{ at: nowIso, actor: actor.name, label: 'Gửi khiếu nại' }],
+        timeline: [{ at: nowIso, actor: actor.name, label: proposedTrial ? 'Gửi khiếu nại và đề xuất lịch ' + proposedTrial : 'Gửi khiếu nại' }],
       },
       ...db.state.disputes,
     ];
@@ -3517,15 +3533,15 @@ async function startServer() {
     const d = db.state.disputes.find((x) => x.id === req.params.id);
     const cls = d && db.state.classes.find((c) => c.id === d.classId);
     if (!d || !cls) return res.status(404).json({ ok: false, error: 'Không tìm thấy hồ sơ.' });
-    if (!partyOf(req, cls) && d.reporterAccountId !== req.sessionClaims!.sub) {
+    if (d.reporterAccountId !== req.sessionClaims!.sub && (!partyOf(req, cls) ||
+        (req.sessionClaims!.role === 'tutor' && d.placementTutorId !== undefined && d.placementTutorId !== cls.assignedTutorId))) {
       return res.status(403).json({ ok: false, error: 'Bạn không thuộc hồ sơ này.' });
     }
     if (d.status === 'Đã giải quyết') return res.status(409).json({ ok: false, error: 'Hồ sơ đã được kết luận.' });
     const { note, fileName, evidenceFileIds } = req.body || {};
-    const ids: string[] = Array.isArray(evidenceFileIds)
-      ? evidenceFileIds.filter((id: unknown) => typeof id === 'string' && db.getFile(id)?.meta.classId === cls.id)
-      : [];
-    if (!String(note || '').trim() && !ids.length && !fileName) {
+    const ids = checkedEvidence(evidenceFileIds, cls.id, req.sessionClaims!.sub);
+    if (!ids) return res.status(400).json({ok:false,error:'Minh chứng không thuộc tài khoản hoặc lớp này.'});
+    if (!String(note || '').trim() && !ids.length) {
       return res.status(400).json({ ok: false, error: 'Vui lòng nhập mô tả hoặc đính kèm minh chứng.' });
     }
     const actor = actorOf(req);
@@ -3535,7 +3551,6 @@ async function startServer() {
     d.evidenceFileIds = [...(d.evidenceFileIds || []), ...ids];
     d.evidenceFiles = [
       ...d.evidenceFiles,
-      ...(fileName ? [String(fileName)] : []),
       ...ids.map((id) => db.getFile(id)!.meta.fileName),
     ];
     d.timeline = [...(d.timeline || []), { at: nowIso, actor: actor.name, label: `Bổ sung minh chứng (${ids.length} tệp)` }];

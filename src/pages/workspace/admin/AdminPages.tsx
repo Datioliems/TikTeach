@@ -1479,17 +1479,19 @@ export const AdminDisputesPage: React.FC = () => {
                 </div>
 
                 <div>
+                  {active.proposedTrial && <p>Phụ huynh đề xuất dạy thử lúc {active.proposedTrial.replace('T',' ')} (giờ Việt Nam, chưa xác nhận)</p>}
                   <h3 className="text-[14px] font-bold text-[#0F241D]">Tệp minh chứng đính kèm</h3>
                   <ul className="mt-2 flex flex-wrap gap-2">
-                    {active.evidenceFiles.map((file) => (
+                    {active.evidenceFiles.map((file,index) => (
                       <li
-                        key={file}
+                        key={index}
                         className="rounded-lg border border-[#D8DFDC] bg-[#ECEFED] px-3 py-1.5 font-mono-tabular text-[14px] text-[#0F241D]"
                       >
                         {file}
                       </li>
                     ))}
                   </ul>
+                  {active.evidenceFileIds?.map((id,i) => <a key={id} href={`/api/files/${encodeURIComponent(id)}`} target="_blank" rel="noreferrer" className="block py-1 underline">Mở minh chứng {i+1}</a>)}
                 </div>
 
                 {active.supplementNote && (

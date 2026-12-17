@@ -406,6 +406,8 @@ export interface TransactionRecord {
 }
 
 export interface DisputeRecord {
+  proposedTrial?: string;
+  placementTutorId?: string | null;
   id: string;
   classId: string;
   classCode: string;

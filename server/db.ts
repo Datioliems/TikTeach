@@ -549,9 +549,9 @@ export class TikTeachServerDb {
     });
 
     const notifications = isAdmin
-      ? this.state.notifications.filter((n) => n.targetRole === 'admin')
+      ? this.state.notifications.filter((n) => n.targetRole === 'admin' && (!n.targetAccountId || n.targetAccountId === accountId))
       : this.state.notifications.filter(
-          (n) => n.targetRole === role && (!n.targetAccountId || n.targetAccountId === accountId)
+          (n) => n.targetRole === role && Boolean(accountId && n.targetAccountId === accountId)
         );
 
     const offers = (this.state.offers || []).filter(
@@ -560,7 +560,7 @@ export class TikTeachServerDb {
 
     // Minh chứng: chỉ trả tên/kích thước/người tải cho các bên của lớp và QTV, không lộ đường dẫn đĩa
     const evidenceFiles = Object.values(this.secrets.files || {})
-      .filter((f) => f.purpose === 'evidence' && f.classId && isParty(f.classId))
+      .filter((f) => f.purpose === 'evidence' && (isAdmin || f.ownerAccountId === accountId))
       .map((f) => ({
         id: f.id,
         fileName: f.fileName,
@@ -599,7 +599,7 @@ export class TikTeachServerDb {
       transactions: this.state.transactions.filter(
         (tx) => isAdmin || tx.tutorId === myTutorId || (role === 'parent' && isParty(tx.classId))
       ),
-      disputes: this.state.disputes.filter((d) => isParty(d.classId) || d.reporterAccountId === accountId),
+      disputes: this.state.disputes.filter((d) => (isParty(d.classId) && (role !== 'tutor' || d.placementTutorId === undefined || d.placementTutorId === myTutorId)) || (accountId && d.reporterAccountId === accountId)),
       reputationEvents: (this.state.reputationEvents || []).filter((e) => isAdmin || e.accountId === accountId),
       auditLogs: isAdmin ? this.state.auditLogs : [],
     };
