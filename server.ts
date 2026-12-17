@@ -81,7 +81,8 @@ import {
   TutorProfile,
   UserRole,
 } from './src/types/tikteach';
-import { daysBetween, detectContactViolation } from './src/utils/format';
+import { detectContactViolation } from './src/utils/format';
+import { DAY_MS, refundBlockReason, trialExceedsProtection, trialStart } from './src/utils/trialPolicy';
 
 const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
@@ -390,6 +391,34 @@ function reopenSelection(cls: ClassPosting, reason: string) {
   });
 }
 
+function autoConfirmParentTrial(schedule: TrialSchedule, now: number): boolean {
+  if (schedule.superseded || schedule.proposedByRole === 'parent' ||
+      schedule.parentStatus !== 'Chờ phản hồi' ||
+      (schedule.tutorStatus && !isConfirmedSide(schedule.tutorStatus))) return false;
+  const cls = db.state.classes.find((item) => item.id === schedule.classId);
+  if (cls?.status !== 'Chờ dạy thử') return false;
+  const cutoff = trialStart(schedule.date, schedule.time) - DAY_MS;
+  if (!Number.isFinite(cutoff)) return false;
+
+  const autoConfirmAt = new Date(cutoff).toISOString();
+  const corrected = schedule.autoConfirmAt !== autoConfirmAt;
+  schedule.autoConfirmAt = autoConfirmAt;
+  if (now < cutoff) return corrected;
+
+  schedule.parentStatus = 'Đã tự xác nhận';
+  audit('Hệ thống', 'Hệ thống', 'Tự xác nhận lịch dạy thử cho phụ huynh', cls.code, 'Phụ huynh chưa phản hồi trước buổi dạy thử 24 giờ.');
+  for (const side of ['parent', 'tutor'] as const) {
+    const rolePath = side === 'parent' ? 'phu-huynh' : 'gia-su';
+    notifyAccount(side === 'parent' ? cls.parentId : tutorAccountId(cls.assignedTutorId), {
+      title: 'Đã tự xác nhận lịch dạy thử lớp ' + cls.code,
+      actor: 'Hệ thống',
+      actionRequired: 'Chuẩn bị buổi dạy thử theo lịch đã ghi',
+      linkTo: '/' + rolePath + '/lop/' + cls.id + '/day-thu',
+    });
+  }
+  return true;
+}
+
 /** Quét hạn chót: lời mời, hạn thanh toán, tự xác nhận lịch dạy thử, hạn minh chứng */
 function sweepDeadlines(): boolean {
   const now = Date.now();
@@ -421,21 +450,8 @@ function sweepDeadlines(): boolean {
     }
   }
 
-  for (const sch of db.state.trialSchedules) {
-    if (sch.superseded || !sch.autoConfirmAt || Date.parse(sch.autoConfirmAt) > now) continue;
-    let touched = false;
-    if (sch.parentStatus === 'Chờ phản hồi') {
-      sch.parentStatus = 'Đã tự xác nhận';
-      touched = true;
-    }
-    if (sch.tutorStatus === 'Chờ phản hồi') {
-      sch.tutorStatus = 'Đã tự xác nhận';
-      touched = true;
-    }
-    if (touched) {
-      audit('Hệ thống', 'Hệ thống', 'Tự xác nhận lịch dạy thử', sch.classId, 'Quá hạn phản hồi trước buổi học 24 giờ.');
-      changed = true;
-    }
+  for (const schedule of db.state.trialSchedules) {
+    if (autoConfirmParentTrial(schedule, now)) changed = true;
   }
 
   for (const d of db.state.disputes) {
@@ -1819,6 +1835,32 @@ async function startServer() {
     return res.json({ ok: true, state: buildViewerState(req.sessionClaims) });
   });
 
+  app.post('/api/classes/:id/complete', requireAuth(['parent']), (req: AuthedRequest, res) => {
+    const cls = db.state.classes.find((item) => item.id === req.params.id);
+    if (!cls) return res.status(404).json({ ok: false, error: 'Không tìm thấy lớp học.' });
+    if (partyOf(req, cls) !== 'parent') {
+      return res.status(403).json({ ok: false, error: 'Bạn không sở hữu lớp học này.' });
+    }
+    if (cls.status === 'Đã kết thúc') return res.json({ ok: true, state: buildViewerState(req.sessionClaims) });
+    if (cls.status !== 'Dạy chính thức') {
+      return res.status(409).json({ ok: false, error: 'Chỉ có thể kết thúc lớp đang dạy chính thức.' });
+    }
+    const note = String(req.body?.note || '').trim().slice(0, 500);
+    if (!note) return res.status(400).json({ ok: false, error: 'Vui lòng ghi lý do kết thúc lớp.' });
+    const actor = actorOf(req);
+    setClassStatus(cls, 'Đã kết thúc', note);
+    audit(actor.name, actor.roleLabel, 'Kết thúc lớp chính thức', cls.code, note);
+    notifyAccount(tutorAccountId(cls.assignedTutorId), {
+      title: 'Phụ huynh đã kết thúc lớp ' + cls.code,
+      actor: actor.name,
+      actionRequired: note + '. Bạn có thể gửi đánh giá về lớp.',
+      linkTo: '/gia-su/lop-cua-toi?tab=ket-thuc',
+    });
+    db.persistState();
+    broadcastWs({ type: 'state:updated' });
+    return res.json({ ok: true, state: buildViewerState(req.sessionClaims) });
+  });
+
   /* --------------------------------------------------------------------------
    * 2.2.3 HĐ5–HĐ7: phụ huynh chọn tối đa ba gia sư, mời theo thứ tự ưu tiên.
    * ------------------------------------------------------------------------ */
@@ -2719,9 +2761,9 @@ async function startServer() {
   });
 
   /* --------------------------------------------------------------------------
-   * 2.2.4 HĐ3–HĐ6: đề xuất & xác nhận lịch dạy thử (cả hai bên)
+   * 2.2.4 HĐ3–HĐ6: gia sư ghi lịch dạy thử để phụ huynh phản hồi
    * ------------------------------------------------------------------------ */
-  app.post('/api/classes/:id/trial-schedule', requireAuth(['parent', 'tutor']), (req: AuthedRequest, res) => {
+  app.post('/api/classes/:id/trial-schedule', requireAuth(['tutor']), (req: AuthedRequest, res) => {
     const cls = db.state.classes.find((c) => c.id === req.params.id);
     if (!cls) return res.status(404).json({ ok: false, error: 'Không tìm thấy lớp học.' });
     const side = partyOf(req, cls);
@@ -2733,17 +2775,17 @@ async function startServer() {
       return res.status(409).json({ ok: false, error: 'Buổi dạy thử đã diễn ra, không thể đổi lịch.' });
     }
     const { date, time, mode, location, riskAck, note, trialSessions } = req.body || {};
-    const todayYmd = new Date().toISOString().slice(0, 10);
-    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(String(date)) || date < todayYmd) {
-      return res.status(400).json({ ok: false, error: 'Ngày dạy thử không hợp lệ hoặc nằm trong quá khứ.' });
+    const timeStr = String(time || '19:00');
+    const startsAt = trialStart(String(date || ''), timeStr);
+    if (!Number.isFinite(startsAt) || startsAt <= Date.now()) {
+      return res.status(400).json({ ok: false, error: 'Ngày giờ dạy thử không hợp lệ hoặc đã qua.' });
     }
-    const timeStr = /^\d{2}:\d{2}$/.test(String(time || '')) ? String(time) : '19:00';
-    const diffDays = daysBetween(cls.unlockedAt, String(date));
-    const isOver = diffDays > db.state.config.trialWarningDays;
-    if (isOver && !riskAck) {
+    const cutoff = startsAt - DAY_MS;
+    const isOver = trialExceedsProtection(cls.unlockedAt, String(date), timeStr);
+    if (isOver && riskAck !== true) {
       return res.status(400).json({
         ok: false,
-        error: `Lịch hẹn cách ngày mở thông tin ${diffDays} ngày (quá mốc ${db.state.config.trialWarningDays} ngày). Vui lòng xác nhận lưu ý hoàn tiền.`,
+        error: 'Lịch dạy thử cách thời điểm mở liên hệ quá 14 ngày. Hãy xác nhận điều kiện hoàn phí trước khi lưu.',
       });
     }
     const nowIso = new Date().toISOString();
@@ -2756,26 +2798,27 @@ async function startServer() {
       mode: mode === 'Trực tuyến' ? 'Trực tuyến' : 'Trực tiếp',
       location: String(location || '').slice(0, 300),
       proposedAt: nowIso,
-      autoConfirmAt: new Date(Date.parse(`${date}T${timeStr}:00`) - 24 * 3600 * 1000).toISOString(),
+      autoConfirmAt: new Date(cutoff).toISOString(),
       isOver14Days: isOver,
-      tutorRiskAckAt: isOver && side === 'tutor' ? nowIso : undefined,
-      parentRiskAckAt: isOver && side === 'parent' ? nowIso : undefined,
-      proposedByRole: side,
-      parentStatus: side === 'parent' ? 'Đã xác nhận' : 'Chờ phản hồi',
-      tutorStatus: side === 'tutor' ? 'Đã xác nhận' : 'Chờ phản hồi',
+      tutorRiskAckAt: isOver ? nowIso : undefined,
+      proposedByRole: 'tutor',
+      parentStatus: 'Chờ phản hồi',
+      tutorStatus: 'Đã xác nhận',
       trialSessions: Math.min(3, Math.max(1, Number(trialSessions) || 1)),
       note: note ? String(note).slice(0, 500) : undefined,
     };
     db.state.trialSchedules = [nextSch, ...db.state.trialSchedules];
-    setClassStatus(cls, 'Chờ dạy thử', `${side === 'parent' ? 'Phụ huynh' : 'Gia sư'} đề xuất lịch dạy thử ${date} ${timeStr}`);
+    setClassStatus(cls, 'Chờ dạy thử', 'Gia sư ghi lịch dạy thử ' + date + ' ' + timeStr);
     const actor = actorOf(req);
-    notifyAccount(otherPartyAccountId(cls, side), {
-      title: `${actor.roleLabel} đề xuất lịch dạy thử lớp ${cls.code}: ${date} ${timeStr}`,
-      actor: actor.name,
-      actionRequired: 'Xác nhận đồng ý hoặc từ chối kèm lý do',
-      deadlineText: isOver ? `Cảnh báo lịch > ${db.state.config.trialWarningDays} ngày` : 'Tự xác nhận trước buổi học 1 ngày',
-      linkTo: side === 'tutor' ? `/phu-huynh/lop/${cls.id}/day-thu` : `/gia-su/lop/${cls.id}/day-thu`,
-    });
+    if (!autoConfirmParentTrial(nextSch, Date.now())) {
+      notifyAccount(cls.parentId, {
+        title: 'Gia sư ghi lịch dạy thử lớp ' + cls.code + ': ' + date + ' ' + timeStr,
+        actor: actor.name,
+        actionRequired: 'Xác nhận đồng ý hoặc từ chối kèm lý do',
+        deadlineText: 'Tự xác nhận trước buổi học 24 giờ',
+        linkTo: '/phu-huynh/lop/' + cls.id + '/day-thu',
+      });
+    }
     audit(actor.name, actor.roleLabel, 'Đề xuất lịch dạy thử', cls.code, `${date} ${timeStr} · ${nextSch.mode} · ${nextSch.location}`);
     db.persistState();
     broadcastWs({ type: 'state:updated' });
@@ -3087,6 +3130,8 @@ async function startServer() {
         !['Đã mở thông tin', 'Chờ dạy thử', 'Chờ xử lý'].includes(cls.status)) {
       return res.status(409).json({ ok: false, error: 'Giao dịch không thuộc lượt nhận lớp hiện tại.' });
     }
+    const blocked = refundBlockReason(cls, db.state.trialSchedules);
+    if (blocked) return res.status(409).json({ ok: false, error: blocked });
     const reason = String(req.body?.reason || '').trim();
     if (!reason) return res.status(400).json({ ok: false, error: 'Vui lòng nêu lý do yêu cầu hoàn phí.' });
     const nowIso = new Date().toISOString();
@@ -3765,6 +3810,8 @@ async function startServer() {
       }
     }
 
+    const blocked = refundAmount > 0 && refundBlockReason(cls, db.state.trialSchedules, tx);
+    if (blocked) return res.status(409).json({ ok: false, error: blocked });
     const admin = actorOf(req);
     const nowIso = new Date().toISOString();
     const tutorAcc = tutorAccountId(cls.assignedTutorId);
@@ -3784,7 +3831,7 @@ async function startServer() {
           ...(tx.refundTimeline || []),
           {
             time: nowIso,
-            label: `${refundMode === 'Hoàn 100%' ? 'Hoàn 100%' : `Hoàn ${refundAmount.toLocaleString('vi-VN')} đ`}${body.over14DayException ? ' (ngoại lệ quá mốc dạy thử)' : ''} — lệnh hoàn qua cổng sandbox`,
+            label: `${refundMode === 'Hoàn 100%' ? 'Hoàn 100%' : `Hoàn ${refundAmount.toLocaleString('vi-VN')} đ`} — lệnh hoàn qua cổng sandbox`,
           },
         ];
       } else {
@@ -3858,7 +3905,6 @@ async function startServer() {
       note,
       decidedBy: admin.name,
       decidedAt: nowIso,
-      over14DayException: Boolean(body.over14DayException),
       refundMode,
       refundAmount,
       atFault,
@@ -3988,7 +4034,7 @@ async function startServer() {
     if (!Number.isInteger(maxApp) || maxApp < 1 || maxApp > 5) errors.push('Số ứng viên tối đa phải từ 1 đến 5 (BR03)');
     const w = Number(next.rankWeightMatch ?? 0.7);
     if (!(w >= 0 && w <= 1)) errors.push('Trọng số xếp hạng phải trong khoảng 0–1');
-    for (const key of ['paymentDeadlineHours', 'trialWarningDays', 'maxUploadMb'] as const) {
+    for (const key of ['paymentDeadlineHours', 'maxUploadMb'] as const) {
       if (!(Number(next[key]) > 0)) errors.push(`${key} phải lớn hơn 0`);
     }
     for (const key of ['applicationWindowHours', 'offerResponseHours', 'evidenceDeadlineHours'] as const) {
@@ -4005,7 +4051,7 @@ async function startServer() {
       'Quản trị viên',
       'Cập nhật cấu hình tham số hệ thống',
       'SystemConfig',
-      `Tỷ lệ phí ${Math.round(rate * 100)}% (tối thiểu ${next.placementFee} đ) · Tối đa ${maxApp} ứng viên · Hạn TT ${next.paymentDeadlineHours}h · Mốc dạy thử ${next.trialWarningDays} ngày`
+      `Tỷ lệ phí ${Math.round(rate * 100)}% (tối thiểu ${next.placementFee} đ) · Tối đa ${maxApp} ứng viên · Hạn TT ${next.paymentDeadlineHours}h · Mốc dạy thử 14 ngày`
     );
     db.persistState();
     broadcastWs({ type: 'state:updated' });

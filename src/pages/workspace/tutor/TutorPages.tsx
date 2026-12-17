@@ -24,12 +24,12 @@ import {
   StatusBadge,
 } from '../../../components/ui/SharedUI';
 import {
-  daysBetween,
   formatDateTimeVi,
   formatDateVi,
   formatVnd,
   getCountdownInfo,
 } from '../../../utils/format';
+import { refundBlockReason, trialExceedsProtection } from '../../../utils/trialPolicy';
 import { getClassCoverImage } from '../../../utils/textbookCovers';
 import { checkTutorCompleteness } from '../../../utils/tutorProfile';
 import type { TutorProfile } from '../../../types/tikteach';
@@ -1735,7 +1735,7 @@ export const TutorTrialAndLogPage: React.FC<{ classId: string }> = ({ classId })
     state.classes.find((c) => c.id === classId) ||
     state.classes.find((c) => c.status === 'Đã mở thông tin' || c.status === 'Chờ dạy thử') ||
     state.classes[0];
-  const schedule = state.trialSchedules.find((s) => s.classId === cls.id);
+  const schedule = state.trialSchedules.find((s) => s.classId === cls.id && !s.superseded);
   const logs = state.trialLogs.filter((l) => l.classId === cls.id);
 
   const todayYmd = new Date().toISOString().slice(0, 10);
@@ -1754,8 +1754,7 @@ export const TutorTrialAndLogPage: React.FC<{ classId: string }> = ({ classId })
   const [logDuration, setLogDuration] = useState(60);
 
   const refUnlock = cls.unlockedAt || new Date().toISOString();
-  const diffDays = daysBetween(refUnlock, date);
-  const isOver14 = diffDays > state.config.trialWarningDays;
+  const isOver14 = trialExceedsProtection(refUnlock, date, time);
 
   return (
     <div className="mx-auto max-w-[1000px] px-4 py-8 sm:px-6 space-y-6">
@@ -1861,7 +1860,7 @@ export const TutorTrialAndLogPage: React.FC<{ classId: string }> = ({ classId })
           {isOver14 && (
             <div role="alert" className="rounded-xl border border-[#9A3412] bg-[#FDF0EA] p-4">
               <p className="font-bold text-[#9A3412]">
-                Lưu ý: Ngày dạy thử cách thời điểm mở thông tin {diffDays} ngày (quá {state.config.trialWarningDays} ngày)
+                Lịch dạy thử cách thời điểm mở liên hệ quá 14 ngày
               </p>
               <label className="mt-2 flex cursor-pointer items-start gap-2.5 text-[14px] text-[#0F241D]">
                 <input
@@ -1871,7 +1870,7 @@ export const TutorTrialAndLogPage: React.FC<{ classId: string }> = ({ classId })
                   className="mt-1 h-4 w-4 accent-[#0F241D]"
                 />
                 <span>
-                  Tôi hiểu rằng lịch dạy thử quá {state.config.trialWarningDays} ngày có thể ảnh hưởng đến điều kiện hoàn phí nhận lớp.
+                  Tôi hiểu rằng phí nhận lớp không đủ điều kiện hoàn nếu lưu lịch này.
                 </span>
               </label>
             </div>
@@ -2039,7 +2038,8 @@ export const TutorTransactionsPage: React.FC = () => {
                   const current = myTxs.find(item => item.classId === cls?.id &&
                     item.tutorId === cls.assignedTutorId && item.escrowStatus === 'Đang ký quỹ' &&
                     ['Thành công', 'Đang hoàn tiền'].includes(item.status));
-                  const canRequest = tx.id === current?.id && tx.refundEligible && tx.refundStatus === 'Chưa yêu cầu' &&
+                  const blocked = cls && tx.id === current?.id && refundBlockReason(cls, state.trialSchedules, tx);
+                  const canRequest = !blocked && tx.id === current?.id && tx.refundEligible && tx.refundStatus === 'Chưa yêu cầu' &&
                     tx.status === 'Thành công' && tx.escrowStatus === 'Đang ký quỹ' &&
                     cls?.assignedTutorId === state.currentTutorId &&
                     ['Đã mở thông tin', 'Chờ dạy thử', 'Chờ xử lý'].includes(cls.status);
@@ -2079,7 +2079,7 @@ export const TutorTransactionsPage: React.FC = () => {
                           <span className="text-[#51605A]">
                             {tx.refundStatus !== 'Chưa yêu cầu'
                               ? tx.refundStatus
-                              : 'Không thuộc diện hoàn phí'}
+                              : blocked || 'Không thuộc diện hoàn phí'}
                           </span>
                         )}
                       </td>

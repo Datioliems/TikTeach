@@ -6,8 +6,11 @@ import { ConfirmModal, DeadlineText, StateGuard, StatusBadge } from '../../../..
 import { formatVnd } from '../../../../utils/format';
 
 export const ParentMyPostsPage: React.FC = () => {
-  const { state, queryParams, navigate, closeClassPost, resubmitClass } = useTikTeach();
+  const { state, queryParams, navigate, closeClassPost, completeClass, resubmitClass } = useTikTeach();
   const activeTab = queryParams.get('tab') || 'tat-ca';
+  const [finishingPost, setFinishingPost] = useState<ClassPosting | null>(null);
+  const [finishError, setFinishError] = useState('');
+  const [finishing, setFinishing] = useState(false);
   const [closingId, setClosingId] = useState<string | null>(null);
   const [editingPost, setEditingPost] = useState<ClassPosting | null>(null);
   const [editSchedule, setEditSchedule] = useState('');
@@ -22,12 +25,12 @@ export const ParentMyPostsPage: React.FC = () => {
       return c.moderationStatus === 'Đã duyệt' && (c.status === 'Đang tuyển' || c.status === 'Đã ứng tuyển');
     }
     if (activeTab === 'dang-xu-ly') {
-      return ['Được chọn', 'Chờ thanh toán', 'Đã mở thông tin', 'Chờ dạy thử', 'Chờ xử lý'].includes(
+      return ['Được chọn', 'Chờ thanh toán', 'Đã mở thông tin', 'Chờ dạy thử', 'Chờ xử lý', 'Dạy chính thức'].includes(
         c.status
       );
     }
     if (activeTab === 'ket-thuc') {
-      return ['Dạy chính thức', 'Đã kết thúc', 'Đã hủy'].includes(c.status);
+      return ['Đã kết thúc', 'Đã hủy', 'Kết thúc sau dạy thử'].includes(c.status);
     }
     return true;
   });
@@ -119,7 +122,15 @@ export const ParentMyPostsPage: React.FC = () => {
                   label: 'Xem lịch dạy thử',
                   onClick: () => navigate(`/phu-huynh/lop/${post.id}/day-thu`),
                 };
-              } else if (post.status === 'Dạy chính thức' || post.status === 'Đã kết thúc') {
+              } else if (post.status === 'Dạy chính thức') {
+                primaryAction = {
+                  label: 'Kết thúc lớp',
+                  onClick: () => {
+                    setFinishError('');
+                    setFinishingPost(post);
+                  },
+                };
+              } else if (post.status === 'Đã kết thúc') {
                 primaryAction = {
                   label: 'Đánh giá & uy tín',
                   onClick: () => navigate('/danh-gia'),
@@ -289,6 +300,35 @@ export const ParentMyPostsPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        open={Boolean(finishingPost)}
+        title={'Kết thúc lớp ' + (finishingPost?.code || '') + '?'}
+        consequence="Lớp chuyển sang Đã kết thúc. Gia sư nhận thông báo và hai bên có thể đánh giá lớp."
+        confirmLabel="Xác nhận kết thúc lớp"
+        requireReason
+        reasonLabel="Lý do kết thúc lớp"
+        disableConfirm={finishing}
+        onCancel={() => { if (!finishing) setFinishingPost(null); }}
+        onConfirm={async (note) => {
+          if (!finishingPost || finishing) return;
+          setFinishing(true);
+          setFinishError('');
+          try {
+            const result = await completeClass(finishingPost.id, note);
+            if (result.ok) {
+              setFinishingPost(null);
+              setTab('ket-thuc');
+            } else {
+              setFinishError(result.error || 'Chưa thể kết thúc lớp. Vui lòng thử lại.');
+            }
+          } finally {
+            setFinishing(false);
+          }
+        }}
+      >
+        {finishError && <p role="alert" className="mt-3 text-sm text-[#9A3412]">{finishError}</p>}
+      </ConfirmModal>
 
       {/* Close Post Confirmation Modal */}
       <ConfirmModal

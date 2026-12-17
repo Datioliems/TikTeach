@@ -256,7 +256,7 @@ export interface TrialSchedule {
   parentRiskAckAt?: string;
   parentStatus: 'Chờ phản hồi' | 'Đã xác nhận' | 'Đã tự xác nhận' | 'Từ chối';
   rejectReason?: string;
-  /** HĐ3–HĐ6 (2.2.4): một trong hai bên đề xuất, cả hai bên xác nhận */
+  /** HĐ3–HĐ6 (2.2.4): gia sư ghi lịch, phụ huynh phản hồi */
   proposedByRole?: 'parent' | 'tutor';
   tutorStatus?: 'Chờ phản hồi' | 'Đã xác nhận' | 'Đã tự xác nhận' | 'Từ chối';
   /** 'Đã thay thế' khi có đề xuất mới; lịch hiện hành luôn ở đầu mảng */

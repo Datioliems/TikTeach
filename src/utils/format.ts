@@ -66,13 +66,6 @@ export function getCountdownInfo(deadlineIso?: string): {
   };
 }
 
-export function daysBetween(isoStart: string, targetDateYmd: string): number {
-  const start = new Date(isoStart);
-  const target = new Date(`${targetDateYmd}T12:00:00`);
-  const diff = target.getTime() - start.getTime();
-  return Math.ceil(diff / (1000 * 60 * 60 * 24));
-}
-
 export function detectContactViolation(text: string): string | null {
   const phonePattern = /(0|\+?84)[\s.\-]*[35789][\s.\-]*(\d[\s.\-]*){8}/i;
   const socialPattern = /(zalo|facebook|fb\.com|messenger|t\.me|telegram|@gmail|instagram|tiktok\.com)/i;

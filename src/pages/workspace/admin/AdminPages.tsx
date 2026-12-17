@@ -10,6 +10,7 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
+import { refundBlockReason } from '../../../utils/trialPolicy';
 import { IMAGE_ASSETS } from '../../../data/seedData';
 import { useTikTeach } from '../../../store/TikTeachContext';
 import { AccountRestriction, SystemConfig } from '../../../types/tikteach';
@@ -792,17 +793,17 @@ export const AdminPostTrialSettlePage: React.FC = () => {
   );
   const [outcome, setOutcome] = useState<'Hoàn tiền' | 'Không hoàn tiền' | 'Hủy lớp' | 'Mở lại lớp'>('Hoàn tiền');
   const [note, setNote] = useState('');
-  const [over14Exception, setOver14Exception] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [formErr, setFormErr] = useState('');
 
   const activeClass = candidates.find((c) => c.id === selectedId) || candidates[0];
   const schedule = activeClass
-    ? state.trialSchedules.find((s) => s.classId === activeClass.id)
+    ? state.trialSchedules.find((s) => s.classId === activeClass.id && !s.superseded)
     : undefined;
   const tx = activeClass
-    ? state.transactions.find((t) => t.classId === activeClass.id)
+    ? state.transactions.find((t) => t.classId === activeClass.id && t.tutorId === activeClass.assignedTutorId && t.escrowStatus === 'Đang ký quỹ')
     : undefined;
+  const refundBlocked = activeClass && tx && refundBlockReason(activeClass, state.trialSchedules, tx);
 
   return (
     <div className="space-y-6">
@@ -912,9 +913,9 @@ export const AdminPostTrialSettlePage: React.FC = () => {
                   </div>
                 </div>
 
-                {schedule?.isOver14Days && (
+                {refundBlocked && (
                   <div className="rounded-lg border border-[#9A3412]/40 bg-[#FDF0EA] p-4 text-[14px] text-[#9A3412]">
-                    Lớp này có lịch dạy thử vượt mốc {state.config.trialWarningDays} ngày. Nếu duyệt hoàn tiền ngoại lệ cần tích xác nhận ngoại lệ riêng.
+                    {refundBlocked}
                   </div>
                 )}
 
@@ -938,8 +939,8 @@ export const AdminPostTrialSettlePage: React.FC = () => {
                         setFormErr('Vui lòng nhập ghi chú căn cứ quyết định tối thiểu 5 ký tự.');
                         return;
                       }
-                      if (schedule?.isOver14Days && outcome === 'Hoàn tiền' && !over14Exception) {
-                        setFormErr('Cần tích xác nhận ngoại lệ quá 14 ngày trước khi hoàn tiền.');
+                      if (refundBlocked && outcome === 'Hoàn tiền') {
+                        setFormErr(refundBlocked);
                         return;
                       }
                       setConfirmOpen(true);
@@ -967,6 +968,7 @@ export const AdminPostTrialSettlePage: React.FC = () => {
                           <input
                             type="radio"
                             name="settle-outcome"
+                            disabled={Boolean(refundBlocked) && opt === 'Hoàn tiền'}
                             checked={outcome === opt}
                             onChange={() => setOutcome(opt)}
                           />
@@ -974,20 +976,6 @@ export const AdminPostTrialSettlePage: React.FC = () => {
                         </label>
                       ))}
                     </div>
-
-                    {schedule?.isOver14Days && outcome === 'Hoàn tiền' && (
-                      <label className="flex items-start gap-2.5 rounded-lg border border-[#9A3412]/40 bg-[#FDF0EA] p-3 text-[14px] text-[#9A3412]">
-                        <input
-                          type="checkbox"
-                          checked={over14Exception}
-                          onChange={(e) => setOver14Exception(e.target.checked)}
-                          className="mt-1 h-4 w-4"
-                        />
-                        <span>
-                          Xác nhận ngoại lệ: Chấp thuận hoàn tiền dù lịch dạy thử đã vượt quá {state.config.trialWarningDays} ngày kể từ khi mở thông tin.
-                        </span>
-                      </label>
-                    )}
 
                     <div>
                       <label htmlFor="settle-note" className="block text-[14px] font-semibold text-[#0F241D]">
@@ -1026,14 +1014,13 @@ export const AdminPostTrialSettlePage: React.FC = () => {
         onCancel={() => setConfirmOpen(false)}
         onConfirm={async () => {
           if (!activeClass) return;
-          const result = await settlePostTrialClass(activeClass.id, outcome, note.trim(), over14Exception);
+          const result = await settlePostTrialClass(activeClass.id, outcome, note.trim(), refundBlocked ? { refundMode: 'Giữ phí' } : undefined);
           if (!result.ok) {
             setFormErr(result.error || 'Không thể lưu quyết định xử lý.');
             setConfirmOpen(false);
             return;
           }
           setNote('');
-          setOver14Exception(false);
           setConfirmOpen(false);
         }}
       />
@@ -2147,13 +2134,6 @@ export const AdminConfigPage: React.FC = () => {
         newVal: `${draft.paymentDeadlineHours} giờ`,
       });
     }
-    if (draft.trialWarningDays !== state.config.trialWarningDays) {
-      diffs.push({
-        field: 'Ngưỡng cảnh báo lịch dạy thử',
-        oldVal: `${state.config.trialWarningDays} ngày`,
-        newVal: `${draft.trialWarningDays} ngày`,
-      });
-    }
     if (draft.maxUploadMb !== state.config.maxUploadMb) {
       diffs.push({
         field: 'Dung lượng tệp tải lên tối đa',
@@ -2254,18 +2234,8 @@ export const AdminConfigPage: React.FC = () => {
             />
           </div>
           <div>
-            <label htmlFor="cfg-days" className="block text-[14px] font-semibold text-[#0F241D]">
-              Ngưỡng cảnh báo lịch dạy thử (ngày)
-            </label>
-            <input
-              id="cfg-days"
-              type="number"
-              min={3}
-              max={30}
-              value={draft.trialWarningDays}
-              onChange={(e) => setDraft((p) => ({ ...p, trialWarningDays: Number(e.target.value) }))}
-              className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#D8DFDC] px-3 font-mono-tabular text-[15px]"
-            />
+            <p className="text-[14px] font-semibold text-[#0F241D]">Thời hạn bảo vệ hoàn phí</p>
+            <p className="mt-2 text-[15px]">14 ngày kể từ khi gia sư ghi lịch dạy thử lần đầu.</p>
           </div>
           <div>
             <label htmlFor="cfg-mb" className="block text-[14px] font-semibold text-[#0F241D]">

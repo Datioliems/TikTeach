@@ -17,7 +17,6 @@ import {
   UserRole,
   ViewSimMode,
 } from '../types/tikteach';
-import { daysBetween } from '../utils/format';
 
 const SHORTLIST_STORAGE_KEY = 'tikteach_shortlist_v1';
 
@@ -120,6 +119,7 @@ interface TikTeachContextValue {
   // Parent Class Flows (PG-08..11) — mọi thao tác đều chờ server xác nhận
   submitNewClass: (draft: Omit<TikTeachState['draftPost'], 'step'>) => Promise<ActionResult & { createdClass?: ClassPosting }>;
   resubmitClass: (classId: string, patch: Partial<ClassPosting>) => Promise<ActionResult>;
+  completeClass: (classId: string, note: string) => Promise<ActionResult>;
   closeClassPost: (classId: string, reason: string) => Promise<ActionResult>;
   /** 2.2.3 HĐ6: chọn MỘT gia sư (mảng giữ để tương thích, chỉ dùng phần tử đầu) */
   selectTutorsForClass: (classId: string, orderedTutorIds: string[]) => Promise<ActionResult>;
@@ -291,7 +291,6 @@ interface TikTeachContextValue {
     classId: string,
     outcome: SettlementOutcome,
     note: string,
-    over14DayException?: boolean,
     extra?: {
       refundMode?: RefundMode;
       refundAmount?: number;
@@ -886,6 +885,11 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [mutate]
   );
 
+  const completeClass: TikTeachContextValue['completeClass'] = useCallback(
+    (classId, note) => mutate('/api/classes/' + classId + '/complete', 'POST', { note }, 'Đã kết thúc lớp chính thức.'),
+    [mutate]
+  );
+
   const closeClassPost: TikTeachContextValue['closeClassPost'] = useCallback(
     (classId, reason) => mutate(`/api/classes/${classId}/close`, 'POST', { reason }, 'Đã đóng bài đăng lớp học.'),
     [mutate]
@@ -1039,25 +1043,11 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const proposeTrialSchedule: TikTeachContextValue['proposeTrialSchedule'] = useCallback(
     async (classId, payload) => {
-      const todayYmd = new Date().toISOString().slice(0, 10);
-      if (payload.date < todayYmd) {
-        return { ok: false, error: 'Không thể chọn ngày dạy thử trong quá khứ.' };
-      }
-      const cls = stateRef.current.classes.find((c) => c.id === classId);
-      const refStart = cls?.unlockedAt || new Date().toISOString();
-      const diffDays = daysBetween(refStart, payload.date);
-      const limit = stateRef.current.config.trialWarningDays;
-      if (diffDays > limit && !payload.riskAck) {
-        return {
-          ok: false,
-          error: `Lịch hẹn cách ngày mở thông tin ${diffDays} ngày (quá mốc ${limit} ngày). Vui lòng xác nhận bạn đã hiểu lưu ý hoàn tiền trước khi gửi.`,
-        };
-      }
       return mutate(
         `/api/classes/${classId}/trial-schedule`,
         'POST',
         payload,
-        'Đã gửi đề xuất lịch dạy thử, chờ bên còn lại xác nhận.'
+        'Đã ghi lịch dạy thử.'
       );
     },
     [mutate]
@@ -1279,11 +1269,11 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const settlePostTrialClass: TikTeachContextValue['settlePostTrialClass'] = useCallback(
-    (classId, outcome, note, over14DayException, extra) =>
+    (classId, outcome, note, extra) =>
       mutate(
         `/api/admin/classes/${classId}/settle`,
         'POST',
-        { outcome, note, over14DayException, ...extra },
+        { outcome, note, ...extra },
         `Đã lưu kết luận "${outcome}" và thông báo cho hai bên.`
       ),
     [mutate]
@@ -1393,6 +1383,7 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         submitNewClass,
         resubmitClass,
         closeClassPost,
+        completeClass,
         selectTutorsForClass,
         respondTrialSchedule,
         updateTutorProfile,

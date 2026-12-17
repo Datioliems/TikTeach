@@ -10,6 +10,7 @@ import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { computePlacementFee, migrateState } from '../server/workflow';
 import { createSeedStateCore } from '../src/data/seedCore';
+import { DAY_MS, refundBlockReason, trialStart } from '../src/utils/trialPolicy';
 import type { TikTeachState } from '../src/types/tikteach';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -46,7 +47,31 @@ const expired = {
   activeOfferId: 'expired-offer', paymentDeadline: '2000-01-01T00:00:00Z',
 };
 const sepayClass = { ...cls, id: 'test-sepay', code: 'TEST-SEPAY' };
-state.classes.push(cls, expired, sepayClass);
+const agedStart = new Date(Date.now() - 21 * DAY_MS).toISOString();
+const agedClass = {
+  ...cls, id: 'test-aged-refund', code: 'TEST-AGED', status: 'Chờ xử lý' as const,
+  assignedTutorId: tutors[0].tutor.id, unlockedAt: agedStart,
+};
+state.classes.push(cls, expired, sepayClass, agedClass);
+const firstAgedSchedule = {
+  ...state.trialSchedules[0], id: 'aged-schedule', classId: agedClass.id,
+  date: new Date(Date.now() - 15 * DAY_MS).toISOString().slice(0, 10), time: '19:00',
+  proposedAt: new Date(Date.now() - 16 * DAY_MS).toISOString(), superseded: true,
+};
+const changedAgedSchedule = {
+  ...firstAgedSchedule, id: 'aged-schedule-2', superseded: false,
+  proposedAt: new Date(Date.now() - 10 * DAY_MS).toISOString(),
+};
+state.trialSchedules.push(changedAgedSchedule, firstAgedSchedule);
+const agedPayment = {
+  ...state.transactions[0], id: 'aged-payment', classId: agedClass.id,
+  tutorId: tutors[0].tutor.id, paidAt: agedStart, escrowStatus: 'Đang ký quỹ' as const,
+  status: 'Thành công' as const, gatewayTxnId: 'SBX-SEPAY-AGED', refundTimeline: [],
+};
+state.transactions.push(agedPayment);
+const cutoff = Date.parse(firstAgedSchedule.proposedAt) + 14 * DAY_MS;
+assert.equal(refundBlockReason(agedClass, state.trialSchedules, agedPayment, cutoff), undefined);
+assert.match(refundBlockReason(agedClass, state.trialSchedules, agedPayment, cutoff + 1) || '', /14 ngày/);
 const appTemplate = state.applications[0];
 for (const item of [cls, expired, sepayClass]) {
   for (const { tutor } of tutors) {
@@ -124,6 +149,11 @@ try {
   const parentToken = await login(parent.email);
   const adminToken = await login(admin.email);
   const [first, second, third] = await Promise.all(tutors.map(({ account }) => login(account.email)));
+  await api('/api/transactions/aged-payment/refund-request', { reason: 'Quá hạn' }, first, 409);
+  const agedSettle = '/api/admin/classes/' + agedClass.id + '/settle';
+  await api(agedSettle, { outcome: 'Hoàn tiền', note: 'Quá hạn', over14DayException: true }, adminToken, 409);
+  await api(agedSettle, { outcome: 'Mở lại lớp', refundMode: 'Hoàn một phần', refundAmount: 1000, note: 'Quá hạn' }, adminToken, 409);
+  await api(agedSettle, { outcome: 'Không hoàn tiền', note: 'Đóng hồ sơ quá hạn' }, adminToken);
   const snapshot = (await api('/api/bootstrap', undefined, parentToken)).state as TikTeachState;
   assert.equal(active(snapshot, expired.id).tutorId, ids[1], 'Payment deadline advances to the next tutor');
   await api(url + '/select-tutors', { orderedTutorIds: [...ids, 'fourth'] }, parentToken, 400);
@@ -174,8 +204,21 @@ try {
   const newIntent = await api('/api/payments/create-intent', { classId: cls.id }, third);
   await api('/api/payments/confirm', { intentId: newIntent.intent.id }, third);
   const date = new Date(Date.now() + 2 * 86400_000).toISOString().slice(0, 10);
-  await api(url + '/trial-schedule', { date, time: '19:00', mode: 'Trực tuyến' }, third);
-  await api(url + '/trial-respond', { decision: 'Đã xác nhận' }, parentToken);
+  const planned = { date, time: '19:00', mode: 'Trực tuyến' };
+  await api(url + '/trial-schedule', planned, parentToken, 403);
+  await api(url + '/trial-schedule', { ...planned, time: '25:00' }, third, 400);
+  const scheduled = (await api(url + '/trial-schedule', planned, third)).state as TikTeachState;
+  const pending = scheduled.trialSchedules.find((item) => item.classId === cls.id && !item.superseded)!;
+  assert.equal(pending.parentStatus, 'Chờ phản hồi');
+  assert.equal(Date.parse(pending.autoConfirmAt), trialStart(date, '19:00') - DAY_MS);
+  await api(url + '/trial-respond', { decision: 'Từ chối', rejectReason: 'Bận' }, parentToken);
+  const near = new Date(Date.now() + 12 * 3_600_000 + 7 * 3_600_000).toISOString();
+  const rescheduled = (await api(url + '/trial-schedule', { ...planned, date: near.slice(0, 10), time: near.slice(11, 16) }, third)).state as TikTeachState;
+  const confirmed = rescheduled.trialSchedules.find((item) => item.classId === cls.id && !item.superseded)!;
+  assert.equal(confirmed.parentStatus, 'Đã tự xác nhận');
+  assert.equal(confirmed.tutorStatus, 'Đã xác nhận');
+  assert.equal(rescheduled.trialSchedules.find((item) => item.id === pending.id)?.parentStatus, 'Từ chối');
+  await api(url + '/trial-respond', { decision: 'Đã xác nhận' }, parentToken, 409);
   await api(url + '/trial-logs', { content: 'Nội dung kiểm thử dạy thử', completed: true }, third);
   await api(url + '/post-trial-confirm', {}, parentToken, 400);
   const parentConfirmed = await api(url + '/post-trial-confirm', { decision: 'Tiếp tục' }, parentToken);
@@ -187,6 +230,14 @@ try {
   const officialTx = official.transactions.find((transaction) => transaction.classId === cls.id && transaction.tutorId === ids[2])!;
   assert.equal(officialTx.escrowStatus, 'Đã giải ngân');
   await api(`/api/transactions/${officialTx.id}/refund-request`, { reason: 'Yêu cầu sau giải ngân' }, third, 409);
+
+  await api(url + '/complete', { note: 'Đã hoàn thành' }, third, 403);
+  await api(url + '/complete', { note: '' }, parentToken, 400);
+  const completed = (await api(url + '/complete', { note: 'Đã hoàn thành khóa học' }, parentToken)).state as TikTeachState;
+  assert.equal(placement(completed).status, 'Đã kết thúc');
+  const retried = (await api(url + '/complete', { note: 'Yêu cầu lặp lại' }, parentToken)).state as TikTeachState;
+  assert.equal(placement(retried).status, 'Đã kết thúc');
+  await api('/api/reviews', { classId: cls.id, rating: 5, stage: 'Sau khi học chính thức' }, parentToken);
 
   const sepaySelection = await api(`/api/classes/${sepayClass.id}/select-tutors`, { orderedTutorIds: [ids[0]] }, parentToken);
   await api(`/api/offers/${active(sepaySelection.state, sepayClass.id).id}/respond`, { decision: 'accept' }, first);
@@ -219,6 +270,13 @@ try {
   const afterSepay = (await api('/api/bootstrap', undefined, first)).state as TikTeachState;
   assert(placement(afterSepay, sepayClass.id).protectedParentPhoneRef);
   assert.equal(afterSepay.transactions.filter((tx) => tx.classId === sepayClass.id && tx.gatewayTxnId === 'SBX-SEPAY-95').length, 1);
+  const farDate = new Date(Date.now() + 20 * DAY_MS).toISOString().slice(0, 10);
+  const latePlan = { date: farDate, time: '19:00', mode: 'Trực tuyến' };
+  await api('/api/classes/' + sepayClass.id + '/trial-schedule', latePlan, first, 400);
+  await api('/api/classes/' + sepayClass.id + '/trial-schedule', { ...latePlan, riskAck: true }, first);
+  const sepayTx = afterSepay.transactions.find((tx) => tx.classId === sepayClass.id)!;
+  await api('/api/transactions/' + sepayTx.id + '/refund-request', { reason: 'Lịch ngoài 14 ngày' }, first, 409);
+  console.log('PASS: official completion, trial auto-confirmation and refund protection.');
   console.log('PASS: SePay Test mode signature, timestamp, beneficiary, amount, duplicate and contact unlock.');
   console.log('PASS: shortlist, invitation order, expiry, payment, refund, reopening and single official tutor.');
 } catch (error) {

@@ -20,7 +20,7 @@ export const ParentTrialSchedulePage: React.FC<{ classId: string }> = ({ classId
           ),
         }
       : null;
-  const schedule = state.trialSchedules.find((s) => s.classId === cls.id);
+  const schedule = state.trialSchedules.find((s) => s.classId === cls.id && !s.superseded);
   const isScheduleLoading = usePerceivedLoading([classId], 160);
 
   const [rejectOpen, setRejectOpen] = useState(false);
@@ -54,10 +54,10 @@ export const ParentTrialSchedulePage: React.FC<{ classId: string }> = ({ classId
               <div role="alert" className="rounded-xl border border-[#F0C4B4] bg-[#FDF0EA] p-5 text-[#9A3412]">
                 <p className="flex items-center gap-2 text-[16px] font-bold">
                   <AlertTriangle className="h-5 w-5 shrink-0 text-[#C84B28]" aria-hidden="true" />
-                  <span>Lưu ý: Lịch dạy thử cách ngày mở thông tin quá {state.config.trialWarningDays} ngày</span>
+                  <span>Lưu ý: Lịch dạy thử cách thời điểm mở liên hệ quá 14 ngày</span>
                 </p>
                 <p className="mt-1.5 text-[15px] leading-relaxed text-[#0F241D]">
-                  Các lịch hẹn quá {state.config.trialWarningDays} ngày kể từ thời điểm mở thông tin có thể mất hoặc bị hạn chế quyền hoàn tiền.
+                  Phí nhận lớp của gia sư không đủ điều kiện hoàn với lịch này.
                 </p>
               </div>
             )}
@@ -110,7 +110,7 @@ export const ParentTrialSchedulePage: React.FC<{ classId: string }> = ({ classId
                 <p aria-live="polite">
                   <strong>Tự động xác nhận:</strong> Hệ thống sẽ tự xác nhận nếu gia đình không phản hồi trước{' '}
                   <span className="font-mono-tabular font-semibold text-[#0F241D]">
-                    {formatDateTimeVi(schedule.autoConfirmAt)}
+                    {new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(schedule.autoConfirmAt))} (giờ Việt Nam)
                   </span>
                   .
                 </p>
