@@ -1,3 +1,4 @@
+import { formatPlacementRate, MAX_PLACEMENT_FEE_RATE, MIN_PLACEMENT_FEE_RATE } from './src/utils/placementFee';
 import { MANUAL_COMPARISON, NOT_DECLARED, NOT_READ, normalizeOcrDate } from './src/utils/ocrFields';
 import 'dotenv/config';
 import crypto from 'node:crypto';
@@ -4033,9 +4034,9 @@ async function startServer() {
     const incoming = (req.body || {}) as Partial<SystemConfig>;
     const next: SystemConfig = { ...db.state.config, ...incoming };
     const errors: string[] = [];
-    if (typeof next.placementFee !== 'number' || next.placementFee < 0) errors.push('Phí tối thiểu không hợp lệ');
-    const rate = Number(next.placementFeeRate ?? 0.3);
-    if (!(rate >= 0.3 && rate <= 0.35)) errors.push('Tỷ lệ phí nhận lớp phải trong khoảng 30–35% (BR01)');
+    if (!Number.isSafeInteger(next.placementFee) || next.placementFee < 0) errors.push('Phí tối thiểu không hợp lệ');
+    const rate = Number(next.placementFeeRate ?? MIN_PLACEMENT_FEE_RATE);
+    if (!(rate >= MIN_PLACEMENT_FEE_RATE && rate <= MAX_PLACEMENT_FEE_RATE)) errors.push('Tỷ lệ phí nhận lớp phải trong khoảng 30–35% (BR01)');
     const maxApp = Number(next.maxApplicants ?? 5);
     if (!Number.isInteger(maxApp) || maxApp < 1 || maxApp > 5) errors.push('Số ứng viên tối đa phải từ 1 đến 5 (BR03)');
     const w = Number(next.rankWeightMatch ?? 0.7);
@@ -4050,14 +4051,14 @@ async function startServer() {
       }
     }
     if (errors.length) return res.status(400).json({ ok: false, error: errors.join('; ') });
-    db.state.config = next;
+    db.state.config = { ...next, placementFeeRate: rate };
     const admin = actorOf(req);
     audit(
       admin.name,
       'Quản trị viên',
       'Cập nhật cấu hình tham số hệ thống',
       'SystemConfig',
-      `Tỷ lệ phí ${Math.round(rate * 100)}% (tối thiểu ${next.placementFee} đ) · Tối đa ${maxApp} ứng viên · Hạn TT ${next.paymentDeadlineHours}h · Mốc dạy thử 14 ngày`
+      `Tỷ lệ phí ${formatPlacementRate(rate)} (tối thiểu ${next.placementFee} đ) · Tối đa ${maxApp} ứng viên · Hạn TT ${next.paymentDeadlineHours}h · Mốc dạy thử 14 ngày`
     );
     db.persistState();
     broadcastWs({ type: 'state:updated' });

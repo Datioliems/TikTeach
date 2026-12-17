@@ -1,3 +1,4 @@
+import { describePlacementFee } from '../../utils/placementFee';
 import { TutorProposedFeeField } from '../../components/ui/TutorProposedFeeField';
 import { isValidTutorFee } from '../../utils/tutorProfile';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -607,7 +608,7 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
               {
                 id: 'privacy' as const,
                 title: 'Phí nhận lớp & Bảo vệ số điện thoại',
-                body: `Phí nhận lớp hiện hành: ${formatVnd(state.config.placementFee)}. Số điện thoại phụ huynh luôn được giữ kín và chỉ mở sau khi gia sư được chọn và thanh toán đúng hạn (${state.config.paymentDeadlineHours} giờ).`,
+                body: `Phí nhận lớp bằng ${describePlacementFee(state.config)}. Số điện thoại phụ huynh luôn được giữ kín và chỉ mở sau khi gia sư được chọn và thanh toán đúng hạn (${state.config.paymentDeadlineHours} giờ).`,
               },
               {
                 id: 'trial' as const,

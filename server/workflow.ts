@@ -1,3 +1,4 @@
+import { MAX_PLACEMENT_FEE_RATE, MIN_PLACEMENT_FEE_RATE } from '../src/utils/placementFee';
 import { isTutorPreference, MIN_CLASS_FEE, validClassSchedule } from '../src/utils/classSchedule';
 /**
  * Logic nghiệp vụ thuần (không phụ thuộc Express) cho 4 quy trình TikTeach.
@@ -57,7 +58,7 @@ export const DEFAULT_CONFIG_EXTRAS: Required<
     | 'moderationKeywords'
   >
 > = {
-  placementFeeRate: 0.3,
+  placementFeeRate: MIN_PLACEMENT_FEE_RATE,
   maxApplicants: 5,
   applicationWindowHours: 72,
   offerResponseHours: 12,
@@ -265,7 +266,7 @@ export function computePlacementFee(
   app: ClassApplication | undefined,
   config: SystemConfig
 ): { feeRate: number; monthlyFeeBase: number; feeAmount: number } {
-  const rate = Math.min(0.35, Math.max(0.3, cfg(config, 'placementFeeRate')));
+  const rate = Math.min(MAX_PLACEMENT_FEE_RATE, Math.max(MIN_PLACEMENT_FEE_RATE, cfg(config, 'placementFeeRate')));
   const perSession = app?.proposedFee || cls.feePerSession;
   const monthlyFeeBase = perSession * cls.sessionsPerWeek * 4;
   const raw = Math.round((monthlyFeeBase * rate) / 1000) * 1000;

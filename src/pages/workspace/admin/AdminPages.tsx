@@ -1,3 +1,4 @@
+import { formatPlacementRate, MAX_PLACEMENT_FEE_RATE, MIN_PLACEMENT_FEE_RATE } from '../../../utils/placementFee';
 import { getOcrComparisonLabel } from '../../../utils/ocrFields';
 import React, { useMemo, useState } from 'react';
 import {
@@ -2160,12 +2161,24 @@ export const AdminConfigPage: React.FC = () => {
   const [newTutorReason, setNewTutorReason] = useState('');
   const [previewOpen, setPreviewOpen] = useState(false);
   const [savedNotice, setSavedNotice] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const rate = draft.placementFeeRate ?? MIN_PLACEMENT_FEE_RATE;
+  const rateIsValid = rate >= MIN_PLACEMENT_FEE_RATE && rate <= MAX_PLACEMENT_FEE_RATE;
+  const minimumIsValid = Number.isSafeInteger(draft.placementFee) && draft.placementFee >= 0;
 
   const changesDiff = useMemo(() => {
     const diffs: { field: string; oldVal: string; newVal: string }[] = [];
+    if (rateIsValid && rate !== (state.config.placementFeeRate ?? MIN_PLACEMENT_FEE_RATE)) {
+      diffs.push({
+        field: 'Tỷ lệ phí nhận lớp',
+        oldVal: formatPlacementRate(state.config.placementFeeRate),
+        newVal: formatPlacementRate(rate),
+      });
+    }
     if (draft.placementFee !== state.config.placementFee) {
       diffs.push({
-        field: 'Phí nhận lớp cố định',
+        field: 'Phí nhận lớp tối thiểu',
         oldVal: formatVnd(state.config.placementFee),
         newVal: formatVnd(draft.placementFee),
       });
@@ -2205,7 +2218,7 @@ export const AdminConfigPage: React.FC = () => {
       });
     }
     return diffs;
-  }, [draft, state.config]);
+  }, [draft, rate, rateIsValid, state.config]);
 
   const addReason = (side: 'parent' | 'tutor') => {
     const text = (side === 'parent' ? newParentReason : newTutorReason).trim();
@@ -2239,6 +2252,7 @@ export const AdminConfigPage: React.FC = () => {
         </p>
       </div>
 
+      {saveError && <p role="alert" className="rounded-lg border border-[#C22E2E] p-3 text-sm text-[#C22E2E]">{saveError}</p>}
       {savedNotice && (
         <div role="status" aria-live="polite" className="rounded-xl border border-[#235699] bg-[#EBF2FB] p-4 text-[15px] font-semibold text-[#235699]">
           {savedNotice}
@@ -2249,16 +2263,38 @@ export const AdminConfigPage: React.FC = () => {
         <div className="space-y-5 rounded-xl border border-[#D8DFDC] bg-white p-6 shadow-[var(--shadow-surface)] lg:col-span-6">
           <h2 className="text-[20px] font-bold text-[#0F241D]">Tham số tài chính &amp; thời hạn</h2>
           <div>
+            <label htmlFor="cfg-fee-rate" className="block text-[14px] font-semibold text-[#0F241D]">
+              Tỷ lệ phí nhận lớp (%)
+            </label>
+            <input
+              id="cfg-fee-rate"
+              type="number"
+              inputMode="decimal"
+              min={MIN_PLACEMENT_FEE_RATE * 100}
+              max={MAX_PLACEMENT_FEE_RATE * 100}
+              step="any"
+              aria-describedby="cfg-fee-rate-note"
+              aria-invalid={!rateIsValid}
+              value={Number.isFinite(rate) ? Number((rate * 100).toFixed(4)) : ''}
+              onChange={(e) => setDraft((p) => ({ ...p, placementFeeRate: e.target.valueAsNumber / 100 }))}
+              className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#D8DFDC] px-3 font-mono-tabular text-[15px]"
+            />
+            <p id="cfg-fee-rate-note" className={`mt-1 text-sm ${rateIsValid ? 'text-[#51605A]' : 'text-[#C22E2E]'}`}>
+              Chọn từ 30% đến 35% học phí tháng đầu (4 tuần). Phí được làm tròn đến nghìn đồng, sau đó áp dụng mức tối thiểu bên dưới.
+            </p>
+          </div>
+          <div>
             <label htmlFor="cfg-fee" className="block text-[14px] font-semibold text-[#0F241D]">
-              Phí nhận lớp (VNĐ)
+              Phí nhận lớp tối thiểu (VNĐ)
             </label>
             <input
               id="cfg-fee"
               type="number"
-              step={10000}
-              min={50000}
-              value={draft.placementFee}
-              onChange={(e) => setDraft((p) => ({ ...p, placementFee: Number(e.target.value) }))}
+              step={1}
+              min={0}
+              aria-invalid={!minimumIsValid}
+              value={Number.isFinite(draft.placementFee) ? draft.placementFee : ''}
+              onChange={(e) => setDraft((p) => ({ ...p, placementFee: e.target.valueAsNumber }))}
               className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#D8DFDC] px-3 font-mono-tabular text-[15px]"
             />
           </div>
@@ -2405,7 +2441,7 @@ export const AdminConfigPage: React.FC = () => {
           </button>
           <button
             type="button"
-            disabled={changesDiff.length === 0}
+            disabled={changesDiff.length === 0 || !rateIsValid || !minimumIsValid || saving}
             onClick={() => setPreviewOpen(true)}
             className="tt-press min-h-[44px] rounded-lg bg-[#0F241D] px-6 text-[14px] font-semibold text-white hover:bg-[#1B5E4A] disabled:opacity-50"
           >
@@ -2420,10 +2456,22 @@ export const AdminConfigPage: React.FC = () => {
         consequence="Các thay đổi dưới đây sẽ có hiệu lực ngay với giao dịch và lớp học mới, đồng thời được ghi vào nhật ký hệ thống."
         confirmLabel="Xác nhận lưu cấu hình"
         onCancel={() => setPreviewOpen(false)}
-        onConfirm={() => {
-          updateSystemConfig(structuredClone(draft));
-          setPreviewOpen(false);
-          setSavedNotice('Đã lưu cấu hình mới và ghi nhận vào nhật ký hệ thống.');
+        onConfirm={async () => {
+          if (saving || !rateIsValid || !minimumIsValid) return;
+          setSaving(true);
+          setSavedNotice('');
+          setSaveError('');
+          try {
+            const result = await updateSystemConfig(structuredClone(draft));
+            setPreviewOpen(false);
+            if (!result.ok) {
+              setSaveError(result.error || 'Chưa lưu được cấu hình. Vui lòng thử lại.');
+              return;
+            }
+            setSavedNotice('Đã lưu cấu hình mới và ghi nhận vào nhật ký hệ thống.');
+          } finally {
+            setSaving(false);
+          }
         }}
       >
         <div className="overflow-x-auto rounded-lg border border-[#D8DFDC]">

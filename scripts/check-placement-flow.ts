@@ -186,6 +186,18 @@ try {
 
   const parentToken = await login(parent.email);
   const adminToken = await login(admin.email);
+  const originalConfig = state.config;
+  const feeClass = { ...cls, feePerSession: 200_000, sessionsPerWeek: 2 };
+  for (const invalidRate of [0.29, 0.36]) {
+    await api('/api/admin/config', { placementFeeRate: invalidRate }, adminToken, 400, 'PUT');
+  }
+  const feeConfig = ((await api('/api/admin/config', { placementFeeRate: 0.325, placementFee: 250_000 }, adminToken, 200, 'PUT')).state as TikTeachState).config;
+  assert.equal(feeConfig.placementFeeRate, 0.325);
+  assert.equal(computePlacementFee(feeClass, undefined, feeConfig).feeAmount, 520_000);
+  assert.equal(computePlacementFee({ ...feeClass, feePerSession: 50_000 }, undefined, feeConfig).feeAmount, 250_000);
+  assert.equal(computePlacementFee(feeClass, { ...appTemplate, proposedFee: 210_000 }, feeConfig).feeAmount, 546_000);
+  await api('/api/admin/config', { ...originalConfig, placementFeeRate: originalConfig.placementFeeRate ?? 0.3 }, adminToken, 200, 'PUT');
+  console.log('PASS: fee percentage is configurable from 30–35%, with separate minimum and monthly basis.');
   const secondParentToken = await login(otherParent.email);
   const otherPost = (await api('/api/classes', {
     subject: 'Toán', grade: 'Lớp 5', district: 'Đống Đa', scheduleText: 'Thứ Hai 19:00',

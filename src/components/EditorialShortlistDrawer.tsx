@@ -1,3 +1,4 @@
+import { describePlacementFee } from '../utils/placementFee';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowDown, ArrowRight, ArrowUp, Scale, Trash2, X } from 'lucide-react';
@@ -222,7 +223,7 @@ export const EditorialShortlistDrawer: React.FC = () => {
               </span>
             </div>
             <p className="mt-1 text-[13px] text-[#51605A]">
-              Phí nhận lớp áp dụng sau khi phụ huynh chốt gia sư: {formatVnd(state.config.placementFee)}.
+              Phí nhận lớp bằng {describePlacementFee(state.config)}.
             </p>
             <div className="mt-4 flex flex-col gap-2.5">
               {savedClasses.length >= 2 && (
