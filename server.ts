@@ -3645,6 +3645,9 @@ async function startServer() {
     if (action === 'Cảnh báo tài khoản') action = 'Chặn vi phạm'; // tương thích giao diện cũ
     const cls = db.state.classes.find((c) => c.id === req.params.id);
     if (!cls) return res.status(404).json({ ok: false, error: 'Không tìm thấy bài đăng.' });
+    if (cls.status === 'Đã hủy') {
+      return res.status(409).json({ ok: false, error: 'Bài đăng đã đóng và không thể kiểm duyệt.' });
+    }
     if (cls.moderationStatus !== 'Chờ duyệt') {
       return res.status(409).json({ ok: false, error: `Bài đăng đang ở trạng thái "${cls.moderationStatus}", không cần duyệt.` });
     }

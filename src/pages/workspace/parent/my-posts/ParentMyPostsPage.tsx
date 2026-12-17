@@ -19,20 +19,14 @@ export const ParentMyPostsPage: React.FC = () => {
 
   const myPosts = state.classes.filter((c) => c.parentId === state.currentParentId);
 
-  const filteredPosts = myPosts.filter((c) => {
-    if (activeTab === 'cho-duyet') return c.moderationStatus !== 'Đã duyệt' && c.status !== 'Đã hủy';
-    if (activeTab === 'dang-tuyen') {
-      return c.moderationStatus === 'Đã duyệt' && (c.status === 'Đang tuyển' || c.status === 'Đã ứng tuyển');
+  const filteredPosts = myPosts.filter((post) => {
+    if (activeTab === 'tat-ca') return true;
+    if (['Đã kết thúc', 'Đã hủy', 'Kết thúc sau dạy thử'].includes(post.status)) {
+      return activeTab === 'ket-thuc';
     }
-    if (activeTab === 'dang-xu-ly') {
-      return ['Được chọn', 'Chờ thanh toán', 'Đã mở thông tin', 'Chờ dạy thử', 'Chờ xử lý', 'Dạy chính thức'].includes(
-        c.status
-      );
-    }
-    if (activeTab === 'ket-thuc') {
-      return ['Đã kết thúc', 'Đã hủy', 'Kết thúc sau dạy thử'].includes(c.status);
-    }
-    return true;
+    if (post.moderationStatus !== 'Đã duyệt') return activeTab === 'cho-duyet';
+    if (post.status === 'Đang tuyển' || post.status === 'Đã ứng tuyển') return activeTab === 'dang-tuyen';
+    return activeTab === 'dang-xu-ly';
   });
 
   const tabs = [
@@ -150,10 +144,11 @@ export const ParentMyPostsPage: React.FC = () => {
                         <span className="font-mono-tabular text-[14px] font-bold text-[#1B5E4A]">
                           {post.code}
                         </span>
-                        <StatusBadge status={post.status} />
-                        {post.moderationStatus !== 'Đã duyệt' && (
+                        {post.moderationStatus === 'Đã duyệt' || post.status === 'Đã hủy' ? (
+                          <StatusBadge status={post.status} />
+                        ) : (
                           <span className="rounded-md border border-[#9A3412]/40 bg-[#FDF0EA] px-2.5 py-0.5 text-[13px] font-semibold text-[#9A3412]">
-                            Duyệt: {post.moderationStatus}
+                            {post.moderationStatus}
                           </span>
                         )}
                       </div>
@@ -170,7 +165,7 @@ export const ParentMyPostsPage: React.FC = () => {
                     </div>
 
                     <div className="flex flex-col items-start gap-2 sm:items-end">
-                      {post.moderationStatus === 'Chờ duyệt' && (
+                      {post.moderationStatus === 'Chờ duyệt' && post.status !== 'Đã hủy' && (
                         <DeadlineText deadlineIso={post.approvalDeadline} prefix="Hạn duyệt" />
                       )}
                       {post.paymentDeadline && (post.status === 'Được chọn' || post.status === 'Chờ thanh toán') && (

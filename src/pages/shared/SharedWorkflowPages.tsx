@@ -1008,7 +1008,13 @@ export const ClassMessagingPage: React.FC<{ classId: string }> = ({ classId }) =
  * ========================================================================== */
 export const DisputesPage: React.FC = () => {
   const { state, submitDispute, supplementDispute } = useTikTeach();
-  const [classId, setClassId] = useState(state.classes[6]?.id || state.classes[0].id);
+  const [selectedClassId, setClassId] = useState('');
+  const eligibleClasses = state.classes.filter((item) =>
+    (state.currentRole === 'parent' && Boolean(state.currentParentId) && item.parentId === state.currentParentId) ||
+    (state.currentRole === 'tutor' && Boolean(state.currentTutorId) && item.assignedTutorId === state.currentTutorId)
+  );
+  const classId = eligibleClasses.some((item) => item.id === selectedClassId) ? selectedClassId : '';
+  const [sending, setSending] = useState(false);
   const [category, setCategory] = useState('Gia sư vắng mặt hoặc đến trễ buổi dạy thử');
   const [description, setDescription] = useState('');
   const [files, setFiles] = useState<string[]>([]);
@@ -1017,16 +1023,29 @@ export const DisputesPage: React.FC = () => {
   const [supFile, setSupFile] = useState('');
   const isDisputesLoading = usePerceivedLoading([], 170);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (sending || !classId) return;
+    const form = e.currentTarget;
     if (description.trim().length < 10) {
       setFormError('Vui lòng mô tả sự việc tối thiểu 10 ký tự.');
       return;
     }
     setFormError('');
-    submitDispute({ classId, category, description: description.trim(), evidenceFiles: files });
-    setDescription('');
-    setFiles([]);
+    setSending(true);
+    try {
+      const result = await submitDispute({ classId, category, description: description.trim(), evidenceFiles: files });
+      if (!result.ok) {
+        setFormError(result.error || 'Chưa thể gửi khiếu nại. Vui lòng thử lại.');
+        return;
+      }
+      setDescription('');
+      setFiles([]);
+      const attachmentField = form.querySelector<HTMLInputElement>('#dsp-ev');
+      if (attachmentField) attachmentField.value = '';
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -1134,6 +1153,9 @@ export const DisputesPage: React.FC = () => {
       {/* New Dispute Form */}
       <section className="rounded-xl border border-[#D8DFDC] bg-white p-6 shadow-[var(--shadow-surface)]">
         <h2 className="text-[20px] font-bold text-[#0F241D]">Tạo khiếu nại mới</h2>
+        {eligibleClasses.length === 0 ? (
+          <p className="mt-3 text-sm text-[#51605A]">Chưa có lớp liên quan đến tài khoản này để gửi khiếu nại.</p>
+        ) : (
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
@@ -1146,7 +1168,8 @@ export const DisputesPage: React.FC = () => {
                 onChange={(e) => setClassId(e.target.value)}
                 className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#D8DFDC] bg-white px-3 text-[15px]"
               >
-                {state.classes.map((c) => (
+                <option value="" disabled>Chọn lớp liên quan</option>
+                {eligibleClasses.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.code} · {c.subject} {c.grade}
                   </option>
@@ -1206,15 +1229,17 @@ export const DisputesPage: React.FC = () => {
             />
           </div>
 
-          {formError && <p className="text-[14px] font-semibold text-[#C22E2E]">{formError}</p>}
+          {formError && <p role="alert" className="text-[14px] font-semibold text-[#C22E2E]">{formError}</p>}
 
           <button
             type="submit"
-            className="tt-press min-h-[44px] rounded-lg bg-[#0F241D] px-6 text-[15px] font-semibold text-white hover:bg-[#1B5E4A]"
+            disabled={!classId || sending}
+            className="tt-press min-h-[44px] disabled:opacity-60 rounded-lg bg-[#0F241D] px-6 text-[15px] font-semibold text-white hover:bg-[#1B5E4A]"
           >
-            Gửi khiếu nại
+            {sending ? 'Đang gửi…' : 'Gửi khiếu nại'}
           </button>
         </form>
+        )}
       </section>
     </div>
   );

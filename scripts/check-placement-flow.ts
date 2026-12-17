@@ -53,7 +53,10 @@ const agedClass = {
   assignedTutorId: tutors[0].tutor.id, unlockedAt: agedStart,
 };
 const sepayLiveClass = { ...cls, id: 'test-sepay-live', code: 'LIVE-001' };
-state.classes.push(cls, expired, sepayClass, agedClass, sepayLiveClass);
+const otherParent = { ...parent, id: 'test-other-parent', email: 'other-parent@example.test' };
+state.accounts.push(otherParent);
+const outsideClass = { ...cls, id: 'test-other-class', code: 'TEST-OTHER', parentId: otherParent.id };
+state.classes.push(cls, expired, sepayClass, agedClass, sepayLiveClass, outsideClass);
 const firstAgedSchedule = {
   ...state.trialSchedules[0], id: 'aged-schedule', classId: agedClass.id,
   date: new Date(Date.now() - 15 * DAY_MS).toISOString().slice(0, 10), time: '19:00',
@@ -154,6 +157,15 @@ try {
 
   const parentToken = await login(parent.email);
   const adminToken = await login(admin.email);
+  await api('/api/disputes', { classId: outsideClass.id, description: 'Không thuộc lớp này' }, parentToken, 403);
+  await api('/api/disputes', { classId: outsideClass.id, description: 'Không thuộc lớp này' }, await login(tutors[0].account.email), 403);
+
+  const pendingDraft = { subject: 'Toán', grade: 'Lớp 5', district: 'Cầu Giấy', mode: 'Trực tuyến',
+    scheduleText: 'Thứ Hai 19:00', sessionsPerWeek: 1, feePerSession: 100000, requirements: 'Hỗ trợ ôn tập.' };
+  const cancelled = (await api('/api/classes', pendingDraft, parentToken, 201)).createdClass;
+  await api('/api/classes/' + cancelled.id + '/close', { reason: 'Đóng bài kiểm thử' }, parentToken);
+  await api('/api/admin/classes/' + cancelled.id + '/moderate', { action: 'Đã duyệt' }, adminToken, 409);
+
   const draft = { subject: 'Toán', grade: 'Lớp 8', district: 'Cầu Giấy', mode: 'Trực tuyến', sessionsPerWeek: 2,
     feePerSession: 120000, tutorPreference: 'Sinh viên', requirements: 'Cần gia sư hỗ trợ ôn tập.',
     scheduleSlots: [{ weekday: 1, start: '19:00', end: '20:00' }, { weekday: 3, start: '19:00', end: '20:00' }] };

@@ -228,7 +228,7 @@ export const AdminModeratePostsPage: React.FC = () => {
   const rows = useMemo(() => {
     const base = state.classes.filter((c) =>
       filterMode === 'queue'
-        ? c.moderationStatus === 'Chờ duyệt' || c.moderationStatus === 'Yêu cầu sửa'
+        ? c.moderationStatus === 'Chờ duyệt' && c.status !== 'Đã hủy'
         : true
     );
     return [...base].sort((a, b) => {
@@ -238,7 +238,7 @@ export const AdminModeratePostsPage: React.FC = () => {
     });
   }, [state.classes, filterMode, sortKey, sortAsc]);
 
-  const activeClass = state.classes.find((c) => c.id === selectedId) || rows[0];
+  const activeClass = rows.find((c) => c.id === selectedId) || rows[0];
 
   const toggleSort = (key: 'deadline' | 'created') => {
     if (sortKey === key) {
@@ -255,7 +255,7 @@ export const AdminModeratePostsPage: React.FC = () => {
         <div>
           <h1 className="text-[32px] font-bold text-[#0F241D]">Duyệt bài đăng phụ huynh</h1>
           <p className="mt-1 text-[16px] text-[#51605A]">
-            Kiểm tra nội dung (không chứa SĐT/mạng xã hội) và xử lý trong thời hạn 24 giờ.
+            Kiểm tra nội dung (không chứa SĐT/mạng xã hội) và xử lý trong 24 giờ. Bài quá hạn vẫn chờ nhân viên duyệt trước khi mở tuyển.
           </p>
         </div>
         <div className="flex gap-2">
@@ -327,12 +327,17 @@ export const AdminModeratePostsPage: React.FC = () => {
                   return (
                     <tr
                       key={cls.id}
-                      className={selected ? 'bg-[#E8F2EE]/45' : 'hover:bg-[#ECEFED]/60'}
+                      onClick={() => setSelectedId(cls.id)}
+                      className={'cursor-pointer ' + (selected ? 'bg-[#E8F2EE]/45' : 'hover:bg-[#ECEFED]/60')}
                     >
                       <td className="px-4 py-3">
                         <button
                           type="button"
-                          onClick={() => setSelectedId(cls.id)}
+                          aria-pressed={selected}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setSelectedId(cls.id);
+                          }}
                           className="text-left"
                         >
                           <p className="font-mono-tabular font-bold text-[#0F241D]">{cls.code}</p>
@@ -346,7 +351,11 @@ export const AdminModeratePostsPage: React.FC = () => {
                         {formatDateVi(cls.createdAt)}
                       </td>
                       <td className="px-4 py-3">
-                        <DeadlineText deadlineIso={cls.approvalDeadline} />
+                        {cls.moderationStatus === 'Chờ duyệt' && cls.status !== 'Đã hủy' ? (
+                          <DeadlineText deadlineIso={cls.approvalDeadline} />
+                        ) : (
+                          <span className="text-[#51605A]">{cls.moderationStatus === 'Yêu cầu sửa' ? 'Chờ phụ huynh sửa' : '—'}</span>
+                        )}
                       </td>
                       <td className="px-4 py-3">
                         <span
@@ -382,7 +391,9 @@ export const AdminModeratePostsPage: React.FC = () => {
                       Phụ huynh: {activeClass.parentName} · {activeClass.mode}
                     </p>
                   </div>
-                  <StatusBadge status={activeClass.status} />
+                  {activeClass.moderationStatus === 'Đã duyệt' ? <StatusBadge status={activeClass.status} /> : (
+                    <span className="text-sm font-semibold">{activeClass.status === 'Đã hủy' ? activeClass.status : activeClass.moderationStatus}</span>
+                  )}
                 </div>
 
                 <dl className="grid grid-cols-2 gap-3 rounded-lg bg-[#ECEFED] p-4 text-[14px]">
@@ -423,6 +434,7 @@ export const AdminModeratePostsPage: React.FC = () => {
                   </div>
                 )}
 
+                {activeClass.moderationStatus === 'Chờ duyệt' && activeClass.status !== 'Đã hủy' && (
                 <div className="flex flex-wrap gap-2.5 border-t border-[#D8DFDC] pt-4">
                   <button
                     type="button"
@@ -453,6 +465,7 @@ export const AdminModeratePostsPage: React.FC = () => {
                     Cảnh báo / Chặn tài khoản
                   </button>
                 </div>
+                )}
               </div>
             ) : (
               <p className="text-[15px] text-[#51605A]">Chọn một bài đăng ở bảng bên trái để kiểm tra chi tiết.</p>
@@ -1187,12 +1200,17 @@ export const AdminTransactionsPage: React.FC = () => {
                 {filtered.map((tx) => (
                   <tr
                     key={tx.id}
-                    className={activeTx?.id === tx.id ? 'bg-[#E8F2EE]/45' : 'hover:bg-[#ECEFED]/60'}
+                    onClick={() => setSelectedTxId(tx.id)}
+                    className={'cursor-pointer ' + (activeTx?.id === tx.id ? 'bg-[#E8F2EE]/45' : 'hover:bg-[#ECEFED]/60')}
                   >
                     <td className="px-4 py-3">
                       <button
                         type="button"
-                        onClick={() => setSelectedTxId(tx.id)}
+                        aria-pressed={activeTx?.id === tx.id}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setSelectedTxId(tx.id);
+                        }}
                         className="font-mono-tabular font-bold text-[#1B5E4A] underline-offset-4 hover:underline"
                       >
                         {tx.receiptCode}
