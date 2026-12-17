@@ -84,6 +84,7 @@ import {
   TutorProfile,
   UserRole,
 } from './src/types/tikteach';
+import { isValidTutorFee, TUTOR_FEE_ERROR } from './src/utils/tutorProfile';
 import { reviewStages } from './src/utils/classAccess';
 import { formatClassSchedule, validClassSchedule } from './src/utils/classSchedule';
 import { detectContactViolation } from './src/utils/format';
@@ -1918,21 +1919,22 @@ async function startServer() {
     const tutor = getTutorForAccount(req.sessionClaims!.sub);
     if (!tutor) return res.status(404).json({ ok: false, error: 'Không tìm thấy hồ sơ gia sư.' });
     const patch = req.body || {};
+    const updated = { ...tutor };
     const stringFields = ['university', 'major', 'studyYear', 'homeDistrict', 'bio', 'credentials', 'educationLevel', 'experienceText'] as const;
     const listFields = ['subjects', 'grades', 'districts', 'availability'] as const;
     for (const key of stringFields) {
-      if (patch[key] !== undefined) tutor[key] = String(patch[key]).slice(0, 2000);
+      if (patch[key] !== undefined) updated[key] = String(patch[key]).slice(0, 2000);
     }
     for (const key of listFields) {
       if (patch[key] !== undefined) {
         if (!Array.isArray(patch[key])) return res.status(400).json({ ok: false, error: `Trường ${key} không hợp lệ.` });
-        tutor[key] = (patch[key] as unknown[]).map(String).filter(Boolean).slice(0, 30);
+        updated[key] = (patch[key] as unknown[]).map(String).filter(Boolean).slice(0, 30);
       }
     }
     if (patch.expectedFee !== undefined) {
       const fee = Number(patch.expectedFee);
-      if (!Number.isFinite(fee) || fee < 50000) return res.status(400).json({ ok: false, error: 'Học phí mong muốn tối thiểu 50.000 đ/buổi.' });
-      tutor.expectedFee = fee;
+      if (!isValidTutorFee(fee)) return res.status(400).json({ ok: false, error: TUTOR_FEE_ERROR });
+      updated.expectedFee = fee;
     }
     if (patch.fullName !== undefined && String(patch.fullName).trim() !== tutor.fullName) {
       // Họ tên phải khớp CCCD: đã xác minh / đang chờ thẩm định thì không tự đổi được
@@ -1944,17 +1946,20 @@ async function startServer() {
       }
       const name = String(patch.fullName).trim().replace(/\s+/g, ' ');
       if (name.length < 2 || name.length > 80) return res.status(400).json({ ok: false, error: 'Họ tên phải từ 2 đến 80 ký tự.' });
-      tutor.fullName = name;
-      const acc = db.state.accounts.find((a) => a.id === tutor.userId);
-      if (acc) acc.fullName = name;
+      updated.fullName = name;
     }
     if (patch.experienceYears !== undefined) {
       const years = Number(patch.experienceYears);
       if (!Number.isFinite(years) || years < 0 || years > 50) return res.status(400).json({ ok: false, error: 'Số năm kinh nghiệm không hợp lệ.' });
-      tutor.experienceYears = years;
+      updated.experienceYears = years;
     }
-    tutor.profileMissingFields = checkTutorCompleteness(tutor);
-    audit(tutor.fullName, 'Gia sư', 'Cập nhật hồ sơ gia sư', tutor.id, `Còn thiếu: ${tutor.profileMissingFields.join(', ') || 'không'}`);
+    updated.profileMissingFields = checkTutorCompleteness(updated);
+    if (updated.fullName !== tutor.fullName) {
+      const acc = db.state.accounts.find((a) => a.id === tutor.userId);
+      if (acc) acc.fullName = updated.fullName;
+    }
+    Object.assign(tutor, updated);
+    audit(tutor.fullName, 'Gia sư', 'Cập nhật hồ sơ gia sư', tutor.id, `Còn thiếu: ${updated.profileMissingFields.join(', ') || 'không'}`);
     db.persistState();
     broadcastWs({ type: 'state:updated' });
     return res.json({ ok: true, state: buildViewerState(req.sessionClaims) });

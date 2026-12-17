@@ -31,7 +31,7 @@ import {
 } from '../../../utils/format';
 import { refundBlockReason, trialExceedsProtection } from '../../../utils/trialPolicy';
 import { getClassCoverImage } from '../../../utils/textbookCovers';
-import { checkTutorCompleteness } from '../../../utils/tutorProfile';
+import { checkTutorCompleteness, isValidTutorFee, MIN_TUTOR_FEE, TUTOR_FEE_ERROR } from '../../../utils/tutorProfile';
 import type { ClassPosting, TutorProfile } from '../../../types/tikteach';
 import { TutorProfileDocuments } from './TutorProfileDocuments';
 
@@ -88,7 +88,9 @@ function TutorProfileForm({ tutor }: { tutor: TutorProfile }) {
   const [grades, setGrades] = useState<string[]>(tutor.grades || []);
   const [districts, setDistricts] = useState<string[]>(tutor.districts);
   const [availability, setAvailability] = useState<string[]>(tutor.availability);
-  const [expectedFee, setExpectedFee] = useState(tutor.expectedFee);
+  const [expectedFeeInput, setExpectedFeeInput] = useState(String(tutor.expectedFee ?? ''));
+  const expectedFee = Number(expectedFeeInput);
+  const validFee = isValidTutorFee(expectedFee);
   const [bio, setBio] = useState(tutor.bio);
   const [credentials, setCredentials] = useState(tutor.credentials);
   const [avatarUrl, setAvatarUrl] = useState(tutor.avatarUrl || IMAGE_ASSETS.tutorAvatar);
@@ -111,12 +113,13 @@ function TutorProfileForm({ tutor }: { tutor: TutorProfile }) {
     if (grades.length === 0) missing.push({ label: 'Khối/lớp dạy', targetId: 'tp-grades' });
     if (districts.length === 0) missing.push({ label: 'Khu vực dạy', targetId: 'tp-districts' });
     if (availability.length === 0) missing.push({ label: 'Lịch rảnh theo tuần', targetId: 'tp-avail' });
+    if (!validFee) missing.push({ label: 'Học phí mong muốn', targetId: 'tp-fee' });
     if (!bio.trim()) missing.push({ label: 'Giới thiệu kinh nghiệm', targetId: 'tp-bio' });
     if (!tutor.documents?.length && !credentials.trim()) missing.push({ label: 'Giấy tờ chuyên môn', targetId: 'tp-documents' });
     return missing;
-  }, [fullName, university, major, subjects, grades, districts, availability, bio, credentials, tutor.documents]);
+  }, [fullName, university, major, subjects, grades, districts, availability, bio, credentials, tutor.documents, validFee]);
 
-  const totalCriteria = 9;
+  const totalCriteria = 10;
   const completionPct = Math.round(((totalCriteria - missingItems.length) / totalCriteria) * 100);
   const isMinimumMet = missingItems.length === 0 && tutor.ocrStatus === 'Đã xác minh';
 
@@ -126,7 +129,7 @@ function TutorProfileForm({ tutor }: { tutor: TutorProfile }) {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (saving) return;
+    if (saving || !validFee) return;
     setSaving(true);
     setSavedNotice('');
     setSaveError('');
@@ -408,11 +411,23 @@ function TutorProfileForm({ tutor }: { tutor: TutorProfile }) {
             <input
               id="tp-fee"
               type="number"
-              step={10000}
-              value={expectedFee}
-              onChange={(e) => setExpectedFee(Number(e.target.value))}
-              className="font-mono-tabular mt-1.5 min-h-[44px] w-full rounded-lg border border-[#D8DFDC] px-3 text-[16px]"
+              required
+              min={MIN_TUTOR_FEE}
+              step={1}
+              inputMode="numeric"
+              value={expectedFeeInput}
+              onChange={(e) => {
+                setExpectedFeeInput(e.target.value);
+                setSavedNotice('');
+                setSaveError('');
+              }}
+              aria-invalid={!validFee}
+              aria-describedby="tp-fee-help"
+              className="font-mono-tabular mt-1.5 min-h-[44px] w-full rounded-lg border border-[#D8DFDC] px-3 text-[16px] aria-[invalid=true]:border-[#C22E2E]"
             />
+            <p id="tp-fee-help" aria-live="polite" className={validFee ? 'mt-1 text-sm text-[#51605A]' : 'mt-1 text-sm font-semibold text-[#C22E2E]'}>
+              {validFee ? 'Tối thiểu 50.000 đ/buổi.' : TUTOR_FEE_ERROR}
+            </p>
           </div>
           <div>
             <label htmlFor="tp-cred" className="block text-[14px] font-semibold text-[#0F241D]">
@@ -446,8 +461,8 @@ function TutorProfileForm({ tutor }: { tutor: TutorProfile }) {
         <div className="flex flex-wrap items-center gap-3 pt-2">
           <button
             type="submit"
-            disabled={saving}
-            className="tt-press min-h-[44px] rounded-lg bg-[#0F241D] px-7 text-[15px] font-semibold text-white hover:bg-[#1B5E4A]"
+            disabled={saving || !validFee}
+            className="tt-press min-h-[44px] rounded-lg bg-[#0F241D] disabled:opacity-50 px-7 text-[15px] font-semibold text-white hover:bg-[#1B5E4A]"
           >
             {saving ? 'Đang lưu hồ sơ…' : 'Lưu hồ sơ gia sư'}
           </button>

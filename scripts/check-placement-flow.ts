@@ -118,9 +118,9 @@ let output = '';
 child.stdout.on('data', (chunk) => { output += chunk.toString(); });
 child.stderr.on('data', (chunk) => { output += chunk.toString(); });
 const base = `http://127.0.0.1:${port}`;
-const api = async (url: string, payload?: object, token?: string, status = 200) => {
+const api = async (url: string, payload?: object, token?: string, status = 200, method = payload ? 'POST' : 'GET') => {
   const response = await fetch(base + url, {
-    method: payload ? 'POST' : 'GET',
+    method,
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: payload ? JSON.stringify(payload) : undefined,
   });
@@ -207,6 +207,18 @@ try {
   await api(agedSettle, { outcome: 'Hoàn tiền', note: 'Quá hạn', over14DayException: true }, adminToken, 409);
   await api(agedSettle, { outcome: 'Mở lại lớp', refundMode: 'Hoàn một phần', refundAmount: 1000, note: 'Quá hạn' }, adminToken, 409);
   await api(agedSettle, { outcome: 'Không hoàn tiền', note: 'Đóng hồ sơ quá hạn' }, adminToken);
+  const beforeTutor = ((await api('/api/bootstrap', undefined, first)).state as TikTeachState).tutors.find((item) => item.id === ids[0])!;
+  for (const invalidFee of [40_000, 49_999, 50_000.5]) {
+    await api('/api/tutors/profile', { expectedFee: invalidFee, bio: 'Nội dung không được lưu' }, first, 400, 'PATCH');
+  }
+  const unchangedTutor = ((await api('/api/bootstrap', undefined, first)).state as TikTeachState).tutors.find((item) => item.id === ids[0])!;
+  assert.equal(unchangedTutor.expectedFee, beforeTutor.expectedFee);
+  assert.equal(unchangedTutor.bio, beforeTutor.bio);
+  await api('/api/tutors/profile', { expectedFee: 50_000 }, first, 200, 'PATCH');
+  const savedTutor = ((await api('/api/bootstrap', undefined, first)).state as TikTeachState).tutors.find((item) => item.id === ids[0])!;
+  assert.equal(savedTutor.expectedFee, 50_000);
+  console.log('PASS: tutor fee at minimum, rejected values and atomic profile update.');
+
   const snapshot = (await api('/api/bootstrap', undefined, parentToken)).state as TikTeachState;
   assert.equal(active(snapshot, expired.id).tutorId, ids[1], 'Payment deadline advances to the next tutor');
   await api(url + '/select-tutors', { orderedTutorIds: [...ids, 'fourth'] }, parentToken, 400);
