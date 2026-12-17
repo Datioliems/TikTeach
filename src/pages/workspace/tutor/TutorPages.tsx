@@ -493,7 +493,7 @@ export const TutorOcrVerificationPage: React.FC = () => {
 };
 
 function TutorOcrForm({ tutor }: { tutor: TutorProfile }) {
-  const { state, submitOcrVerification, submitManualOcrReview, navigate } = useTikTeach();
+  const { state, getOcrAvailability, submitOcrVerification, submitManualOcrReview, navigate } = useTikTeach();
   const missingItems = checkTutorCompleteness(tutor);
   const needsGrades = !tutor.grades?.length;
   const needsDocuments = !tutor.documents?.length && !tutor.credentials?.trim();
@@ -509,9 +509,17 @@ function TutorOcrForm({ tutor }: { tutor: TutorProfile }) {
   const [blurWarning, setBlurWarning] = useState('');
   const [ocrError, setOcrError] = useState('');
   const [ocrSuccess, setOcrSuccess] = useState('');
-  const [canManualFallback, setCanManualFallback] = useState(false);
+  const [ocrAvailable, setOcrAvailable] = useState<boolean | null>(null);
   const [processing, setProcessing] = useState(false);
   const [manualSubmitting, setManualSubmitting] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void getOcrAvailability().then((available) => {
+      if (active) setOcrAvailable(available);
+    });
+    return () => { active = false; };
+  }, [getOcrAvailability]);
 
   const handleFileChange = (side: 'front' | 'back', file?: File) => {
     if (!file) return;
@@ -542,10 +550,9 @@ function TutorOcrForm({ tutor }: { tutor: TutorProfile }) {
   };
 
   const handleVerifyOcr = async () => {
-    if (processing) return;
+    if (processing || manualSubmitting || ocrAvailable === false) return;
     setOcrError('');
     setOcrSuccess('');
-    setCanManualFallback(false);
     if (!frontImage) {
       setOcrError('Vui lòng tải lên ảnh mặt trước căn cước công dân để quét OCR.');
       return;
@@ -560,7 +567,7 @@ function TutorOcrForm({ tutor }: { tutor: TutorProfile }) {
     setProcessing(false);
     if (!res.ok) {
       setOcrError(res.error || 'Không thể đối chiếu ảnh căn cước.');
-      setCanManualFallback(Boolean(res.canSubmitManualReview));
+      if (res.code === 'GEMINI_CONFIG_MISSING') setOcrAvailable(false);
       return;
     }
     setOcrSuccess(
@@ -571,7 +578,7 @@ function TutorOcrForm({ tutor }: { tutor: TutorProfile }) {
   };
 
   const handleManualFallback = async () => {
-    if (manualSubmitting) return;
+    if (manualSubmitting || processing) return;
     setManualSubmitting(true);
     setOcrError('');
     const res = await submitManualOcrReview({
@@ -585,7 +592,6 @@ function TutorOcrForm({ tutor }: { tutor: TutorProfile }) {
       setOcrError(res.error || 'Không thể gửi yêu cầu kiểm duyệt thủ công.');
       return;
     }
-    setCanManualFallback(false);
     setOcrSuccess('Đã chuyển ảnh căn cước sang hàng đợi kiểm duyệt thủ công của quản trị viên.');
   };
 
@@ -656,19 +662,13 @@ function TutorOcrForm({ tutor }: { tutor: TutorProfile }) {
         {ocrError && (
           <div role="alert" className="mt-3 rounded-lg border border-[#C22E2E] bg-[#FDECEC] p-4 text-[14px] text-[#C22E2E]">
             <p className="font-semibold">{ocrError}</p>
-            {canManualFallback && (
-              <div className="mt-3">
-                <button
-                  type="button"
-                  disabled={manualSubmitting || missingItems.length > 0}
-                  onClick={handleManualFallback}
-                  className="tt-press min-h-[40px] rounded-lg border border-[#9A3412] bg-white px-4 text-[13px] font-semibold text-[#9A3412] hover:bg-[#FDF0EA]"
-                >
-                  {manualSubmitting ? 'Đang gửi kiểm duyệt...' : 'Gửi ảnh sang kiểm duyệt thủ công'}
-                </button>
-              </div>
-            )}
+
           </div>
+        )}
+        {ocrAvailable === false && !ocrError && (
+          <p role="status" className="mt-3 rounded-lg border border-[#D8DFDC] bg-[#F6F8F7] p-4 text-[14px]">
+            Quét căn cước tự động hiện chưa khả dụng. Bạn có thể gửi ảnh để quản trị viên kiểm duyệt.
+          </p>
         )}
         {ocrSuccess && (
           <div role="status" aria-live="polite" className="mt-3 rounded-lg border border-[#1B5E4A] bg-[#E8F2EE] p-4 text-[14px] font-semibold text-[#0F241D]">
@@ -761,7 +761,7 @@ function TutorOcrForm({ tutor }: { tutor: TutorProfile }) {
         <div className="mt-5 flex flex-wrap gap-3">
           <button
             type="button"
-            disabled={processing || missingItems.length > 0}
+            disabled={processing || manualSubmitting || ocrAvailable === false || !frontImage || missingItems.length > 0}
             onClick={handleVerifyOcr}
             className="tt-press inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#0F241D] px-6 text-[15px] font-semibold text-white hover:bg-[#1B5E4A] disabled:opacity-60"
           >
@@ -770,7 +770,7 @@ function TutorOcrForm({ tutor }: { tutor: TutorProfile }) {
           </button>
           <button
             type="button"
-            disabled={manualSubmitting || missingItems.length > 0}
+            disabled={manualSubmitting || processing || !frontImage || missingItems.length > 0}
             onClick={handleManualFallback}
             className="tt-press min-h-[44px] rounded-lg border border-[#0F241D] px-5 text-[14px] font-semibold text-[#0F241D] hover:bg-[#ECEFED] disabled:opacity-60"
           >

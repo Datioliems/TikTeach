@@ -216,6 +216,12 @@ try {
   console.log('PASS: fee validation, structured schedule and tutor preference, legacy draft compatibility.');
 
   const [first, second, third] = await Promise.all(tutors.map(({ account }) => login(account.email)));
+  await api('/api/ocr/status', undefined, undefined, 401);
+  assert.equal((await api('/api/ocr/status', undefined, first)).available, false);
+  const unavailableOcr = await api('/api/ocr/verify', {}, first, 503);
+  assert.equal(unavailableOcr.code, 'GEMINI_CONFIG_MISSING');
+  assert.equal(unavailableOcr.canSubmitManualReview, true);
+  console.log('PASS: OCR availability is private and a missing key allows manual review.');
   await api('/api/transactions/aged-payment/refund-request', { reason: 'Quá hạn' }, first, 409);
   const agedSettle = '/api/admin/classes/' + agedClass.id + '/settle';
   await api(agedSettle, { outcome: 'Hoàn tiền', note: 'Quá hạn', over14DayException: true }, adminToken, 409);

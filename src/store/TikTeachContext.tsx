@@ -141,6 +141,7 @@ interface TikTeachContextValue {
   deleteTutorDocument: (documentId: string) => Promise<ActionResult>;
   /** Ảnh đại diện: tải lên server, trả URL công khai */
   uploadTutorAvatar: (fileName: string, dataUrl: string) => Promise<ActionResult>;
+  getOcrAvailability: () => Promise<boolean | null>;
   submitOcrVerification: (payload: {
     frontImage: string;
     backImage?: string;
@@ -938,6 +939,11 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [mutate]
   );
 
+  const getOcrAvailability = useCallback(async () => {
+    const res = await apiFetch<{ available?: boolean }>('/api/ocr/status', { method: 'GET' });
+    return res.ok ? res.available ?? null : null;
+  }, [apiFetch]);
+
   const submitOcrVerification: TikTeachContextValue['submitOcrVerification'] = useCallback(
     async (payload) => {
       const res = await apiFetch<{
@@ -1390,6 +1396,7 @@ export const TikTeachProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         uploadTutorDocument,
         uploadTutorAvatar,
         deleteTutorDocument,
+        getOcrAvailability,
         submitOcrVerification,
         submitManualOcrReview,
         applyToClass,

@@ -75,6 +75,15 @@ export interface GeminiOcrExtraction {
   confidenceNote: string;
 }
 
+const geminiApiKey = () => process.env.GEMINI_API_KEY?.trim();
+export const OCR_UNAVAILABLE_MESSAGE =
+  'Quét căn cước tự động hiện chưa khả dụng. Bạn có thể gửi ảnh để quản trị viên kiểm duyệt.';
+
+export function isCccdOcrConfigured(): boolean {
+  const key = geminiApiKey();
+  return Boolean(key && key !== 'MY_GEMINI_API_KEY');
+}
+
 export async function extractCccdWithGemini(
   front: ParsedImageData,
   back?: ParsedImageData
@@ -82,20 +91,18 @@ export async function extractCccdWithGemini(
   | { ok: true; result: GeminiOcrExtraction }
   | { ok: false; code: 'GEMINI_CONFIG_MISSING' | 'GEMINI_UPSTREAM_ERROR'; error: string }
 > {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+  if (!isCccdOcrConfigured()) {
     return {
       ok: false,
       code: 'GEMINI_CONFIG_MISSING',
-      error:
-        'Hệ thống chưa cấu hình khóa dịch vụ nhận diện OCR (GEMINI_API_KEY trong Settings > Secrets). Bạn vẫn có thể gửi ảnh sang hàng chờ quản trị viên kiểm duyệt thủ công.',
+      error: OCR_UNAVAILABLE_MESSAGE,
     };
   }
 
   try {
     const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      apiKey: geminiApiKey(),
+      httpOptions: { timeout: 15_000 },
     });
 
     const parts: Array<
@@ -204,12 +211,12 @@ export async function extractCccdWithGemini(
       },
     };
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : 'Lỗi kết nối dịch vụ nhận diện OCR.';
+    const status = err && typeof err === 'object' && 'status' in err ? err.status : undefined;
+    console.error('[OCR] Gemini request failed', typeof status === 'number' ? status : 'request_error');
     return {
       ok: false,
       code: 'GEMINI_UPSTREAM_ERROR',
-      error: `Không thể phân tích ảnh CCCD tự động lúc này (${message}). Bạn có thể gửi ảnh cho quản trị viên duyệt thủ công.`,
+      error: 'Chưa quét được ảnh căn cước. Bạn có thể thử lại hoặc gửi kiểm duyệt thủ công.',
     };
   }
 }

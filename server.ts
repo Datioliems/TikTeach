@@ -30,6 +30,8 @@ import {
 } from './server/google-auth';
 import {
   extractCccdWithGemini,
+  isCccdOcrConfigured,
+  OCR_UNAVAILABLE_MESSAGE,
   maskCccdNumber,
   normalizeVietnameseName,
   parseBase64DataUrl,
@@ -2090,7 +2092,20 @@ async function startServer() {
     return res.json({ ok: true, file: { id: meta.id, fileName: meta.fileName, sizeBytes: meta.sizeBytes } });
   });
 
+  app.get('/api/ocr/status', requireAuth(['tutor']), (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    return res.json({ ok: true, available: isCccdOcrConfigured() });
+  });
+
   app.post('/api/ocr/verify', requireAuth(['tutor']), async (req: AuthedRequest, res) => {
+    if (!isCccdOcrConfigured()) {
+      return res.status(503).json({
+        ok: false,
+        code: 'GEMINI_CONFIG_MISSING',
+        error: OCR_UNAVAILABLE_MESSAGE,
+        canSubmitManualReview: true,
+      });
+    }
     const tutor = getTutorForAccount(req.sessionClaims!.sub);
     if (!tutor) return res.status(404).json({ ok: false, error: 'Không tìm thấy hồ sơ gia sư.' });
 
