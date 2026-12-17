@@ -2,7 +2,13 @@ import crypto from 'node:crypto';
 import QRCode from 'qrcode';
 
 export type PaymentMethod = 'Chuyển khoản VietQR' | 'Ví điện tử' | 'Thẻ nội địa';
-export type PaymentMode = 'sandbox' | 'vietqr' | 'unavailable';
+export type PaymentMode = 'sandbox' | 'sepay-test' | 'vietqr' | 'unavailable';
+
+export function getSepayTestConfig() {
+  const secret = process.env.SEPAY_TEST_WEBHOOK_SECRET?.trim();
+  const accountNumber = process.env.SEPAY_TEST_ACCOUNT_NUMBER?.trim();
+  return secret && accountNumber ? { secret, accountNumber } : undefined;
+}
 
 export function getPaymentBank() {
   const bin = process.env.PAYMENT_BANK_BIN?.trim() || '';
@@ -14,6 +20,8 @@ export function getPaymentBank() {
 }
 
 export function getPaymentMode(classCode: string): PaymentMode {
+  const sepayTestClasses = (process.env.SEPAY_TEST_CLASS_CODES || '').split(',').map((code) => code.trim());
+  if (sepayTestClasses.includes(classCode)) return getSepayTestConfig() ? 'sepay-test' : 'unavailable';
   const sandboxClasses = (process.env.PAYMENT_SANDBOX_CLASS_CODES || '').split(',').map((code) => code.trim());
   if (process.env.PAYMENT_SANDBOX_ENABLED === 'true' &&
       (sandboxClasses.includes(classCode) || (!process.env.DATABASE_URL && process.env.RENDER !== 'true'))) {
@@ -42,6 +50,7 @@ export interface PaymentIntent {
   /** HĐ10 (2.2.3): gắn với lời mời nhận lớp; khóa idempotency = id phiên */
   offerId?: string;
   sandbox?: boolean;
+  sepayTest?: boolean;
   failureReason?: string;
   gatewayTxnId?: string;
 }
@@ -68,6 +77,13 @@ export function verifyWebhookSignature(rawBody: string, signature: string | unde
   const expected = Buffer.from(signWebhookPayload(rawBody, secret), 'hex');
   const given = Buffer.from(signature, 'hex');
   return expected.length === given.length && crypto.timingSafeEqual(expected, given);
+}
+
+export function verifySepayTestSignature(rawBody: Buffer | undefined, signature: string | undefined, timestamp: string | undefined, secret: string): boolean {
+  if (!rawBody?.length || !signature || !timestamp || !/^\d{10}$/.test(timestamp) ||
+      !/^sha256=[a-f0-9]{64}$/i.test(signature) || Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) return false;
+  const expected = crypto.createHmac('sha256', secret).update(`${timestamp}.`).update(rawBody).digest();
+  return crypto.timingSafeEqual(expected, Buffer.from(signature.slice(7), 'hex'));
 }
 
 /**
@@ -130,12 +146,13 @@ export async function createPaymentIntentRecord(params: {
   deadlineIso?: string;
   offerId?: string;
   sandbox: boolean;
+  sepayTest?: boolean;
 }): Promise<PaymentIntent> {
   const shortHex = crypto.randomBytes(2).toString('hex').toUpperCase();
   const cleanCode = params.classCode.replace(/[^A-Z0-9]/gi, '').slice(-6);
   const transferCode = `TT${cleanCode}${shortHex}`;
-  const bank = params.sandbox ? undefined : getPaymentBank();
-  if (!params.sandbox && !bank) throw new Error('Thiếu cấu hình ngân hàng thụ hưởng.');
+  const bank = params.sandbox || params.sepayTest ? undefined : getPaymentBank();
+  if (!params.sandbox && !params.sepayTest && !bank) throw new Error('Thiếu cấu hình ngân hàng thụ hưởng.');
 
   const qrPayload = bank ? buildVietQrPayload({
     bankBin: bank.bin,
@@ -177,5 +194,6 @@ export async function createPaymentIntentRecord(params: {
     expiresAt,
     offerId: params.offerId,
     sandbox: params.sandbox,
+    sepayTest: params.sepayTest || false,
   };
 }

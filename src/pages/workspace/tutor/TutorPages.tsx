@@ -1527,7 +1527,7 @@ export const TutorPaymentPage: React.FC<{ classId: string }> = ({ classId }) => 
                         onChange={() => setMethod(m)}
                         className="h-4 w-4 accent-[#0F241D]"
                       />
-                      <span>{m === 'Chuyển khoản VietQR' && paymentMode === 'sandbox' ? 'VietQR mô phỏng' : m}</span>
+                      <span>{paymentMode === 'sepay-test' ? 'SePay Test mode' : paymentMode === 'sandbox' && m === 'Chuyển khoản VietQR' ? 'VietQR mô phỏng' : m}</span>
                     </label>
                   ))}
                 </div>
@@ -1542,7 +1542,7 @@ export const TutorPaymentPage: React.FC<{ classId: string }> = ({ classId }) => 
                   className="tt-paper-button tt-paper-button--primary"
                 >
                   <QrCode className="h-4 w-4" aria-hidden="true" />
-                  <span>{creatingIntent ? 'Đang tạo phiên…' : paymentMode === 'sandbox' ? 'Tạo phiên mô phỏng' : `Tạo mã thanh toán ${formatVnd(fee)}`}</span>
+                  <span>{creatingIntent ? 'Đang tạo phiên…' : paymentMode === 'sandbox' || paymentMode === 'sepay-test' ? 'Tạo phiên mô phỏng' : `Tạo mã thanh toán ${formatVnd(fee)}`}</span>
                 </button>
               </div>
             </div>
@@ -1564,7 +1564,14 @@ export const TutorPaymentPage: React.FC<{ classId: string }> = ({ classId }) => 
               </div>
 
               {activeIntent.sandboxAllowed && <p className="mt-4 text-sm text-[#625c57]">Phiên mô phỏng. Không chuyển tiền thật.</p>}
-              {activeIntent.method === 'Chuyển khoản VietQR' && !activeIntent.sandboxAllowed && (
+              {activeIntent.sepayTest && (
+                <div className="mt-4 rounded-lg bg-[#e7f2f8] p-4 text-sm">
+                  <p className="font-semibold">Chờ giao dịch mô phỏng từ SePay</p>
+                  <p className="mt-1">Nội dung: <strong>{activeIntent.transferCode}</strong> · Số tiền mô phỏng: <strong>{formatVnd(activeIntent.amount)}</strong></p>
+                  <p className="mt-1">Dùng hai thông tin này trong SePay Test mode. Không chuyển tiền thật.</p>
+                </div>
+              )}
+              {activeIntent.method === 'Chuyển khoản VietQR' && !activeIntent.sandboxAllowed && !activeIntent.sepayTest && (
                 <div className="mt-5 grid items-center gap-6 sm:grid-cols-[220px_1fr]">
                   <div className="flex flex-col items-center rounded-xl border border-[#D8DFDC] bg-[#F6F8F7] p-3">
                     <img
@@ -1697,7 +1704,7 @@ export const TutorPaymentPage: React.FC<{ classId: string }> = ({ classId }) => 
                     {confirming ? 'Đang xác nhận giao dịch…' : 'Xác nhận thanh toán thử nghiệm'}
                   </span>
                 </button>
-                ) : <p role="status">Hệ thống sẽ mở liên hệ khi nhận được kết quả đối soát hợp lệ.</p>}
+                ) : !activeIntent.sepayTest && <p role="status">Hệ thống sẽ mở liên hệ khi nhận được kết quả đối soát hợp lệ.</p>}
                 <button
                   type="button"
                   disabled={confirming}

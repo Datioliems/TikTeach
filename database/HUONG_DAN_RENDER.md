@@ -48,6 +48,8 @@ Mỗi lần `git push` lên nhánh đã chọn, Render tự build và triển kh
 
 ### Cấu hình thanh toán phí nhận lớp
 
+- **SePay Test mode:** tạo tài khoản mô phỏng và webhook **Tiền vào**, **JSON**, xác thực **HMAC-SHA256** tại SePay Test mode. URL là `https://tikteach.onrender.com/api/payments/sepay-test/webhook`. Trên Render, nhập số tài khoản mô phỏng ở `SEPAY_TEST_ACCOUNT_NUMBER`, cùng khóa ký ở `SEPAY_TEST_WEBHOOK_SECRET` và danh sách mã lớp kiểm thử ở `SEPAY_TEST_CLASS_CODES`. Tạo phiên từ giao diện gia sư rồi dùng đúng nội dung và số tiền hiển thị để mô phỏng giao dịch trong SePay. Chỉ sử dụng tài khoản và khóa của Test mode.
+
 - **Mô phỏng trên Render:** đặt `PAYMENT_SANDBOX_ENABLED=true` và `PAYMENT_SANDBOX_CLASS_CODES` bằng danh sách mã lớp kiểm thử, phân tách bằng dấu phẩy. Chỉ những lớp trong danh sách mới có nút xác nhận mô phỏng. Phiên mô phỏng không trả QR ngân hàng hoặc số tài khoản nhận tiền.
 - **VietQR:** cấu hình `PAYMENT_BANK_BIN`, `PAYMENT_BANK_NAME`, `PAYMENT_BANK_ACCOUNT_NUMBER`, `PAYMENT_BANK_ACCOUNT_NAME` và `PAYMENT_WEBHOOK_SECRET`. Kênh đối soát phải gọi `POST /api/payments/webhook` với chữ ký HMAC-SHA256 trên nội dung gốc trong header `x-tikteach-signature`, cùng mã giao dịch, mã phiên hoặc nội dung chuyển khoản, trạng thái và số tiền. Xác minh kết quả đối soát trước khi mở kênh cho người dùng.
 

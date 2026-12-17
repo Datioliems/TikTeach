@@ -37,6 +37,8 @@ import {
 import {
   createPaymentIntentRecord,
   getPaymentMode,
+  getSepayTestConfig,
+  verifySepayTestSignature,
   PaymentIntent,
   PaymentMethod,
   verifyWebhookSignature,
@@ -646,6 +648,9 @@ async function startServer() {
         // Giữ nguyên thân request để kiểm chữ ký HMAC của webhook thanh toán
         if ((req as Request).url?.startsWith('/api/payments/webhook')) {
           (req as Request & { rawBody?: string }).rawBody = buf.toString('utf8');
+        }
+        if ((req as Request).url?.split('?')[0] === '/api/payments/sepay-test/webhook') {
+          (req as Request & { sepayRawBody?: Buffer }).sepayRawBody = buf;
         }
       },
     })
@@ -2381,6 +2386,7 @@ async function startServer() {
       return res.status(503).json({ ok: false, error: 'Thanh toán chưa khả dụng. Vui lòng liên hệ hỗ trợ TikTeach.' });
     }
     const sandboxPayments = mode === 'sandbox';
+    const sepayTest = mode === 'sepay-test';
     const validMethods: PaymentMethod[] = ['Chuyển khoản VietQR', 'Ví điện tử', 'Thẻ nội địa'];
     const chosenMethod: PaymentMethod = validMethods.includes(method) ? method : 'Chuyển khoản VietQR';
     if (!sandboxPayments && chosenMethod !== 'Chuyển khoản VietQR') {
@@ -2389,7 +2395,7 @@ async function startServer() {
 
     // Idempotency: tái sử dụng phiên còn hạn của cùng lời mời + phương thức, tránh sinh nhiều mã chuyển khoản
     let intent = [...db.paymentIntents.values()].find(
-      (i) => i.offerId === offer.id && i.method === chosenMethod && i.sandbox === sandboxPayments &&
+      (i) => i.offerId === offer.id && i.method === chosenMethod && i.sandbox === sandboxPayments && Boolean(i.sepayTest) === sepayTest &&
         i.status === 'pending' && Date.parse(i.expiresAt) > Date.now()
     );
     if (!intent) {
@@ -2402,13 +2408,14 @@ async function startServer() {
         deadlineIso: offer.paymentDeadline,
         offerId: offer.id,
         sandbox: sandboxPayments,
+        sepayTest,
       });
       if (cls.activeOfferId !== offer.id || offer.status !== 'Chờ thanh toán' ||
           Date.parse(created.expiresAt) <= Date.now()) {
         return res.status(409).json({ ok: false, error: 'Lời mời không còn hiệu lực.' });
       }
       intent = [...db.paymentIntents.values()].find(
-        (item) => item.offerId === offer.id && item.method === chosenMethod && item.sandbox === sandboxPayments &&
+        (item) => item.offerId === offer.id && item.method === chosenMethod && item.sandbox === sandboxPayments && Boolean(item.sepayTest) === sepayTest &&
           item.status === 'pending' && Date.parse(item.expiresAt) > Date.now()
       );
       if (!intent) {
@@ -2436,6 +2443,7 @@ async function startServer() {
         monthlyFeeBase: offer.monthlyFeeBase,
         // Sandbox: OTP xác thực thẻ/ví hiển thị để thử nghiệm
         sandboxAllowed: sandboxPayments,
+        sepayTest,
         sandboxOtpPreview: sandboxPayments ? intent.confirmationOtp : undefined,
       },
     });
@@ -2631,7 +2639,7 @@ async function startServer() {
       [...db.paymentIntents.values()].find((i) => i.transferCode === transferCode);
     let resultLabel: 'applied' | 'duplicate' | 'rejected' = 'rejected';
     let note: string | undefined;
-    if (!intent || intent.sandbox) {
+    if (!intent || intent.sandbox || intent.sepayTest) {
       note = 'Không tìm thấy phiên thanh toán';
     } else {
       const outcome = applyPaymentResult(intent, {
@@ -2663,6 +2671,51 @@ async function startServer() {
     broadcastWs({ type: 'state:updated' });
     // Trả 200 cho cả trường hợp bị từ chối nghiệp vụ để cổng không gửi lại vô hạn
     return res.json({ ok: true, result: resultLabel, note });
+  });
+
+  app.post('/api/payments/sepay-test/webhook', async (req: Request & { sepayRawBody?: Buffer }, res) => {
+    const config = getSepayTestConfig();
+    if (!config) return res.status(503).json({ success: false, message: 'Chưa cấu hình SePay Test mode.' });
+    if (!verifySepayTestSignature(req.sepayRawBody, req.get('x-sepay-signature'), req.get('x-sepay-timestamp'), config.secret)) {
+      return res.status(401).json({ success: false, message: 'Chữ ký SePay không hợp lệ hoặc đã hết hạn.' });
+    }
+    const { id, accountNumber, transferType, transferAmount, code, content } = req.body || {};
+    if (!Number.isSafeInteger(id) || id <= 0 || !Number.isSafeInteger(transferAmount) || transferAmount <= 0) {
+      return res.status(400).json({ success: false, message: 'Dữ liệu giao dịch thử không hợp lệ.' });
+    }
+    if (accountNumber !== config.accountNumber || transferType !== 'in') {
+      return res.status(201).json({ success: true, result: 'ignored' });
+    }
+
+    const eventId = `sepay-test-${id}`;
+    const gatewayTxnId = `SBX-SEPAY-${id}`;
+    const events = db.secrets.webhookEvents || [];
+    const existing = events.find((event) => event.eventId === eventId);
+    if (!existing) {
+      const memoCodes = typeof code === 'string' && code.trim()
+        ? [code.trim().toUpperCase()]
+        : typeof content === 'string' ? content.toUpperCase().match(/\bTT[A-Z0-9]{5,10}\b/g) || [] : [];
+      const matches = [...db.paymentIntents.values()].filter((intent) =>
+        intent.sepayTest && getPaymentMode(intent.classCode) === 'sepay-test' && memoCodes.includes(intent.transferCode)
+      );
+      if (matches.length !== 1) return res.status(201).json({ success: true, result: 'ignored' });
+      const [intent] = matches;
+      const outcome = applyPaymentResult(intent, { status: 'PAID', amount: transferAmount, gatewayTxnId, source: 'sepay-test' });
+      db.secrets.webhookEvents = [...events, {
+        eventId, intentId: intent.id, transferCode: intent.transferCode, status: 'PAID', amount: transferAmount, gatewayTxnId,
+        receivedAt: new Date().toISOString(), result: outcome.ok ? (outcome.duplicate ? 'duplicate' : 'applied') : 'rejected',
+        note: outcome.ok ? undefined : outcome.error,
+      }];
+      db.persistSecrets();
+      db.persistState();
+    }
+    try {
+      await db.flush();
+    } catch {
+      return res.status(503).json({ success: false, message: 'Chưa lưu được kết quả đối soát thử.' });
+    }
+    if (!existing) broadcastWs({ type: 'state:updated' });
+    return res.status(201).json({ success: true, result: existing ? 'duplicate' : db.secrets.webhookEvents?.find((event) => event.eventId === eventId)?.result });
   });
 
   /* --------------------------------------------------------------------------

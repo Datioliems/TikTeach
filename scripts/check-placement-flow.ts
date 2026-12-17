@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
@@ -44,9 +45,10 @@ const expired = {
   selectedTutorIds: tutors.map(({ tutor }) => tutor.id), assignedTutorId: tutors[0].tutor.id,
   activeOfferId: 'expired-offer', paymentDeadline: '2000-01-01T00:00:00Z',
 };
-state.classes.push(cls, expired);
+const sepayClass = { ...cls, id: 'test-sepay', code: 'TEST-SEPAY' };
+state.classes.push(cls, expired, sepayClass);
 const appTemplate = state.applications[0];
-for (const item of [cls, expired]) {
+for (const item of [cls, expired, sepayClass]) {
   for (const { tutor } of tutors) {
     state.applications.push({
       ...appTemplate, id: `${item.id}-${tutor.id}`, classId: item.id, tutorId: tutor.id,
@@ -64,6 +66,8 @@ await mkdir(join(scratch, '.data'));
 await writeFile(join(scratch, '.data', 'tikteach-db.json'), JSON.stringify(state));
 
 const password = 'Test-only-placement-password';
+const sepaySecret = 'Fixture-only-sepay-signing-secret';
+const sepayAccount = '9000001234';
 const loader = pathToFileURL(join(root, 'node_modules', 'tsx', 'dist', 'loader.mjs')).href;
 const child = spawn(process.execPath, ['--import', loader, join(root, 'server.ts')], {
   cwd: scratch,
@@ -71,6 +75,7 @@ const child = spawn(process.execPath, ['--import', loader, join(root, 'server.ts
     SystemRoot: process.env.SystemRoot, PATH: process.env.PATH,
     NODE_ENV: 'production', PORT: String(port), ENABLE_DEMO_TOOLS: 'false', PAYMENT_SANDBOX_ENABLED: 'true',
     DEMO_PASSWORD: password, ADMIN_PASSCODE: password, ALLOW_LOCAL_TEST_ACCOUNTS: 'true',
+    SEPAY_TEST_CLASS_CODES: sepayClass.code, SEPAY_TEST_WEBHOOK_SECRET: sepaySecret, SEPAY_TEST_ACCOUNT_NUMBER: sepayAccount,
   },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
@@ -182,6 +187,39 @@ try {
   const officialTx = official.transactions.find((transaction) => transaction.classId === cls.id && transaction.tutorId === ids[2])!;
   assert.equal(officialTx.escrowStatus, 'Đã giải ngân');
   await api(`/api/transactions/${officialTx.id}/refund-request`, { reason: 'Yêu cầu sau giải ngân' }, third, 409);
+
+  const sepaySelection = await api(`/api/classes/${sepayClass.id}/select-tutors`, { orderedTutorIds: [ids[0]] }, parentToken);
+  await api(`/api/offers/${active(sepaySelection.state, sepayClass.id).id}/respond`, { decision: 'accept' }, first);
+  const { intent: sepayIntent } = await api('/api/payments/create-intent', { classId: sepayClass.id }, first);
+  assert.equal(sepayIntent.sepayTest, true);
+  assert.equal(sepayIntent.sandboxAllowed, false);
+  assert.equal(sepayIntent.qrDataUrl, '');
+  assert.equal(sepayIntent.bankAccountNumber, '');
+  await api('/api/payments/confirm', { intentId: sepayIntent.id }, first, 403);
+
+  async function sendTestEvent(id: number, amount: number, options: { account?: string; validSignature?: boolean; stale?: boolean } = {}) {
+    const rawBody = JSON.stringify({ id, accountNumber: options.account || sepayAccount, transferType: 'in',
+      transferAmount: amount, code: null, content: `THU NGHIEM ${sepayIntent.transferCode}` });
+    const timestamp = String(Math.floor(Date.now() / 1000) - (options.stale ? 601 : 0));
+    const signature = createHmac('sha256', options.validSignature === false ? 'invalid-fixture-secret' : sepaySecret)
+      .update(`${timestamp}.${rawBody}`).digest('hex');
+    const response = await fetch(base + '/api/payments/sepay-test/webhook', { method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-SePay-Timestamp': timestamp, 'X-SePay-Signature': `sha256=${signature}` },
+      body: rawBody });
+    return { status: response.status, result: (await response.json()).result };
+  }
+  assert.equal((await sendTestEvent(91, sepayIntent.amount, { validSignature: false })).status, 401);
+  assert.equal((await sendTestEvent(92, sepayIntent.amount, { stale: true })).status, 401);
+  assert.deepEqual(await sendTestEvent(93, sepayIntent.amount, { account: 'wrong-test-account' }), { status: 201, result: 'ignored' });
+  assert.deepEqual(await sendTestEvent(94, sepayIntent.amount - 1), { status: 201, result: 'rejected' });
+  const beforeSepay = (await api('/api/bootstrap', undefined, first)).state as TikTeachState;
+  assert.equal(placement(beforeSepay, sepayClass.id).protectedParentPhoneRef, undefined);
+  assert.deepEqual(await sendTestEvent(95, sepayIntent.amount), { status: 201, result: 'applied' });
+  assert.deepEqual(await sendTestEvent(95, sepayIntent.amount), { status: 201, result: 'duplicate' });
+  const afterSepay = (await api('/api/bootstrap', undefined, first)).state as TikTeachState;
+  assert(placement(afterSepay, sepayClass.id).protectedParentPhoneRef);
+  assert.equal(afterSepay.transactions.filter((tx) => tx.classId === sepayClass.id && tx.gatewayTxnId === 'SBX-SEPAY-95').length, 1);
+  console.log('PASS: SePay Test mode signature, timestamp, beneficiary, amount, duplicate and contact unlock.');
   console.log('PASS: shortlist, invitation order, expiry, payment, refund, reopening and single official tutor.');
 } catch (error) {
   console.error(output);

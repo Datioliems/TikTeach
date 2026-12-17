@@ -510,7 +510,7 @@ export interface SystemConfig {
 }
 
 export interface TikTeachState {
-  paymentModes?: Record<string, 'sandbox' | 'vietqr' | 'unavailable'>;
+  paymentModes?: Record<string, 'sandbox' | 'sepay-test' | 'vietqr' | 'unavailable'>;
   currentRole: UserRole;
   viewerAccountId?: string;
   currentAccountId?: string | null;

@@ -35,6 +35,7 @@ export interface PaymentIntentPreview {
   qrDataUrl: string;
   expiresAt: string;
   sandboxAllowed?: boolean;
+  sepayTest?: boolean;
   sandboxOtpPreview?: string;
   /** BR01: tỷ lệ phí và học phí tháng đầu dùng để tính */
   feeRate?: number;
