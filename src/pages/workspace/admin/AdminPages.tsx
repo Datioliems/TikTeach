@@ -1,4 +1,4 @@
-import { declarations, manualCheck, reviewLabels, reviewVersion, verdicts } from '../../../utils/manualReview';
+import { canReviewIdentity, declarations, manualCheck, reviewLabels, reviewVersion, verdicts } from '../../../utils/manualReview';
 import { formatPlacementRate, MAX_PLACEMENT_FEE_RATE, MIN_PLACEMENT_FEE_RATE } from '../../../utils/placementFee';
 import { getOcrComparisonLabel } from '../../../utils/ocrFields';
 import React, { useMemo, useState } from 'react';
@@ -44,7 +44,7 @@ export const AdminDashboardPage: React.FC = () => {
 
   const pendingPosts = state.classes.filter((c) => c.moderationStatus === 'Chờ duyệt');
   const urgentPostsCount = pendingPosts.filter((c) => getCountdownInfo(c.approvalDeadline).isUrgent).length;
-  const pendingOcrTutors = state.tutors.filter((t) => ['Chờ thẩm định', 'Chuyển kiểm duyệt thủ công'].includes(t.ocrStatus));
+  const pendingOcrTutors = state.tutors.filter(canReviewIdentity);
   const pendingPostTrial = state.classes.filter((c) => c.status === 'Chờ xử lý');
   const openDisputes = state.disputes.filter((d) => d.status !== 'Đã giải quyết');
 
@@ -538,12 +538,12 @@ export const AdminOcrReviewPage: React.FC = () => {
   const { state, reviewOcrProfile, recordAdminIdImageView, scanTutorId } = useTikTeach();
   const isOcrLoading = usePerceivedLoading([], 180);
   const [selectedTutorId, setSelectedTutorId] = useState<string>(
-    () => state.tutors.find((t) => ['Chờ thẩm định', 'Chuyển kiểm duyệt thủ công'].includes(t.ocrStatus))?.id || state.tutors[0]?.id || ''
+    () => state.tutors.find(canReviewIdentity)?.id || ''
   );
   const [revealedTutorIds, setRevealedTutorIds] = useState<Record<string, boolean>>({});
   const [modalMode, setModalMode] = useState<null | 'Cần bổ sung' | 'Từ chối'>(null);
 
-  const pendingTutors = state.tutors.filter((t) => ['Chờ thẩm định', 'Chuyển kiểm duyệt thủ công'].includes(t.ocrStatus));
+  const pendingTutors = state.tutors.filter(canReviewIdentity);
   const activeTutor = state.tutors.find((t) => t.id === selectedTutorId) || pendingTutors[0] || state.tutors[0];
   const canReviewActiveTutor = pendingTutors.some((tutor) => tutor.id === activeTutor?.id);
   const version = activeTutor ? reviewVersion(activeTutor) : '';
@@ -567,6 +567,14 @@ export const AdminOcrReviewPage: React.FC = () => {
   const [feedback, setFeedback] = useState({id:'', text:''});
   const hasScan = activeTutor?.ocrExtractedAt && activeTutor.ocrFields.some(f=>f.extracted && !['Chờ đối chiếu thủ công','Không đọc được'].includes(f.extracted));
   const stored = activeTutor?.frontImageUrl?.startsWith('/api/files/');
+  const [manualTarget,setManualTarget] = useState('');
+  const manualForm = React.useRef<HTMLFieldSetElement>(null);
+  React.useEffect(() => {
+    if (manualTarget !== imageKey || !manualForm.current) return;
+    manualForm.current.focus({preventScroll:true});
+    manualForm.current.scrollIntoView({block:'start'});
+    setManualTarget('');
+  },[manualTarget,imageKey,isImageRevealed]);
   const handleRevealIdImage = async () => {
     if (!activeTutor) return;
     if (await recordAdminIdImageView(activeTutor.id)) setRevealedTutorIds(prev=>({...prev,[imageKey]:true}));
@@ -698,10 +706,23 @@ export const AdminOcrReviewPage: React.FC = () => {
                     )}
                   </div>
 
+                  {canReviewActiveTutor && (
+                    <button type="button" disabled={!!busy || saving} aria-controls="manual-review"
+                      onClick={async () => {
+                        if (stored && !isImageRevealed) {
+                          setBusy(activeTutor.id);
+                          try { await handleRevealIdImage(); } finally { setBusy(''); }
+                        }
+                        setManualTarget(imageKey);
+                      }}
+                      className="mt-3 mr-3 rounded-lg border border-[#1B5E4A] bg-white px-5 py-3 font-semibold text-[#0F241D] hover:bg-[#E8F2EE] disabled:opacity-60">
+                      Đối chiếu thủ công
+                    </button>
+                  )}
                   {feedback.id===activeTutor.id && <p role="status">{feedback.text}</p>}
                   {stored && isImageRevealed && !['Đã xác minh','Từ chối'].includes(activeTutor.ocrStatus) && (
                     <button type="button" disabled={!!busy || saving} onClick={scan} className="mt-3 rounded-lg bg-[#0F241D] px-5 py-3 text-white disabled:opacity-60">
-                      {busy===activeTutor.id?'Đang đọc ảnh…':hasScan?'Quét lại OCR':'Chạy OCR'}
+                      {busy===activeTutor.id?'Đang xử lý…':hasScan?'Quét lại OCR':'Chạy OCR'}
                     </button>
                   )}
                   {stored && isImageRevealed ? (
@@ -801,7 +822,7 @@ export const AdminOcrReviewPage: React.FC = () => {
                   </details>
                 )}
                 {canReviewActiveTutor && (isImageRevealed || !stored) && <>
-                  <fieldset disabled={!!busy || saving} className="space-y-4 rounded-xl border p-5">
+                  <fieldset id="manual-review" ref={manualForm} tabIndex={-1} disabled={!!busy || saving} className="scroll-mt-28 space-y-4 rounded-xl border p-5">
                     <legend className="px-2 font-bold">Đối chiếu thủ công</legend>
                     <p className="text-sm">Đọc trực tiếp trên ảnh. Chỉ kiểm tra các chữ số hiển thị. Không nhập số căn cước vào ghi chú. Quét lại sẽ đặt lại phần đối chiếu.</p>
                     {declarations(activeTutor).map((value,i)=>

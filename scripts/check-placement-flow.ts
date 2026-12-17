@@ -1,4 +1,4 @@
-import { reviewVersion } from '../src/utils/manualReview';
+import { canReviewIdentity, reviewVersion } from '../src/utils/manualReview';
 import { getOcrComparisonLabel, normalizeOcrDate, parseIdentityText, parseStudentCardText } from '../src/utils/ocrFields';
 import { estimateClassCommute, getClassGeoLocation, isClassOpenForApplications } from '../src/utils/hanoiMap';
 import assert from 'node:assert/strict';
@@ -258,6 +258,9 @@ try {
   for (const action of ['Cần bổ sung','Từ chối']) {
     const upload = await api('/api/ocr/manual-submit',{frontImage:testId},ocrToken);
     const profile = upload.state.tutors.find((v:any)=>v.id===ocrTutor.id);
+    assert(canReviewIdentity({...profile,ocrStatus:'Chờ xử lý'}));
+    assert(!canReviewIdentity({...profile,ocrStatus:'Chờ xử lý',frontImageUrl:undefined}));
+    for (const ocrStatus of ['Đã xác minh','Từ chối','Cần bổ sung']) assert(!canReviewIdentity({...profile,ocrStatus}));
     const review = {version:reviewVersion(profile),checks:['Khớp','Không đọc được','Không đọc được']};
     const path = '/api/admin/tutors/'+ocrTutor.id+'/ocr-review';
     await api(path,{action,review},adminToken,400);

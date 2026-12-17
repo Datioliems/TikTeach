@@ -1,4 +1,4 @@
-import { manualCheck, reviewLabels } from './src/utils/manualReview';
+import { canReviewIdentity, manualCheck, reviewLabels } from './src/utils/manualReview';
 import { formatPlacementRate, MAX_PLACEMENT_FEE_RATE, MIN_PLACEMENT_FEE_RATE } from './src/utils/placementFee';
 import { MANUAL_COMPARISON, NOT_DECLARED, NOT_READ, normalizeOcrDate } from './src/utils/ocrFields';
 import 'dotenv/config';
@@ -3723,7 +3723,7 @@ async function startServer() {
     const { action, note } = req.body || {};
     const tutor = db.state.tutors.find((t) => t.id === req.params.id);
     if (!tutor) return res.status(404).json({ ok: false, error: 'Không tìm thấy hồ sơ gia sư.' });
-    if (!['Chờ thẩm định', 'Chuyển kiểm duyệt thủ công'].includes(tutor.ocrStatus)) {
+    if (!canReviewIdentity(tutor)) {
       return res.status(409).json({ ok: false, error: `Hồ sơ đang ở trạng thái "${tutor.ocrStatus}", không chờ thẩm định.` });
     }
     if (!['Đã xác minh', 'Cần bổ sung', 'Từ chối'].includes(action)) {

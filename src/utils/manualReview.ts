@@ -3,6 +3,10 @@ import { NOT_DECLARED } from './ocrFields';
 
 export const reviewLabels = ['Họ và tên', 'Ngày sinh', 'Số định danh'];
 export const verdicts = ['Khớp', 'Sai lệch', 'Không đọc được', 'Đã xem trên ảnh, thiếu khai báo'];
+export function canReviewIdentity(t: TutorProfile) {
+  return ['Chờ thẩm định', 'Chuyển kiểm duyệt thủ công'].includes(t.ocrStatus) ||
+    (t.ocrStatus === 'Chờ xử lý' && Boolean(t.frontImageUrl?.startsWith('/api/files/')));
+}
 export function reviewVersion(t: TutorProfile) {
   return [t.id, t.submissionNo || 0, t.ocrExtractedAt || '', t.frontImageUrl || '', t.fullName].join('|');
 }
