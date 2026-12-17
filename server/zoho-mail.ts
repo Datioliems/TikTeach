@@ -103,7 +103,7 @@ export async function sendWithZoho(
     method: 'POST',
     headers: {
       Accept: 'application/json',
-      'Content-Type': 'application/json',
+      'Content-Type': 'application/json; charset=utf-8',
       Authorization: `Zoho-oauthtoken ${token}`,
     },
     body: JSON.stringify({
@@ -112,15 +112,34 @@ export async function sendWithZoho(
       subject: message.subject,
       content: message.text,
       mailFormat: 'plaintext',
+      encoding: 'UTF-8',
     }),
     redirect: 'error',
     signal: AbortSignal.timeout(12_000),
   });
   if (response.status === 401 && session.token === token) session.token = undefined;
-  if (!response.ok) throw zohoError(`ZOHO_MAIL_HTTP_${response.status}`);
-
   const result = await response.json().catch(() => null);
   const code = Number(result?.status?.code);
+  if (!response.ok) {
+    const safeDetail = [result?.status?.description, result?.data?.errorCode, result?.data?.moreInfo, result?.data?.message]
+      .filter((value): value is string => typeof value === 'string')
+      .join(' ');
+    const knownReasons = [
+      [/invalid (?:from|sender)|sender.*(?:invalid|not valid|not verified)|from address/i, 'SENDER'],
+      [/ip address|ip restriction|access.*location/i, 'IP_RESTRICTION'],
+      [/spam|rate limit|too many|quota|sending limit/i, 'RATE_OR_POLICY'],
+      [/outgoing.*(?:block|disable)|mailbox.*(?:block|disable)/i, 'OUTGOING_BLOCKED'],
+      [/recipient.*(?:invalid|not valid)|invalid (?:to|recipient)/i, 'RECIPIENT'],
+      [/permission|scope|unauthorized|authentication/i, 'AUTHORIZATION'],
+    ] as const;
+    const reason = knownReasons.find(([pattern]) => pattern.test(safeDetail))?.[1];
+    const detail = [
+      Number.isInteger(code) && code !== response.status ? `STATUS_${code}` : null,
+      reason,
+    ].filter(Boolean).join('_');
+    console.error('[mail] Zoho send response', response.status, detail || 'NO_CLASSIFIED_DETAIL');
+    throw zohoError(`ZOHO_MAIL_HTTP_${response.status}`);
+  }
   if (!Number.isInteger(code) || code < 200 || code >= 300) {
     throw zohoError(Number.isInteger(code) ? `ZOHO_MAIL_RESPONSE_${code}` : 'ZOHO_MAIL_INVALID_RESPONSE');
   }
