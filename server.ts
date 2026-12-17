@@ -84,6 +84,7 @@ import {
   TutorProfile,
   UserRole,
 } from './src/types/tikteach';
+import { formatClassSchedule, validClassSchedule } from './src/utils/classSchedule';
 import { detectContactViolation } from './src/utils/format';
 import { DAY_MS, refundBlockReason, trialExceedsProtection, trialStart } from './src/utils/trialPolicy';
 
@@ -1640,8 +1641,13 @@ async function startServer() {
     if (missing.length) {
       return res.status(400).json({ ok: false, error: `Thiếu hoặc sai thông tin: ${missing.join(', ')}.` });
     }
-    const { subject, grade, district, mode, scheduleText, sessionsPerWeek, feePerSession, requirements, studentNote } =
+    const { subject, grade, district, mode, sessionsPerWeek, feePerSession, requirements, studentNote, tutorPreference } =
       body;
+    const incomingSlots: unknown = body.scheduleSlots;
+    const scheduleSlots = validClassSchedule(incomingSlots)
+      ? incomingSlots.map(({ weekday, start, end }) => ({ weekday, start, end }))
+      : undefined;
+    const scheduleText = scheduleSlots ? formatClassSchedule(scheduleSlots) : body.scheduleText;
     const leakMsg =
       detectContactViolation(String(requirements)) ||
       detectContactViolation(String(studentNote || '')) ||
@@ -1673,6 +1679,8 @@ async function startServer() {
       district: String(district),
       mode: mode === 'Trực tuyến' ? 'Trực tuyến' : 'Trực tiếp',
       scheduleText: snapshot.scheduleText,
+      scheduleSlots,
+      tutorPreference,
       sessionsPerWeek: Number(sessionsPerWeek),
       feePerSession: Number(feePerSession),
       requirements: snapshot.requirements,
@@ -1755,6 +1763,9 @@ async function startServer() {
     if (leakMsg) return res.status(400).json({ ok: false, error: leakMsg });
 
     cls.district = String(merged.district);
+    if (cls.scheduleText !== String(merged.scheduleText) || cls.sessionsPerWeek !== Number(merged.sessionsPerWeek)) {
+      cls.scheduleSlots = undefined;
+    }
     cls.scheduleText = String(merged.scheduleText);
     cls.requirements = String(merged.requirements);
     cls.studentNote = String(merged.studentNote || '');

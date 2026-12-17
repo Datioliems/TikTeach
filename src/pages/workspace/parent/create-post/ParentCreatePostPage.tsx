@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2, MapPin, ShieldCheck, Smartphone } from 'lu
 import { useTikTeach } from '../../../../store/TikTeachContext';
 import { ClassPosting, TikTeachState } from '../../../../types/tikteach';
 import { StatusBadge } from '../../../../components/ui/SharedUI';
+import { CLASS_TUTOR_PREFERENCES, CLASS_WEEKDAYS, formatClassSchedule, MIN_CLASS_FEE, validClassSchedule } from '../../../../utils/classSchedule';
 import { detectContactViolation, formatVnd } from '../../../../utils/format';
 import { HANOI_GEO_POINTS, calculateHanoiCommute, findHanoiPoint } from '../../../../utils/hanoiMap';
 
@@ -14,7 +15,9 @@ const emptyDraft: PostDraft = {
   district: '',
   mode: 'Trực tiếp',
   scheduleText: '',
-  sessionsPerWeek: 2,
+  scheduleSlots: [],
+  tutorPreference: 'Không giới hạn',
+  sessionsPerWeek: 0,
   feePerSession: 0,
   requirements: '',
   studentNote: '',
@@ -23,6 +26,8 @@ const emptyDraft: PostDraft = {
 export const ParentCreatePostPage: React.FC = () => {
   const { state, submitNewClass, navigate, viewSimMode } = useTikTeach();
   const [draft, setDraft] = useState(emptyDraft);
+  const [startTime, setStartTime] = useState('19:00');
+  const [endTime, setEndTime] = useState('20:30');
   const [step, setStep] = useState(1);
   const [submitting, setSubmitting] = useState(false);
   const submitLock = useRef(false);
@@ -50,6 +55,16 @@ export const ParentCreatePostPage: React.FC = () => {
     setDraft((current) => ({ ...current, ...patch }));
   };
 
+  const changeSchedule = (days: number[], start: string, end: string) => {
+    const scheduleSlots = days.map((weekday) => ({ weekday, start, end }));
+    handleFieldChange({
+      scheduleSlots,
+      scheduleText: validClassSchedule(scheduleSlots) ? formatClassSchedule(scheduleSlots) : '',
+      sessionsPerWeek: scheduleSlots.length,
+    });
+  };
+  const days = (draft.scheduleSlots || []).map((slot) => slot.weekday);
+
   const validateStep = (targetStep: number): string[] => {
     const missing: string[] = [];
     if (targetStep === 1) {
@@ -58,8 +73,8 @@ export const ParentCreatePostPage: React.FC = () => {
       if (!draft.district) missing.push('Khu vực');
     }
     if (targetStep === 2) {
-      if (!draft.scheduleText.trim()) missing.push('Lịch học dự kiến');
-      if (!draft.feePerSession || draft.feePerSession < 100000) {
+      if (!validClassSchedule(draft.scheduleSlots)) missing.push('Lịch học dự kiến (chọn ngày và giờ kết thúc sau giờ bắt đầu)');
+      if (!Number.isSafeInteger(draft.feePerSession) || draft.feePerSession < MIN_CLASS_FEE) {
         missing.push('Học phí dự kiến (tối thiểu 100.000 đ/buổi)');
       }
       if (!draft.requirements.trim()) missing.push('Yêu cầu với gia sư');
@@ -102,6 +117,8 @@ export const ParentCreatePostPage: React.FC = () => {
               type="button"
               onClick={() => {
                 setDraft(emptyDraft);
+                setStartTime('19:00');
+                setEndTime('20:30');
                 setErrors([]);
                 setSubmittedClass(null);
                 setStep(1);
@@ -282,52 +299,66 @@ export const ParentCreatePostPage: React.FC = () => {
             {step === 2 && (
               <div className="space-y-4">
                 <h2 className="text-[22px] font-bold text-[#0F241D]">Lịch học, học phí và yêu cầu</h2>
-                <div>
-                  <label htmlFor="p-schedule" className="block text-[14px] font-semibold text-[#0F241D]">
-                    Lịch học dự kiến
-                  </label>
-                  <input
-                    id="p-schedule"
-                    type="text"
-                    value={draft.scheduleText}
-                    onChange={(e) => handleFieldChange({ scheduleText: e.target.value })}
-                    className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#D8DFDC] px-3 text-[16px]"
-                  />
-                </div>
+                <fieldset className="rounded-lg border border-[#D8DFDC] p-4">
+                  <legend className="px-1 text-[15px] font-semibold text-[#0F241D]">Lịch học dự kiến</legend>
+                  <div className="flex flex-wrap gap-2">
+                    {CLASS_WEEKDAYS.map((label, index) => {
+                      const weekday = index + 1;
+                      return (
+                        <label key={label} className="flex min-h-[44px] items-center gap-2 rounded-lg border border-[#D8DFDC] px-3 text-sm">
+                          <input type="checkbox" checked={days.includes(weekday)}
+                            onChange={(e) => changeSchedule(e.target.checked ? [...days, weekday] : days.filter((item) => item !== weekday), startTime, endTime)} />
+                          {label}
+                        </label>
+                      );
+                    })}
+                  </div>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <label className="grid gap-1 text-sm font-semibold">Giờ bắt đầu
+                      <input type="time" value={startTime} onChange={(e) => {
+                        setStartTime(e.target.value);
+                        changeSchedule(days, e.target.value, endTime);
+                      }} className="min-h-[44px] rounded-lg border border-[#D8DFDC] px-3" />
+                    </label>
+                    <label className="grid gap-1 text-sm font-semibold">Giờ kết thúc
+                      <input type="time" value={endTime} onChange={(e) => {
+                        setEndTime(e.target.value);
+                        changeSchedule(days, startTime, e.target.value);
+                      }} className="min-h-[44px] rounded-lg border border-[#D8DFDC] px-3" />
+                    </label>
+                  </div>
+                  <p className="mt-3 text-sm text-[#51605A]">{draft.sessionsPerWeek} buổi mỗi tuần</p>
+                </fieldset>
 
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <label htmlFor="p-sessions" className="block text-[14px] font-semibold text-[#0F241D]">
-                      Số buổi mỗi tuần
-                    </label>
-                    <select
-                      id="p-sessions"
-                      value={draft.sessionsPerWeek}
-                      onChange={(e) => handleFieldChange({ sessionsPerWeek: Number(e.target.value) })}
-                      className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#D8DFDC] bg-white px-3 text-[16px]"
-                    >
-                      {[1, 2, 3, 4, 5].map((n) => (
-                        <option key={n} value={n}>
-                          {n} buổi/tuần
-                        </option>
-                      ))}
-                    </select>
-                  </div>
                   <div>
                     <label htmlFor="p-fee" className="block text-[14px] font-semibold text-[#0F241D]">
                       Học phí dự kiến (đ/buổi)
                     </label>
                     <input
                       id="p-fee"
-                      type="number"
-                      step={10000}
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="off"
                       value={draft.feePerSession || ''}
-                      onChange={(e) => handleFieldChange({ feePerSession: Number(e.target.value) })}
+                      onChange={(e) => {
+                        const digits = e.target.value;
+                        const amount = Number(digits);
+                        if (/^\d*$/.test(digits) && Number.isSafeInteger(amount)) handleFieldChange({ feePerSession: amount });
+                      }}
                       className="font-mono-tabular mt-1.5 min-h-[44px] w-full rounded-lg border border-[#D8DFDC] px-3 text-[16px]"
                     />
                     <p className="mt-1 text-[14px] text-[#51605A] tabular-nums">
-                      Hiển thị: {formatVnd(draft.feePerSession || 0)}/buổi
+                      {draft.feePerSession ? formatVnd(draft.feePerSession) + '/buổi' : 'Tối thiểu 100.000 đ/buổi'}
                     </p>
+                  </div>
+                  <div>
+                    <label htmlFor="p-tutor-preference" className="block text-[14px] font-semibold text-[#0F241D]">Loại gia sư mong muốn</label>
+                    <select id="p-tutor-preference" value={draft.tutorPreference}
+                      onChange={(e) => handleFieldChange({ tutorPreference: CLASS_TUTOR_PREFERENCES.find((item) => item === e.target.value) })}
+                      className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#D8DFDC] bg-white px-3 text-[16px]">
+                      {CLASS_TUTOR_PREFERENCES.map((option) => <option key={option}>{option}</option>)}
+                    </select>
                   </div>
                 </div>
 
@@ -424,7 +455,9 @@ export const ParentCreatePostPage: React.FC = () => {
                     </dd>
                   </div>
                   <div className="px-4 py-3">
-                    <dt className="text-[#51605A]">Yêu cầu gia sư</dt>
+                    <dt className="text-[#51605A]">Loại gia sư mong muốn</dt>
+                    <dd className="mt-1 text-[#0F241D]">{draft.tutorPreference}</dd>
+                    <dt className="mt-3 text-[#51605A]">Yêu cầu gia sư</dt>
                     <dd className="mt-1 text-[#0F241D]">{draft.requirements}</dd>
                   </div>
                 </dl>

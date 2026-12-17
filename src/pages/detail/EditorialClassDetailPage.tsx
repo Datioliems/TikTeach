@@ -249,6 +249,7 @@ export const EditorialClassDetailPage: React.FC<{ classId: string }> = ({ classI
             <h2 className="font-display text-[24px] font-bold text-[#0F241D]">
               Thông tin và yêu cầu lớp học
             </h2>
+          {cls.tutorPreference && <p className="mt-2 text-sm"><strong>Loại gia sư mong muốn:</strong> {cls.tutorPreference}</p>}
             <p className="mt-3 text-[16px] leading-relaxed text-[#0F241D]">{cls.requirements}</p>
 
             <dl className="mt-6 grid gap-4 border-t border-[#D8DFDC] pt-5 sm:grid-cols-2 text-[14px]">

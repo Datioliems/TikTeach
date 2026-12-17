@@ -311,6 +311,14 @@ export interface PostModerationEvent {
   snapshot?: { scheduleText: string; requirements: string; studentNote: string; feePerSession: number };
 }
 
+export type TutorPreference = 'Không giới hạn' | 'Học sinh' | 'Sinh viên' | 'Giáo viên';
+
+export interface ClassScheduleSlot {
+  weekday: number;
+  start: string;
+  end: string;
+}
+
 export interface ClassPosting {
   id: string;
   code: string;
@@ -321,6 +329,8 @@ export interface ClassPosting {
   district: string;
   mode: 'Trực tiếp' | 'Trực tuyến';
   scheduleText: string;
+  scheduleSlots?: ClassScheduleSlot[];
+  tutorPreference?: TutorPreference;
   sessionsPerWeek: number;
   feePerSession: number;
   requirements: string;
@@ -545,6 +555,8 @@ export interface TikTeachState {
     district: string;
     mode: 'Trực tiếp' | 'Trực tuyến';
     scheduleText: string;
+    scheduleSlots?: ClassScheduleSlot[];
+    tutorPreference?: TutorPreference;
     sessionsPerWeek: number;
     feePerSession: number;
     requirements: string;

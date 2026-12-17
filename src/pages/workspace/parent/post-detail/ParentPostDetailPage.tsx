@@ -98,6 +98,7 @@ function ParentPostDetail({ cls }: { cls: ClassPosting }) {
             <strong>Hình thức &amp; lịch học:</strong> {cls.mode} · {cls.scheduleText} ·{' '}
             <span className="font-mono-tabular font-bold">{formatVnd(cls.feePerSession)}/buổi</span>
           </p>
+          {cls.tutorPreference && <p className="mt-2 text-sm"><strong>Loại gia sư mong muốn:</strong> {cls.tutorPreference}</p>}
           <p className="mt-2 text-[15px] leading-relaxed text-[#51605A]">{cls.requirements}</p>
         </section>
       )}

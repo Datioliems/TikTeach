@@ -1,3 +1,4 @@
+import { isTutorPreference, MIN_CLASS_FEE, validClassSchedule } from '../src/utils/classSchedule';
 /**
  * Logic nghiệp vụ thuần (không phụ thuộc Express) cho 4 quy trình TikTeach.
  * Mọi hàm ở đây chỉ đọc/ghi trên TikTeachState truyền vào để dễ kiểm thử.
@@ -115,12 +116,17 @@ export function validatePostFields(body: Record<string, unknown>): string[] {
   need('subject', 'Môn học');
   need('grade', 'Lớp');
   need('district', 'Khu vực');
-  need('scheduleText', 'Lịch học mong muốn');
+  if (body.scheduleSlots === undefined) {
+    need('scheduleText', 'Lịch học mong muốn');
+  } else if (!validClassSchedule(body.scheduleSlots) || body.scheduleSlots.length !== Number(body.sessionsPerWeek)) {
+    missing.push('Lịch học cần có ngày và giờ hợp lệ cho từng buổi');
+  }
+  if (body.tutorPreference !== undefined && !isTutorPreference(body.tutorPreference)) missing.push('Loại gia sư');
   need('requirements', 'Yêu cầu với gia sư');
   const fee = Number(body.feePerSession);
-  if (!Number.isFinite(fee) || fee < 100000) missing.push('Học phí/buổi (tối thiểu 100.000 đ)');
+  if (!Number.isSafeInteger(fee) || fee < MIN_CLASS_FEE) missing.push('Học phí/buổi (tối thiểu 100.000 đ)');
   const spw = Number(body.sessionsPerWeek);
-  if (!Number.isFinite(spw) || spw < 1 || spw > 14) missing.push('Số buổi/tuần (1–14)');
+  if (!Number.isInteger(spw) || spw < 1 || spw > 14) missing.push('Số buổi/tuần (1–14)');
   return missing;
 }
 

@@ -154,6 +154,20 @@ try {
 
   const parentToken = await login(parent.email);
   const adminToken = await login(admin.email);
+  const draft = { subject: 'Toán', grade: 'Lớp 8', district: 'Cầu Giấy', mode: 'Trực tuyến', sessionsPerWeek: 2,
+    feePerSession: 120000, tutorPreference: 'Sinh viên', requirements: 'Cần gia sư hỗ trợ ôn tập.',
+    scheduleSlots: [{ weekday: 1, start: '19:00', end: '20:00' }, { weekday: 3, start: '19:00', end: '20:00' }] };
+  await api('/api/classes', { ...draft, feePerSession: -49000 }, parentToken, 400);
+  await api('/api/classes', { ...draft, tutorPreference: 'invalid' }, parentToken, 400);
+  await api('/api/classes', { ...draft, scheduleSlots: [{ weekday: 1, start: '20:00', end: '19:00' }] }, parentToken, 400);
+  await api('/api/classes', { ...draft, sessionsPerWeek: 1 }, parentToken, 400);
+  const structured = (await api('/api/classes', draft, parentToken, 201)).createdClass;
+  assert.equal(structured.scheduleText, 'Thứ Hai 19:00–20:00, Thứ Tư 19:00–20:00');
+  assert.deepEqual(structured.scheduleSlots, draft.scheduleSlots);
+  assert.equal(structured.tutorPreference, 'Sinh viên');
+  await api('/api/classes', { ...draft, scheduleSlots: undefined, tutorPreference: undefined, scheduleText: 'Thứ Sáu 19:00' }, parentToken, 201);
+  console.log('PASS: fee validation, structured schedule and tutor preference, legacy draft compatibility.');
+
   const [first, second, third] = await Promise.all(tutors.map(({ account }) => login(account.email)));
   await api('/api/transactions/aged-payment/refund-request', { reason: 'Quá hạn' }, first, 409);
   const agedSettle = '/api/admin/classes/' + agedClass.id + '/settle';

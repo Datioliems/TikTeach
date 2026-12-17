@@ -406,6 +406,7 @@ export const AdminModeratePostsPage: React.FC = () => {
 
                 <div>
                   <h3 className="text-[14px] font-bold text-[#0F241D]">Yêu cầu với gia sư</h3>
+          {activeClass.tutorPreference && <p className="mt-2 text-sm"><strong>Loại gia sư mong muốn:</strong> {activeClass.tutorPreference}</p>}
                   <p className="mt-1 text-[15px] text-[#0F241D]">{activeClass.requirements}</p>
                 </div>
 

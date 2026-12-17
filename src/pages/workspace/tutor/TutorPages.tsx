@@ -925,6 +925,7 @@ export const TutorClassApplyPage: React.FC<{ classId: string }> = ({ classId }) 
         </dl>
 
         <div className="mt-4 space-y-2 text-[15px]">
+          {cls.tutorPreference && <p className="mt-2 text-sm"><strong>Loại gia sư mong muốn:</strong> {cls.tutorPreference}</p>}
           <p>
             <strong>Yêu cầu phụ huynh:</strong> {cls.requirements}
           </p>
