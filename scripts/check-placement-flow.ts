@@ -1,4 +1,4 @@
-import { canReviewIdentity, reviewVersion } from '../src/utils/manualReview';
+import { canReviewIdentity, manualCheck, reviewVersion } from '../src/utils/manualReview';
 import { getOcrComparisonLabel, normalizeOcrDate, parseIdentityText, parseStudentCardText } from '../src/utils/ocrFields';
 import { estimateClassCommute, getClassGeoLocation, isClassOpenForApplications } from '../src/utils/hanoiMap';
 import assert from 'node:assert/strict';
@@ -255,14 +255,29 @@ try {
   await api('/api/tutors/documents', { docType: 'Thẻ sinh viên', title: 'Thẻ sinh viên mẫu',
     fileName: 'the-sinh-vien-mau.png', dataUrl: samplePng }, ocrToken);
   const testId = 'data:image/png;base64,' + await readFile(join(root,'scripts/ocr-sample.png'),'base64');
+  const pendingPath = '/api/admin/tutors/' + ocrTutor.id + '/ocr-review';
+  await api('/api/ocr/manual-submit', {}, ocrToken, 400);
+  await api('/api/ocr/manual-submit', { frontImage: testId, backImage: 'invalid image' }, ocrToken, 400);
+  assert.equal((await api('/api/bootstrap', undefined, ocrToken)).state.tutors
+    .find((t: TikTeachState['tutors'][number]) => t.id === ocrTutor.id)?.frontImageUrl, ocrTutor.frontImageUrl);
+  await api('/api/ocr/manual-submit', { frontImage: testId, declaredCccd: '123' }, ocrToken, 400);
   for (const action of ['Cần bổ sung','Từ chối']) {
     const upload = await api('/api/ocr/manual-submit',{frontImage:testId},ocrToken);
     const profile = upload.state.tutors.find((v:any)=>v.id===ocrTutor.id);
+    await api('/api/ocr/manual-submit', { frontImage: testId }, ocrToken, 409);
+    const manualOnly = { version: reviewVersion(profile), name: profile.fullName, dob: '2001-05-12',
+      checks: ['Khớp', 'Đã xem trên ảnh, thiếu khai báo', 'Đã xem trên ảnh, thiếu khai báo'] };
+    assert.equal(manualCheck(profile, manualOnly, true), '');
+    assert.equal(manualCheck({
+      ...profile, ocrFields: profile.ocrFields.map((field: { field: string }) =>
+        field.field === 'Ngày sinh' ? { ...field, declared: '12-5-2001' } : field),
+    }, { ...manualOnly, checks: ['Khớp', 'Khớp', 'Đã xem trên ảnh, thiếu khai báo'] }, true), '');
+
     assert(canReviewIdentity({...profile,ocrStatus:'Chờ xử lý'}));
     assert(!canReviewIdentity({...profile,ocrStatus:'Chờ xử lý',frontImageUrl:undefined}));
     for (const ocrStatus of ['Đã xác minh','Từ chối','Cần bổ sung']) assert(!canReviewIdentity({...profile,ocrStatus}));
     const review = {version:reviewVersion(profile),checks:['Khớp','Không đọc được','Không đọc được']};
-    const path = '/api/admin/tutors/'+ocrTutor.id+'/ocr-review';
+    const path = pendingPath;
     await api(path,{action,review},adminToken,400);
     const decision = await api(path,{action,review,note:'Ảnh chưa rõ'},adminToken);
     const saved = decision.state.tutors.find((v:any)=>v.id===ocrTutor.id);

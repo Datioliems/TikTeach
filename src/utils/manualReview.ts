@@ -1,11 +1,14 @@
 import type { TutorProfile } from '../types/tikteach';
-import { NOT_DECLARED } from './ocrFields';
+import { normalizeOcrDate, NOT_DECLARED } from './ocrFields';
 
 export const reviewLabels = ['Họ và tên', 'Ngày sinh', 'Số định danh'];
 export const verdicts = ['Khớp', 'Sai lệch', 'Không đọc được', 'Đã xem trên ảnh, thiếu khai báo'];
 export function canReviewIdentity(t: TutorProfile) {
   return ['Chờ thẩm định', 'Chuyển kiểm duyệt thủ công'].includes(t.ocrStatus) ||
-    (t.ocrStatus === 'Chờ xử lý' && Boolean(t.frontImageUrl?.startsWith('/api/files/')));
+    Boolean(t.frontImageUrl?.startsWith('/api/files/') && (
+      t.ocrStatus === 'Chờ xử lý' ||
+      (t.ocrStatus === 'Cần bổ sung' && t.verificationHistory?.at(-1)?.step === 'OCR')
+    ));
 }
 export function reviewVersion(t: TutorProfile) {
   return [t.id, t.submissionNo || 0, t.ocrExtractedAt || '', t.frontImageUrl || '', t.fullName].join('|');
@@ -27,6 +30,7 @@ export function manualCheck(t: TutorProfile, review: any, approving: boolean) {
   if (typeof name !== 'string' || !name.trim() || norm(name) !== norm(t.fullName)) return 'Họ tên đọc trên ảnh chưa khớp với hồ sơ.';
   if (typeof dob !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dob) || !Number.isFinite(Date.parse(dob)) ||
       new Date(dob).toISOString().slice(0,10)!==dob || dob >= new Date().toISOString().slice(0,10)) return 'Nhập ngày sinh hợp lệ trên ảnh.';
-  if (values[1] !== NOT_DECLARED && ![dob,dob.split('-').reverse().join('/')].includes(values[1])) return 'Ngày sinh không khớp.';
+  if (values[1] !== NOT_DECLARED && dob !== values[1].trim() &&
+      normalizeOcrDate(values[1]) !== dob.split('-').reverse().join('/')) return 'Ngày sinh không khớp.';
   return '';
 }

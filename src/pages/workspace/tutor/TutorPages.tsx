@@ -496,6 +496,8 @@ export const TutorOcrVerificationPage: React.FC = () => {
 function TutorOcrForm({ tutor }: { tutor: TutorProfile }) {
   const { state, getOcrAvailability, submitOcrVerification, submitManualOcrReview, navigate } = useTikTeach();
   const missingItems = checkTutorCompleteness(tutor);
+  const awaitingReview = ['Chờ thẩm định', 'Chuyển kiểm duyệt thủ công'].includes(tutor.ocrStatus);
+  const readOnly = awaitingReview || tutor.ocrStatus === 'Đã xác minh';
   const needsGrades = !tutor.grades?.length;
   const needsDocuments = !tutor.documents?.length && !tutor.credentials?.trim();
 
@@ -597,7 +599,14 @@ function TutorOcrForm({ tutor }: { tutor: TutorProfile }) {
   };
 
   const handleManualFallback = async () => {
-    if (manualSubmitting || processing) return;
+    if (manualSubmitting || processing || readOnly) return;
+    setOcrSuccess('');
+    if (!frontImage || missingItems.length) {
+      setOcrError(!frontImage
+        ? 'Vui lòng tải lên ảnh mặt trước căn cước.'
+        : `Hãy bổ sung hồ sơ trước khi gửi: ${missingItems.join(', ')}.`);
+      return;
+    }
     setManualSubmitting(true);
     setOcrError('');
     const res = await submitManualOcrReview({
@@ -620,7 +629,7 @@ function TutorOcrForm({ tutor }: { tutor: TutorProfile }) {
         <div>
           <h1 className="text-[32px] font-bold text-[#0F241D]">Xác minh căn cước (OCR)</h1>
           <p className="mt-1 text-[16px] text-[#51605A]">
-            Tải ảnh hai mặt căn cước công dân để trích xuất và đối chiếu tự động. Số căn cước luôn được che một phần để bảo mật.
+            Tải ảnh mặt trước căn cước để gửi quản trị viên kiểm tra. Có thể tải thêm mặt sau hoặc quét OCR để điền thông tin.
           </p>
         </div>
         <span className="rounded-md border border-[#0F241D]/30 bg-[#E8F2EE] px-3.5 py-1.5 text-[14px] font-bold text-[#0F241D]">
@@ -649,7 +658,7 @@ function TutorOcrForm({ tutor }: { tutor: TutorProfile }) {
             <AlertTriangle className="h-8 w-8 text-[#C22E2E]" aria-hidden="true" />
             <p className="mt-2 font-bold text-[#C22E2E]">Ảnh nghiêng, mờ hoặc lóa sáng ở góc thẻ</p>
             <p className="mt-1 text-[14px] text-[#0F241D]">
-              Mất chữ trên thẻ sẽ khiến OCR không khớp và chuyển sang kiểm duyệt thủ công bởi quản trị viên.
+              Nếu OCR đọc sai hoặc không đọc được ảnh, em có thể gửi ảnh để quản trị viên kiểm tra thủ công.
             </p>
           </div>
           <p className="tt-caption mt-2.5 text-[#51605A]">
@@ -694,6 +703,9 @@ function TutorOcrForm({ tutor }: { tutor: TutorProfile }) {
           </div>
         )}
 
+        {awaitingReview && (
+          <p role="status" className="mt-3 text-sm text-[#51605A]">Hồ sơ đã gửi. Em có thể theo dõi kết quả tại trang này.</p>
+        )}
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <div className="rounded-xl border border-dashed border-[#1B5E4A] bg-[#F6F8F7] p-4 transition-colors hover:border-[#C84B28] hover:bg-[#FDF0EA]/40">
             <label htmlFor="ocr-front" className="flex cursor-pointer flex-col items-center gap-2 text-center">
@@ -712,6 +724,7 @@ function TutorOcrForm({ tutor }: { tutor: TutorProfile }) {
             )}
             <input
               id="ocr-front"
+              disabled={readOnly || manualSubmitting || processing}
               type="file"
               accept="image/*"
               capture="environment"
@@ -736,6 +749,7 @@ function TutorOcrForm({ tutor }: { tutor: TutorProfile }) {
             )}
             <input
               id="ocr-back"
+              disabled={readOnly || manualSubmitting || processing}
               type="file"
               accept="image/*"
               capture="environment"
@@ -752,6 +766,7 @@ function TutorOcrForm({ tutor }: { tutor: TutorProfile }) {
             </label>
             <input
               id="ocr-dob"
+              disabled={readOnly || manualSubmitting || processing}
               type="text"
               value={declaredDob}
               onChange={(e) => setDeclaredDob(e.target.value)}
@@ -765,6 +780,7 @@ function TutorOcrForm({ tutor }: { tutor: TutorProfile }) {
             </label>
             <input
               id="ocr-cccd"
+              disabled={readOnly || manualSubmitting || processing}
               type="text"
               inputMode="numeric"
               maxLength={12}
@@ -788,13 +804,13 @@ function TutorOcrForm({ tutor }: { tutor: TutorProfile }) {
           </div>
         )}
         <div className="mt-5 flex flex-wrap gap-3">
-          <button type="button" disabled={processing || manualSubmitting || !frontImage} onClick={scanOnDevice}
+          <button type="button" disabled={readOnly || processing || manualSubmitting || !frontImage} onClick={scanOnDevice}
             className="tt-press min-h-[44px] rounded-lg border border-[#0F241D] px-4 text-sm font-semibold disabled:opacity-60">
             Quét căn cước trên thiết bị
           </button>
           {ocrAvailable !== false && <button
             type="button"
-            disabled={processing || manualSubmitting || ocrAvailable !== true || !frontImage || missingItems.length > 0}
+            disabled={readOnly || processing || manualSubmitting || ocrAvailable !== true || !frontImage || missingItems.length > 0}
             onClick={handleVerifyOcr}
             className="tt-press inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#0F241D] px-6 text-[15px] font-semibold text-white hover:bg-[#1B5E4A] disabled:opacity-60"
           >
@@ -803,9 +819,9 @@ function TutorOcrForm({ tutor }: { tutor: TutorProfile }) {
           </button>}
           <button
             type="button"
-            disabled={manualSubmitting || processing || !frontImage || missingItems.length > 0}
+            disabled={readOnly || manualSubmitting || processing}
             onClick={handleManualFallback}
-            className="tt-press min-h-[44px] rounded-lg border border-[#0F241D] px-5 text-[14px] font-semibold text-[#0F241D] hover:bg-[#ECEFED] disabled:opacity-60"
+            className="min-h-[44px] rounded-lg border border-[#0F241D] px-5 text-[14px] font-semibold text-[#0F241D] hover:bg-[#ECEFED] disabled:opacity-60"
           >
             {manualSubmitting ? 'Đang gửi...' : 'Gửi kiểm duyệt thủ công'}
           </button>

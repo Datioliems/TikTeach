@@ -551,14 +551,29 @@ export const AdminOcrReviewPage: React.FC = () => {
   const review = draft.version === version ? draft : {version,name:'',dob:'',checks:['','','']};
   const approvalError = activeTutor ? manualCheck(activeTutor, review, true) : '';
   const incomplete = activeTutor ? manualCheck(activeTutor,review,false) : '';
-  const [saving,setSaving] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [decisionError, setDecisionError] = useState<{ version: string; text: string } | null>(null);
+  const currentError = decisionError?.version === version ? decisionError.text : '';
   const submitDecision = async (action:'Đã xác minh'|'Cần bổ sung'|'Từ chối',note:string) => {
     if (!activeTutor || saving || busy) return;
+    setDecisionError(null);
+    const validation = action === 'Đã xác minh' ? approvalError : incomplete;
+    if (validation) {
+      setDecisionError({ version, text: validation });
+      return;
+    }
     setSaving(true);
     try {
-      const res = await reviewOcrProfile(activeTutor.id,action,note,review);
-      if (res.ok) setDraft({version:'',name:'',dob:'',checks:['','','']});
-    } finally {setSaving(false);}
+      const res = await reviewOcrProfile(activeTutor.id, action, note, review);
+      if (res.ok) {
+        setDraft({ version: '', name: '', dob: '', checks: ['', '', ''] });
+        setModalMode(null);
+      } else {
+        setDecisionError({ version, text: res.error || 'Chưa lưu được quyết định. Hãy thử lại.' });
+      }
+    } finally {
+      setSaving(false);
+    }
   };
   const imageKey = JSON.stringify([activeTutor?.id,activeTutor?.submissionNo,activeTutor?.frontImageUrl]);
   const isImageRevealed = Boolean(revealedTutorIds[imageKey]);
@@ -576,9 +591,19 @@ export const AdminOcrReviewPage: React.FC = () => {
     setManualTarget('');
   },[manualTarget,imageKey,isImageRevealed]);
   const handleRevealIdImage = async () => {
-    if (!activeTutor) return;
-    if (await recordAdminIdImageView(activeTutor.id)) setRevealedTutorIds(prev=>({...prev,[imageKey]:true}));
-    else setFeedback({id:activeTutor.id,text:'Không ghi được nhật ký. Hãy thử lại.'});
+    if (!activeTutor || busy) return;
+    setBusy(activeTutor.id);
+    setFeedback({ id: activeTutor.id, text: '' });
+    try {
+      if (!(await recordAdminIdImageView(activeTutor.id))) {
+        setFeedback({ id: activeTutor.id, text: 'Chưa mở được ảnh căn cước. Hãy thử lại.' });
+        return false;
+      }
+      setRevealedTutorIds(prev => ({ ...prev, [imageKey]: true }));
+      return true;
+    } finally {
+      setBusy('');
+    }
   };
   const scan = async () => {
     if (!activeTutor || busy) return;
@@ -597,7 +622,7 @@ export const AdminOcrReviewPage: React.FC = () => {
       <div className="border-b border-[#D8DFDC] pb-5">
         <h1 className="text-[32px] font-bold text-[#0F241D]">Duyệt hồ sơ gia sư &amp; OCR thủ công</h1>
         <p className="mt-1 text-[16px] text-[#51605A]">
-          Đối chiếu các trường trích xuất OCR có sai lệch. Việc mở ảnh căn cước được ghi nhận vào nhật ký hệ thống.
+          Mở ảnh căn cước và đối chiếu từng trường trước khi duyệt hồ sơ.
         </p>
       </div>
 
@@ -622,7 +647,12 @@ export const AdminOcrReviewPage: React.FC = () => {
                     <button
                       key={tutor.id}
                       type="button"
-                      onClick={() => setSelectedTutorId(tutor.id)}
+                      aria-pressed={selected}
+                      disabled={Boolean(busy) || saving}
+                      onClick={() => {
+                        setSelectedTutorId(tutor.id);
+                        setDecisionError(null);
+                      }}
                       className={`flex w-full items-start justify-between gap-3 rounded-lg px-3 py-3 text-left ${
                         selected ? 'bg-[#E8F2EE]/60' : 'hover:bg-[#ECEFED]'
                       }`}
@@ -693,12 +723,13 @@ export const AdminOcrReviewPage: React.FC = () => {
                         Ảnh được bảo vệ mặc định. Nhấn nút để mở và tự động ghi nhật ký kiểm tra.
                       </p>
                     </div>
-                    {!stored && <p>Chưa có ảnh mặt trước. Gia sư cần tải ảnh lên trước khi quét.</p>}
+                    {!stored && <p>Hồ sơ chưa có ảnh mặt trước để xác minh. Có thể gửi yêu cầu bổ sung ảnh.</p>}
                     {stored && !isImageRevealed && (
                       <button
                         type="button"
+                        disabled={Boolean(busy) || saving}
                         onClick={handleRevealIdImage}
-                        className="tt-press inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#0F241D] px-5 text-[14px] font-semibold text-white hover:bg-[#1B5E4A]"
+                        className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#0F241D] px-5 text-[14px] font-semibold text-white hover:bg-[#1B5E4A]"
                       >
                         <Eye className="h-4 w-4" aria-hidden="true" />
                         <span>Mở ảnh căn cước đối chiếu</span>
@@ -709,10 +740,7 @@ export const AdminOcrReviewPage: React.FC = () => {
                   {canReviewActiveTutor && (
                     <button type="button" disabled={!!busy || saving} aria-controls="manual-review"
                       onClick={async () => {
-                        if (stored && !isImageRevealed) {
-                          setBusy(activeTutor.id);
-                          try { await handleRevealIdImage(); } finally { setBusy(''); }
-                        }
+                        if (stored && !isImageRevealed && !(await handleRevealIdImage())) return;
                         setManualTarget(imageKey);
                       }}
                       className="mt-3 mr-3 rounded-lg border border-[#1B5E4A] bg-white px-5 py-3 font-semibold text-[#0F241D] hover:bg-[#E8F2EE] disabled:opacity-60">
@@ -824,7 +852,7 @@ export const AdminOcrReviewPage: React.FC = () => {
                 {canReviewActiveTutor && (isImageRevealed || !stored) && <>
                   <fieldset id="manual-review" ref={manualForm} tabIndex={-1} disabled={!!busy || saving} className="scroll-mt-28 space-y-4 rounded-xl border p-5">
                     <legend className="px-2 font-bold">Đối chiếu thủ công</legend>
-                    <p className="text-sm">Đọc trực tiếp trên ảnh. Chỉ kiểm tra các chữ số hiển thị. Không nhập số căn cước vào ghi chú. Quét lại sẽ đặt lại phần đối chiếu.</p>
+                    <p className="text-sm">Nhập họ tên và ngày sinh đọc trên ảnh, rồi chọn kết quả cho cả ba trường. Với trường chưa khai báo, chọn “Đã xem trên ảnh, thiếu khai báo” sau khi kiểm tra ảnh. Chỉ đối chiếu phần số định danh được hiển thị.</p>
                     {declarations(activeTutor).map((value,i)=>
                       <div key={i} className="grid items-center gap-3 border-t pt-3 md:grid-cols-3">
                         <div><b>{reviewLabels[i]}</b><div className="text-sm">{value}</div></div>
@@ -840,26 +868,29 @@ export const AdminOcrReviewPage: React.FC = () => {
                       </div>)}
                     <p className="text-sm" aria-live="polite">{approvalError || 'Đã đủ thông tin để xem xét duyệt.'} Nhật ký lưu kết quả từng trường khi xác nhận quyết định.</p>
                   </fieldset>
+                  {currentError && modalMode === null && (
+                    <p role="alert" className="text-sm font-semibold text-[#C22E2E]">{currentError}</p>
+                  )}
                   <div className="flex flex-wrap gap-3 pt-2">
                     <button
                       type="button"
-                      disabled={!!approvalError || !!busy || saving}
+                      disabled={Boolean(busy) || saving}
                       onClick={() => void submitDecision('Đã xác minh','')}
-                      className="disabled:opacity-40 tt-press min-h-[44px] rounded-lg bg-[#0F241D] px-6 text-[14px] font-semibold text-white hover:bg-[#1B5E4A]"
+                      className="disabled:opacity-40 min-h-[44px] rounded-lg bg-[#0F241D] px-6 text-[14px] font-semibold text-white hover:bg-[#1B5E4A]"
                     >
                       Duyệt xác minh
                     </button>
                     <button
                       type="button"
                       disabled={!!incomplete || !!busy || saving} onClick={() => setModalMode('Cần bổ sung')}
-                      className="disabled:opacity-40 tt-press min-h-[44px] rounded-lg border border-[#0F241D] px-5 text-[14px] font-semibold text-[#0F241D] hover:bg-[#ECEFED]"
+                      className="disabled:opacity-40 min-h-[44px] rounded-lg border border-[#0F241D] px-5 text-[14px] font-semibold text-[#0F241D] hover:bg-[#ECEFED]"
                     >
                       Yêu cầu bổ sung ảnh
                     </button>
                     <button
                       type="button"
                       disabled={!!incomplete || !!busy || saving} onClick={() => setModalMode('Từ chối')}
-                      className="disabled:opacity-40 tt-press min-h-[44px] rounded-lg border border-[#C22E2E] px-5 text-[14px] font-semibold text-[#C22E2E] hover:bg-[#FDECEC]"
+                      className="disabled:opacity-40 min-h-[44px] rounded-lg border border-[#C22E2E] px-5 text-[14px] font-semibold text-[#C22E2E] hover:bg-[#FDECEC]"
                     >
                       Từ chối hồ sơ
                     </button>
@@ -879,13 +910,20 @@ export const AdminOcrReviewPage: React.FC = () => {
         danger={modalMode === 'Từ chối'}
         requireReason
         reasonLabel="Lý do / hướng dẫn chi tiết"
-        onCancel={() => setModalMode(null)}
+        disableConfirm={saving}
+        onCancel={() => {
+          if (!saving) {
+            setDecisionError(null);
+            setModalMode(null);
+          }
+        }}
         onConfirm={(note) => {
           if (!activeTutor || !modalMode || !canReviewActiveTutor) return;
           void submitDecision(modalMode, note);
-          setModalMode(null);
         }}
-      />
+      >
+        {currentError && <p role="alert" className="text-sm font-semibold text-[#C22E2E]">{currentError}</p>}
+      </ConfirmModal>
     </div>
   );
 };

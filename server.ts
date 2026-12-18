@@ -1,4 +1,4 @@
-import { canReviewIdentity, manualCheck, reviewLabels } from './src/utils/manualReview';
+import { canReviewIdentity, manualCheck, reviewLabels, reviewVersion } from './src/utils/manualReview';
 import { formatPlacementRate, MAX_PLACEMENT_FEE_RATE, MIN_PLACEMENT_FEE_RATE } from './src/utils/placementFee';
 import { MANUAL_COMPARISON, NOT_DECLARED, NOT_READ, normalizeOcrDate } from './src/utils/ocrFields';
 import 'dotenv/config';
@@ -2210,7 +2210,7 @@ async function startServer() {
 
     const { frontImage, backImage, declaredDob, declaredCccd } = req.body || {};
     const maxBytes = (db.state.config.maxUploadMb || 5) * 1024 * 1024;
-    if (tutor.ocrStatus === 'Đã xác minh' || tutor.ocrStatus === 'Chờ thẩm định') {
+    if (['Đã xác minh', 'Chờ thẩm định', 'Chuyển kiểm duyệt thủ công'].includes(tutor.ocrStatus)) {
       return res.status(409).json({ ok: false, error: `Hồ sơ đang ở trạng thái "${tutor.ocrStatus}", không cần nộp lại.` });
     }
     const missingFields = checkTutorCompleteness(tutor);
@@ -2223,22 +2223,37 @@ async function startServer() {
         missingFields,
       });
     }
-    if (frontImage) {
-      const front = await resolveCccdImage(frontImage, tutor.id, maxBytes);
-      if (!front.ok) return res.status(400).json({ ok: false, error: front.error });
-      tutor.frontImageUrl = front.fileUrl || storeCccdImage(tutor.userId, tutor.id, 'front', front.parsed);
+    const rawDob = typeof declaredDob === 'string' ? declaredDob.trim() : '';
+    const manualDob = normalizeOcrDate(rawDob);
+    const manualCccd = typeof declaredCccd === 'string' ? declaredCccd.trim() : '';
+    if (rawDob && !manualDob) {
+      return res.status(400).json({ ok: false, error: 'Ngày sinh cần có định dạng ngày/tháng/năm, ví dụ 12/05/2001.' });
     }
-    if (backImage) {
-      const back = await resolveCccdImage(backImage, tutor.id, maxBytes);
-      if (!back.ok) return res.status(400).json({ ok: false, error: back.error });
-      tutor.backImageUrl = back.fileUrl || storeCccdImage(tutor.userId, tutor.id, 'back', back.parsed);
-    }
-    if (!tutor.frontImageUrl) {
-      return res.status(400).json({ ok: false, error: 'Vui lòng tải lên ít nhất ảnh mặt trước căn cước.' });
+    if (manualCccd && !/^\d{12}$/.test(manualCccd)) {
+      return res.status(400).json({ ok: false, error: 'Số căn cước cần đủ 12 chữ số nếu khai báo.' });
     }
 
-    const manualCccd = typeof declaredCccd === 'string' ? declaredCccd.replace(/\D/g, '') : '';
-    const manualDob = typeof declaredDob === 'string' ? declaredDob.trim() : '';
+    const frontSource = frontImage || tutor.frontImageUrl;
+    if (!frontSource) {
+      return res.status(400).json({ ok: false, error: 'Vui lòng tải lên ít nhất ảnh mặt trước căn cước.' });
+    }
+    const version = reviewVersion(tutor);
+    const previousStatus = tutor.ocrStatus;
+    const front = await resolveCccdImage(frontSource, tutor.id, maxBytes);
+    if (!front.ok) return res.status(400).json({ ok: false, error: front.error });
+    const back = backImage ? await resolveCccdImage(backImage, tutor.id, maxBytes) : undefined;
+    if (back && !back.ok) return res.status(400).json({ ok: false, error: back.error });
+    if (getTutorForAccount(req.sessionClaims!.sub) !== tutor || reviewVersion(tutor) !== version ||
+        tutor.ocrStatus !== previousStatus || checkTutorCompleteness(tutor).length) {
+      return res.status(409).json({ ok: false, error: 'Hồ sơ vừa thay đổi. Hãy tải lại trước khi gửi.' });
+    }
+
+    if (!front.fileUrl) {
+      // Khi gia sư thay ảnh mặt trước, ảnh mặt sau cũ chỉ giữ nếu được gửi kèm.
+      tutor.backImageUrl = undefined;
+    }
+    tutor.frontImageUrl = front.fileUrl || storeCccdImage(tutor.userId, tutor.id, 'front', front.parsed);
+    if (back?.ok) tutor.backImageUrl = back.fileUrl || storeCccdImage(tutor.userId, tutor.id, 'back', back.parsed);
     const masked = manualCccd ? maskCccdNumber(manualCccd) : 'Chưa cập nhật';
     tutor.maskedCccd = masked;
     tutor.ocrStatus = 'Chuyển kiểm duyệt thủ công';
@@ -3719,7 +3734,7 @@ async function startServer() {
   });
 
   /* 2.2.2 HĐ7–HĐ10: QTV thẩm định hồ sơ gia sư */
-  app.post('/api/admin/tutors/:id/ocr-review', requireAuth(['admin']), (req: AuthedRequest, res) => {
+  app.post('/api/admin/tutors/:id/ocr-review', requireAuth(['admin']), async (req: AuthedRequest, res) => {
     const { action, note } = req.body || {};
     const tutor = db.state.tutors.find((t) => t.id === req.params.id);
     if (!tutor) return res.status(404).json({ ok: false, error: 'Không tìm thấy hồ sơ gia sư.' });
@@ -3743,6 +3758,15 @@ async function startServer() {
       return res.status(400).json({ ok: false, error: 'Vui lòng nhập lý do để gia sư chỉnh sửa.' });
     }
     if (action === 'Đã xác minh') {
+      const version = reviewVersion(tutor);
+      const status = tutor.ocrStatus;
+      const front = await resolveCccdImage(tutor.frontImageUrl, tutor.id, (db.state.config.maxUploadMb || 5) * 1024 * 1024);
+      if (!front.ok) return res.status(422).json({ ok: false, error: front.error });
+      if (!db.state.tutors.includes(tutor) || reviewVersion(tutor) !== version || tutor.ocrStatus !== status) {
+        return res.status(409).json({ ok: false, error: 'Hồ sơ vừa thay đổi. Hãy tải lại và đối chiếu lại ảnh.' });
+      }
+      const check = manualCheck(tutor, review, true);
+      if (check) return res.status(400).json({ ok: false, error: check });
       const missing = checkTutorCompleteness(tutor);
       if (missing.length) {
         return res.status(409).json({ ok: false, error: `Hồ sơ còn thiếu: ${missing.join(', ')}. Hãy chọn "Cần bổ sung".` });
